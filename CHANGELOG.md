@@ -5,6 +5,24 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.11.0] — 2026-12-14
+
+### Changed
+
+- **Services (systemd) is now a room you read at a glance.** Pick a host and its services sit in four zones by state: Failed, Running, Finished / waiting (one-shot jobs that completed) and Stopped. Each service is a block. Click one to see its state, whether it starts at boot and its category, with Start, Stop, Restart and its last 120 log lines.
+  - **Two views.** Room shows the host as a drawn server room, a dark one for the Dark and Neon themes and a light one for Light. The banner carries the host name, the screens on the back wall show health and resources, and each state has its own glass platform. Services sit in the slots drawn on the platforms: ten for Running, four each for Finished / waiting and Stopped, three rows for Failed. When a state has more, its last slot reads +N and opens the List view filtered to that state. List shows every service. The kiosk in front of the door opens a terminal to the host. When the page is too narrow to read the room, it shows the List.
+  - **Services opens as a tab.** The popup version is gone, so the room always has the width it needs.
+  - **Health first.** A ring shows the share of services in use that have not failed, with the count of each state. Stopped services do not count, and one failed service never rounds up to 100%. Click a state to show only it.
+  - **The host in one line.** OS, uptime and whether systemd reports running or degraded, read in the same scan as the services, plus load, memory and the disk of `/`. If Monitoring is running for the host, its real CPU usage replaces load. Terminal opens an SSH session to the host, and System info opens Inventory.
+  - **A 24-hour trend.** Each scan records how many services were in each state, and hovering the chart shows the numbers at that time. While the page is visible it rescans every minute (you can turn this off), so the trend covers the times the page was open. Gaps are times nobody was looking.
+  - **Quick actions.** Restart every failed service, one at a time. Reload systemd after editing a unit file (`daemon-reload`). Enable or disable the selected service at boot. Each one asks before it runs.
+  - **Categories.** Services are grouped by name into web, database, container, monitoring, security, network, system and other. Click a category to show only it.
+  - **Enabled but stopped is flagged.** A service set to start at boot that is not running gets an amber dot, because that is usually one that died or was stopped by hand.
+
+### Fixed
+
+- The confirmation before Start, Stop or Restart in Services had a button labelled Delete. It now says Run.
+
 ## [0.10.2] — 2026-12-10
 
 ### Added

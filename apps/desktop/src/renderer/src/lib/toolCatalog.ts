@@ -119,7 +119,8 @@ export const TOOLS: readonly ToolEntry[] = [
   // Sổ tay vận hành ở LẠI menu `⋯`: đây là thứ người ta cần đúng lúc đang ở tab terminal
   { id: 'runbooks', menuKey: 'menu.runbooks', descKey: 'features.dRunbooks', category: 'diagnostics', modal: 'runbooks', common: true },
   { id: 'processes', menuKey: 'menu.processes', descKey: 'features.dProcesses', category: 'diagnostics', modal: 'processes', common: false },
-  { id: 'services', menuKey: 'menu.services', descKey: 'features.dServices', category: 'diagnostics', modal: 'services', common: false },
+  // Phòng service vẽ trên ảnh nền rộng + cột phải → chỉ mở TAB, không còn bản popup
+  { id: 'services', menuKey: 'menu.services', descKey: 'features.dServices', category: 'diagnostics', tab: 'services', common: false },
   { id: 'disk-usage', menuKey: 'menu.diskUsage', descKey: 'features.dDiskUsage', category: 'diagnostics', modal: 'disk-usage', common: false },
   { id: 'log-tail', menuKey: 'menu.logTail', descKey: 'features.dLogTail', category: 'diagnostics', modal: 'log-tail', common: false },
   { id: 'cron', menuKey: 'menu.cron', descKey: 'features.dCron', category: 'diagnostics', modal: 'cron', common: false },

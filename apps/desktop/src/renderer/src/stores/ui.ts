@@ -39,7 +39,6 @@ export type AppModal =
   | 'workspaces'
   | 'plugins'
   | 'processes'
-  | 'services'
   | 'replication'
   | 'compare'
   | 'hostmap'

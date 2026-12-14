@@ -3,7 +3,7 @@ import { AiModal } from './AiModal'
 import { HelpModal } from './HelpModal'
 import { ProcessesModal } from './ProcessesModal'
 import { ReplicationModal } from './ReplicationModal'
-import { ServicesModal } from './ServicesModal'
+import { ServicesPage } from './ServicesPage'
 import { TunnelsModal } from './TunnelsModal'
 import { LogTailModal } from './LogTailModal'
 import { CronModal } from './CronModal'
@@ -43,7 +43,7 @@ import type { ToolTabKind } from '../stores/tabs'
 const TOOLS: Partial<Record<ToolTabKind, { icon: string; titleKey: I18nKey; render: (active: boolean) => ReactNode }>> = {
   tunnels: { icon: '🔀', titleKey: 'tunnel.title', render: () => <TunnelsModal embedded /> },
   processes: { icon: '📃', titleKey: 'procs.title', render: () => <ProcessesModal embedded /> },
-  services: { icon: '🧰', titleKey: 'svc.title', render: () => <ServicesModal embedded /> },
+  services: { icon: '🧰', titleKey: 'svc.title', render: (active) => <ServicesPage active={active} /> },
   ai: { icon: '✨', titleKey: 'ai.title', render: () => <AiModal embedded /> },
   replication: { icon: '🔁', titleKey: 'repl.title', render: () => <ReplicationModal embedded /> },
   help: { icon: '❓', titleKey: 'help.title', render: () => <HelpModal embedded /> },

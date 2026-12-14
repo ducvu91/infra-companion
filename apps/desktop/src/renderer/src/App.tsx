@@ -84,7 +84,6 @@ import { useWatcherStore } from './stores/watcher'
 import { useReplicationStore } from './stores/replication'
 import { useVaultStore } from './stores/vault'
 import { ProcessesModal } from './components/ProcessesModal'
-import { ServicesModal } from './components/ServicesModal'
 import { ReplicationModal } from './components/ReplicationModal'
 import { CompareModal } from './components/CompareModal'
 import { HostMapModal } from './components/HostMapModal'
@@ -510,12 +509,7 @@ export default function App() {
       label: `📋 ${t('procs.title')} — ${t('tabs.openInTab')}`,
       run: () => useTabsStore.getState().openToolTab('processes')
     },
-    { id: 'open-services', label: t('menu.services'), run: () => setModal('services') },
-    {
-      id: 'open-services-tab',
-      label: `⚙ ${t('svc.title')} — ${t('tabs.openInTab')}`,
-      run: () => useTabsStore.getState().openToolTab('services')
-    },
+    { id: 'open-services', label: t('menu.services'), run: () => useTabsStore.getState().openToolTab('services') },
     { id: 'open-compare', label: t('menu.compare'), run: () => setModal('compare') },
     { id: 'open-compare-tab', label: `🔍 ${t('compare.openInTab')}`, run: () => useTabsStore.getState().openCompareTab() },
     { id: 'open-hostmap', label: t('menu.hostmap'), run: () => setModal('hostmap') },
@@ -752,7 +746,6 @@ export default function App() {
       {modal === 'workspaces' && <WorkspacesModal onClose={() => setModal(null)} />}
       {modal === 'plugins' && <PluginsModal onClose={() => setModal(null)} />}
       {modal === 'processes' && <ProcessesModal onClose={() => setModal(null)} />}
-      {modal === 'services' && <ServicesModal onClose={() => setModal(null)} />}
       {modal === 'replication' && <ReplicationModal onClose={() => setModal(null)} />}
       {modal === 'compare' && <CompareModal onClose={() => setModal(null)} />}
       {modal === 'hostmap' && <HostMapModal onClose={() => setModal(null)} />}

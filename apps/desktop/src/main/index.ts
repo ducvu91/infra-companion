@@ -30,6 +30,7 @@ import { registerSecurityIpc } from './ipc/security'
 import { registerFolderSyncIpc } from './ipc/folderSync'
 import { registerWatcherIpc } from './ipc/watcher'
 import { registerHostToolsIpc } from './ipc/hostTools'
+import { flushServiceTrend } from './ipc/serviceTrend'
 import { registerDbLocksIpc } from './ipc/dbLocks'
 import { registerInfraMapIpc } from './ipc/infraMap'
 import { registerDockerIpc } from './ipc/docker'
@@ -484,6 +485,7 @@ app.on('before-quit', (event) => {
   disposeVrm()
   destroyOverlay()
   flushSecretClipboard()
+  flushServiceTrend()
   disposeLogTails()
   disposeCodexSessions()
   disposeHttpChecks()

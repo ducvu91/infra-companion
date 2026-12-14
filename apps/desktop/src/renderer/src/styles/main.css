@@ -1675,3 +1675,210 @@ body,
     animation: none;
   }
 }
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Trang Services (systemd): "phòng" nền lưới isometric, các khu theo trạng thái là bệ nổi,
+   mỗi service là một khối. Màu trạng thái đi qua biến --svc-* để biểu đồ, khu và khối dùng chung.
+   Chờ / đã xong dùng xanh dương cố định (không theo accent, vì accent của Neon là tím).
+   Quầng sáng chỉ ở khu và khối LỖI (ít): box-shadow trên hàng trăm khối làm cuộn giật.
+   ────────────────────────────────────────────────────────────────────────── */
+.svc-view {
+  --svc-failed: var(--c-danger);
+  --svc-running: var(--c-success);
+  --svc-active: var(--tone-blue);
+  --svc-stopped: var(--c-subtle);
+}
+.svc-room {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid var(--c-edge);
+  border-radius: 0.75rem;
+  background: var(--c-panel);
+}
+/* Sàn: hai lớp vạch chéo 30°/150° = lưới isometric; mờ dần lên trên như sàn lùi xa */
+.svc-room::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(30deg, color-mix(in srgb, var(--c-edge-strong) 55%, transparent) 0 1px, transparent 1px 26px),
+    repeating-linear-gradient(150deg, color-mix(in srgb, var(--c-edge-strong) 55%, transparent) 0 1px, transparent 1px 26px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 35%);
+  mask-image: linear-gradient(to bottom, transparent, #000 35%);
+  opacity: 0.45;
+}
+.svc-room-title {
+  border: 1px solid var(--c-edge-strong);
+  background: var(--c-elevated);
+}
+.svc-zone {
+  border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--c-edge));
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--c-panel) 90%, var(--tone));
+  /* cạnh dày phía dưới = bệ nổi khỏi sàn */
+  box-shadow: 0 4px 0 -1px color-mix(in srgb, var(--tone) 28%, var(--c-app));
+}
+.svc-tile {
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--c-edge));
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--c-input) 88%, var(--tone));
+}
+.svc-tile:hover {
+  border-color: color-mix(in srgb, var(--tone) 75%, transparent);
+  background: color-mix(in srgb, var(--c-hover) 80%, var(--tone));
+}
+.svc-tile[aria-pressed='true'] {
+  border-color: var(--c-accent);
+  outline: 2px solid color-mix(in srgb, var(--c-accent) 45%, transparent);
+  outline-offset: 1px;
+}
+.svc-tile[data-tone='stopped'] {
+  color: var(--c-muted);
+}
+.svc-tile[data-tone='failed'] {
+  box-shadow: 0 0 10px -3px color-mix(in srgb, var(--svc-failed) 70%, transparent);
+}
+:root[data-theme='light'] .svc-zone {
+  background: color-mix(in srgb, var(--c-elevated) 92%, var(--tone));
+}
+:root[data-theme='neon'] .svc-room {
+  border-color: color-mix(in srgb, var(--c-accent) 50%, transparent);
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--c-accent) 14%, var(--c-panel)), var(--c-panel) 70%);
+  box-shadow:
+    0 0 36px -14px color-mix(in srgb, var(--c-accent) 70%, transparent),
+    inset 0 1px 0 color-mix(in srgb, white 8%, transparent);
+}
+:root[data-theme='neon'] .svc-room::before {
+  background-image:
+    repeating-linear-gradient(30deg, color-mix(in srgb, var(--tone-cyan) 30%, transparent) 0 1px, transparent 1px 26px),
+    repeating-linear-gradient(150deg, color-mix(in srgb, var(--c-accent) 35%, transparent) 0 1px, transparent 1px 26px);
+  opacity: 0.5;
+}
+:root[data-theme='neon'] .svc-room-title {
+  border-color: color-mix(in srgb, var(--c-accent) 70%, white);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c-accent) 45%, var(--c-elevated)), var(--c-elevated));
+  box-shadow: 0 0 16px -3px color-mix(in srgb, var(--c-accent) 75%, transparent);
+}
+:root[data-theme='neon'] .svc-zone {
+  border-color: color-mix(in srgb, var(--tone) 65%, transparent);
+  border-radius: 0.875rem;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c-elevated) 80%, var(--tone)), color-mix(in srgb, var(--c-panel) 85%, transparent) 75%);
+  box-shadow:
+    0 5px 0 -1px color-mix(in srgb, var(--tone) 40%, var(--c-app)),
+    0 0 22px -8px color-mix(in srgb, var(--tone) 60%, transparent);
+}
+:root[data-theme='neon'] .svc-tile {
+  border-color: color-mix(in srgb, var(--tone) 45%, transparent);
+  border-radius: 0.5rem;
+}
+
+/* Trang Services, chế độ "Phòng" (ServiceRoomScene): ảnh phòng vẽ sẵn làm nền (bản tối cho Dark/Neon,
+   bản sáng cho Light), dữ liệu là lớp SVG đặt đúng toạ độ ảnh. Mọi chữ có viền mờ cùng màu nền
+   (paint-order) để đọc được ở bất kỳ chỗ nào trên ảnh. */
+.svc-scene {
+  --sc-text: #f4f6ff;
+  --sc-muted: rgba(222, 228, 255, 0.82);
+  --sc-halo: rgba(6, 8, 26, 0.78);
+  --sc-panel: rgba(9, 14, 42, 0.9);
+  --sc-panel-edge: rgba(103, 232, 249, 0.55);
+  --sc-pill: rgba(10, 12, 32, 0.9);
+  --sc-slot: rgba(6, 10, 28, 0.62);
+  --sc-sel: #ffffff;
+  --sc-track: rgba(255, 255, 255, 0.16);
+  --sc-row: rgba(255, 255, 255, 0.1);
+  --sc-bar: #67e8f9;
+  --sc-kiosk: #67e8f9;
+  background: #0d0b24;
+}
+:root[data-theme='light'] .svc-scene {
+  --sc-text: #1e1b4b;
+  --sc-muted: #464a78;
+  --sc-halo: rgba(255, 255, 255, 0.85);
+  --sc-panel: rgba(246, 248, 255, 0.95);
+  --sc-panel-edge: rgba(99, 102, 241, 0.45);
+  --sc-pill: rgba(255, 255, 255, 0.96);
+  --sc-slot: rgba(255, 255, 255, 0.74);
+  --sc-sel: #4f46e5;
+  --sc-track: rgba(30, 27, 75, 0.12);
+  --sc-row: rgba(79, 70, 229, 0.1);
+  --sc-bar: #6366f1;
+  --sc-kiosk: #1e3a8a;
+  background: #eef0fb;
+}
+.svc-scene .sc-bg-light {
+  display: none;
+}
+:root[data-theme='light'] .svc-scene .sc-bg-light {
+  display: inline;
+}
+:root[data-theme='light'] .svc-scene .sc-bg-dark {
+  display: none;
+}
+.svc-scene text {
+  paint-order: stroke;
+  stroke: var(--sc-halo);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.svc-scene .sc-t {
+  fill: var(--sc-text);
+}
+.svc-scene .sc-m {
+  fill: var(--sc-muted);
+}
+.svc-scene .sc-ok {
+  fill: var(--c-success);
+}
+.svc-scene .sc-panel {
+  fill: var(--sc-panel);
+  stroke: var(--sc-panel-edge);
+  stroke-width: 1.5;
+}
+.svc-scene .sc-track {
+  fill: var(--sc-track);
+  stroke: var(--sc-track);
+}
+.svc-scene .sc-pill {
+  fill: var(--sc-pill);
+  stroke: var(--tone);
+  stroke-width: 2;
+}
+.svc-scene .sc-click {
+  cursor: pointer;
+  outline: none;
+}
+.svc-scene .sc-row {
+  fill: transparent;
+}
+.svc-scene .sc-click:hover .sc-row,
+.svc-scene .sc-click:focus-visible .sc-row {
+  fill: var(--sc-row);
+}
+.svc-scene .sc-slot {
+  fill: color-mix(in srgb, var(--tone) 28%, var(--sc-slot));
+  transition: fill 0.12s;
+}
+.svc-scene .sc-click:hover .sc-slot,
+.svc-scene .sc-click:focus-visible .sc-slot {
+  fill: color-mix(in srgb, var(--tone) 48%, var(--sc-slot));
+}
+.svc-scene [data-sel] .sc-slot {
+  stroke: var(--sc-sel);
+  stroke-width: 3;
+}
+.svc-scene .sc-click:focus-visible .sc-pill {
+  stroke-width: 3.5;
+}
+.svc-scene .sc-kiosk-screen {
+  fill: transparent;
+}
+.svc-scene .sc-kiosk:hover .sc-kiosk-screen,
+.svc-scene .sc-kiosk:focus-visible .sc-kiosk-screen {
+  fill: color-mix(in srgb, var(--sc-kiosk) 22%, transparent);
+}
+.svc-scene .sc-kiosk-t {
+  fill: var(--sc-kiosk);
+}

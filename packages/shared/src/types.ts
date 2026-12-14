@@ -1864,15 +1864,46 @@ export interface ServiceInfoDto {
   /** running/dead/exited… (cột SUB). */
   sub: string
   description: string
+  /** Trạng thái unit file (enabled/disabled/static/masked…) — null khi không đọc được. */
+  enabled?: string | null
+}
+
+/** Thông tin máy đọc cùng lượt quét service (một lệnh exec), để trang Services không phụ thuộc Monitoring. */
+export interface ServiceHostInfoDto {
+  /** Kết quả `systemctl is-system-running`: running / degraded / starting… */
+  systemState: string | null
+  os: string | null
+  uptimeSec: number | null
+  load1: number | null
+  cpuCount: number | null
+  memUsedPct: number | null
+  /** % dùng của phân vùng `/`. */
+  diskUsedPct: number | null
+}
+
+/** Một điểm của biểu đồ xu hướng service 24 giờ — ghi mỗi lần trang Services quét được. */
+export interface ServiceTrendPointDto {
+  ts: number
+  running: number
+  active: number
+  stopped: number
+  failed: number
+  /** load1 / số nhân × 100 (có thể > 100). */
+  loadPct: number | null
+  memPct: number | null
 }
 
 export interface ServiceListResultDto {
   ok: boolean
   services: ServiceInfoDto[]
   error?: string
+  host?: ServiceHostInfoDto
+  /** Các điểm xu hướng 24 giờ đã ghi cho host này (kể cả điểm của lần quét này). */
+  trend?: ServiceTrendPointDto[]
 }
 
-export type ServiceActionDto = 'start' | 'stop' | 'restart'
+/** `daemon-reload` không cần tên unit. */
+export type ServiceActionDto = 'start' | 'stop' | 'restart' | 'enable' | 'disable' | 'daemon-reload'
 
 export interface HostExecResultDto {
   ok: boolean
