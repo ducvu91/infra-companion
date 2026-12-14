@@ -5,6 +5,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.11.0] — 2026-12-14
+
+### Added
+
+- **Infrastructure map.** A new tab under Across the fleet (also in Ctrl+K) that draws your servers as a diagram and shows what breaks when one of them fails.
+  - **It starts from what the app already knows:** your hosts and groups, the SSH jump paths, tunnels, replication clusters and URL checks. Each server shows its live CPU, RAM and traffic from Monitoring, with a green, orange or red dot.
+  - **Scan to see which service talks to which.** The app reads the open TCP connections on each host over its usual SSH path (`hostname -I` and `ss`, or `netstat` where `ss` is missing). These commands only read, need no root, and install nothing. It then draws a line from each server to the ones it connects to, named after the service and showing how many connections, for example `MySQL ×24` or `HTTP 8080 ×14`. Visitors from the internet are grouped into one Internet node. Connections to outside services are grouped by service. SSH itself is left out. Up to 4 hosts are scanned at a time. With Auto rescan on, hosts that scanned fine are read again every 2 minutes while the tab is visible.
+  - **New servers and services are pointed out.** A private address your servers talk to that is not in your host list appears as a dashed node and in a suggestions list. Its Add as host button opens the host editor, filled in from the server that saw it: same group, jump path, user and key, but no password. A port that started listening within the last 24 hours is marked NEW.
+  - **Connections in trouble turn orange:** connection attempts nobody answers (`SYN-SENT`), and connections the other side closed while this server never finished closing them (20 or more in `CLOSE-WAIT`).
+  - **When a server stops answering, everything that depends on it is outlined in orange**, directly or through other servers, and a banner says how many nodes are affected. What if this fails shows the same for any node without anything being down.
+  - **Click a node for details:** live metrics, the services it offers and how many clients each has, what it depends on, who depends on it, its SSH path and tunnels. From there you can open a terminal, scan it again or add it to Monitoring.
+  - **Draw what the app cannot see.** Add nodes for things you cannot SSH into, such as a load balancer, a CDN, a firewall or an outside API, and drag from one node's dot to another to draw a dependency. They count when working out what is affected. Node positions are remembered on this computer and are not synced.
+  - **Pick a group** so a large fleet stays readable, and turn each kind of line on or off. Large layers wrap into several rows, and line labels hide when you zoom far out.
+  - **Light on your computer.** A hidden tab costs nothing. Lines move for 4 seconds when something changes and then stay still, because moving lines keep the GPU busy. On a test map of 100 servers and 210 lines, the open, idle tab used about 0.1% of one CPU core and about 50 MB of extra memory.
+
+---
+
 ## [0.10.2] — 2026-12-10
 
 ### Added

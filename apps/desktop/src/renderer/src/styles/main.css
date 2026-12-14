@@ -1635,3 +1635,43 @@ body,
     animation: none;
   }
 }
+
+/* ── Sơ đồ hạ tầng (React Flow): màu theo theme của app thay vì bảng màu mặc định của thư viện ── */
+.infra-map .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: var(--color-edge);
+  --xy-controls-button-background-color: var(--color-panel);
+  --xy-controls-button-background-color-hover: var(--color-hover);
+  --xy-controls-button-color: var(--color-content);
+  --xy-controls-button-color-hover: var(--color-content);
+  --xy-controls-button-border-color: var(--color-edge);
+  --xy-controls-box-shadow: none;
+  --xy-connectionline-stroke: var(--color-accent);
+  --xy-connectionline-stroke-width: 2;
+  --xy-attribution-background-color: transparent;
+}
+.infra-map .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--color-edge);
+  border-radius: 6px;
+}
+.infra-map .react-flow__controls-button svg {
+  fill: currentColor;
+}
+.infra-map .react-flow__attribution {
+  opacity: 0.45;
+}
+.infra-map .react-flow__attribution a {
+  color: var(--color-muted);
+}
+/* Thu nhỏ quá mức đọc được: ẩn nhãn trên đường (lớp đặt khi vượt ngưỡng zoom, không theo từng khung hình) */
+.infra-map.imap-far .react-flow__edge-text,
+.infra-map.imap-far .react-flow__edge-textbg {
+  display: none;
+}
+/* Hiệu ứng chảy của React Flow cũng là stroke-dashoffset: tắt khi hệ điều hành bật "giảm chuyển động" */
+@media (prefers-reduced-motion: reduce) {
+  .infra-map .react-flow__edge.animated path {
+    animation: none;
+  }
+}

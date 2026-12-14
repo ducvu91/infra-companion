@@ -31,6 +31,7 @@ import { registerFolderSyncIpc } from './ipc/folderSync'
 import { registerWatcherIpc } from './ipc/watcher'
 import { registerHostToolsIpc } from './ipc/hostTools'
 import { registerDbLocksIpc } from './ipc/dbLocks'
+import { registerInfraMapIpc } from './ipc/infraMap'
 import { registerDockerIpc } from './ipc/docker'
 import { registerReplicationIpc } from './ipc/replication'
 import { registerNetToolsIpc } from './ipc/nettools'
@@ -372,6 +373,7 @@ const disposeRemote = registerRemoteIpc(() => mainWin, terminal.bridge)
 const disposeWatcher = registerWatcherIpc()
 registerHostToolsIpc()
 registerDbLocksIpc()
+registerInfraMapIpc()
 registerDockerIpc()
 const disposeReplication = registerReplicationIpc()
 const disposeSftp = registerSftpIpc()

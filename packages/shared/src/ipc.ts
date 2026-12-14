@@ -148,6 +148,11 @@ export const IPC = {
   // F33/F34 — công cụ host qua kênh exec riêng (process viewer + systemd manager)
   HTOOLS_PROCS: 'htools:procs',
   DBLOCKS_SCAN: 'dblocks:scan',
+  // Sơ đồ hạ tầng
+  INFRAMAP_LIST: 'infra-map:list',
+  INFRAMAP_SCAN: 'infra-map:scan',
+  INFRAMAP_PROGRESS: 'infra-map:progress',
+  INFRAMAP_SAVE_CONFIG: 'infra-map:save-config',
   HTOOLS_KILL: 'htools:kill',
   HTOOLS_SERVICES: 'htools:services',
   HTOOLS_SERVICE_ACTION: 'htools:service-action',

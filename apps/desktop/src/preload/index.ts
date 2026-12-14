@@ -9,6 +9,7 @@ import {
   type HttpCheckResultDto,
   type HttpCheckSummaryDto,
   type InventoryProgressDto,
+  type InfraMapScanProgressDto,
   type JobRunEventDto,
   type SecurityProgressDto,
   type BulkRunEvent,
@@ -320,6 +321,12 @@ const api: InfraApi = {
     serviceAction: (hostId, unit, action) => ipcRenderer.invoke(IPC.HTOOLS_SERVICE_ACTION, hostId, unit, action),
     serviceLogs: (hostId, unit) => ipcRenderer.invoke(IPC.HTOOLS_SERVICE_LOGS, hostId, unit),
     readFile: (hostId, path) => ipcRenderer.invoke(IPC.HTOOLS_READ_FILE, hostId, path)
+  },
+  infraMap: {
+    list: () => ipcRenderer.invoke(IPC.INFRAMAP_LIST),
+    scan: (hostIds) => ipcRenderer.invoke(IPC.INFRAMAP_SCAN, hostIds),
+    saveConfig: (config) => ipcRenderer.invoke(IPC.INFRAMAP_SAVE_CONFIG, config),
+    onProgress: (cb) => subscribe<InfraMapScanProgressDto>(IPC.INFRAMAP_PROGRESS, cb)
   },
   dbLocks: {
     scan: (input) => ipcRenderer.invoke(IPC.DBLOCKS_SCAN, input)

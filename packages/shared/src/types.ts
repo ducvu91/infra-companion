@@ -1,5 +1,6 @@
 import type { ServiceWatchConfig } from './serviceWatch'
 import type { DbLockReportDto, DbLocksScanInput } from './dbLocks'
+import type { HostScanDto, InfraMapConfigDto, InfraMapListDto, InfraMapScanProgressDto } from './infraMap'
 import type { DockerActionDto, DockerDiskResultDto, DockerListResultDto } from './docker'
 import type { AiListModelsInput, AiModelOptionDto } from './aiModels'
 import type { AiChatAssistantMessageDto, AiChatDetailDto, AiChatEventDto, AiChatRecordDto, AiChatSaveInput, AiChatSendInput } from './aiChat'
@@ -2673,6 +2674,14 @@ export interface InfraApi {
    */
   dbLocks: {
     scan(input: DbLocksScanInput): Promise<DbLockReportDto>
+  }
+  /** Sơ đồ hạ tầng: quét kết nối TCP (chỉ đọc) + lưu cấu hình sơ đồ. Dựng đồ thị ở renderer. */
+  infraMap: {
+    list(): Promise<InfraMapListDto>
+    /** Quét các host (tối đa 4 cùng lúc; host đang quét dở bị bỏ qua); tiến độ qua onProgress. */
+    scan(hostIds: string[]): Promise<HostScanDto[]>
+    saveConfig(config: InfraMapConfigDto): Promise<InfraMapConfigDto>
+    onProgress(cb: (p: InfraMapScanProgressDto) => void): () => void
   }
   /**
    * F06 — container Docker trên một host, qua kênh exec riêng. `sudo` = chạy `sudo -n docker`

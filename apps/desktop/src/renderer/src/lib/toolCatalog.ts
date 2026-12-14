@@ -99,6 +99,8 @@ export const TOOLS: readonly ToolEntry[] = [
   { id: 'http-checks', menuKey: 'menu.httpChecks', descKey: 'features.dHttpChecks', category: 'fleet', modal: 'http-checks', common: false },
   // Bảng kiểm kê rộng → mở dạng TAB ngay từ đầu (như SFTP), không phải popup
   { id: 'inventory', menuKey: 'menu.inventory', descKey: 'features.dInventory', category: 'fleet', tab: 'inventory', common: false },
+  // Canvas kéo/zoom cả fleet + panel chi tiết → TAB ngay từ đầu
+  { id: 'infra-map', menuKey: 'menu.infraMap', descKey: 'features.dInfraMap', category: 'fleet', tab: 'infra-map', common: false },
   { id: 'pkg-updates', menuKey: 'menu.pkgUpdates', descKey: 'features.dPkgUpdates', category: 'fleet', modal: 'pkg-updates', common: false },
   { id: 'key-rotate', menuKey: 'menu.keyRotate', descKey: 'features.dKeyRotate', category: 'fleet', modal: 'key-rotate', common: false },
   { id: 'jobs', menuKey: 'menu.jobs', descKey: 'features.dJobs', category: 'fleet', modal: 'jobs', common: false },

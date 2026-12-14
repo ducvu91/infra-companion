@@ -18,7 +18,7 @@
 > | Nhóm / cụm | `Production`, `Prod cluster` |
 > | IP nội bộ (ví dụ trong comment/test) | `10.20.30.40` — dải riêng nên vô hại với người ngoài, nhưng **đừng lấy địa chỉ thật của mạng mình**: nó lộ cách đánh số nội bộ, mà thay bằng số bất kỳ thì comment vẫn dễ hiểu y nguyên |
 >
-> **Lệnh soát trước mỗi lần commit** — bắt MỌI IP public, nên không phụ thuộc việc nhớ giá trị nào và bản thân lệnh không tiết lộ gì. PowerShell thuần (máy này **không có `rg`**; `Select-String` dùng .NET regex nên hỗ trợ lookahead). **Baseline hiện tại = 0 dòng**, ra dòng nào là có cái mới lọt:
+> **Lệnh soát trước mỗi lần commit** — bắt MỌI IP public, nên không phụ thuộc việc nhớ giá trị nào và bản thân lệnh không tiết lộ gì. PowerShell thuần (máy này **không có `rg`**; `Select-String` dùng .NET regex nên hỗ trợ lookahead). **Baseline hiện tại = 1 dòng**: `HelpModal.tsx:65  2.91.85.09` là dữ liệu path SVG của logo GitHub (báo nhầm, có từ v0.10.1). Ra thêm dòng nào là có cái mới lọt:
 > ```powershell
 > $pat = '(?<![\d.])(?!127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|255\.|203\.0\.113\.|198\.51\.100\.|192\.0\.2\.|1\.2\.3\.4|8\.8\.8\.8|1\.1\.1\.1)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])'
 > Get-ChildItem -Recurse -File -Include *.ts,*.tsx,*.md,*.html,*.yml,*.json |

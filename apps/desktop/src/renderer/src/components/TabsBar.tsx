@@ -43,6 +43,7 @@ const TOOL_TAB_META: Record<ToolTabKind, { label: string; icon: string }> = {
   remote: { label: 'Phone remote', icon: '📱' },
   docker: { label: 'Docker', icon: '🐳' },
   'db-locks': { label: 'DB locks', icon: '🚦' },
+  'infra-map': { label: 'Infra map', icon: '🗺️' },
   office: { label: 'Infra office', icon: '🏢' },
   bulk: { label: 'Bulk run', icon: '⚡' },
   codex: { label: 'Codex', icon: '🤖' }

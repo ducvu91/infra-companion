@@ -647,3 +647,6 @@ export { REMOTE_TERM_TRIM_MARK, RemoteTerminalHub, decideRemoteCommand, keepTail
 export type { RemoteCommandDecision, RemoteTermHubDeps, RemoteTermOwner } from './remote/terminalHub'
 export { DB_LOCKS_SQL, analyzeDbLocks, collectDbLocks, extractTables, isMissingObjectError } from './dblocks/dbLocks'
 export type { DbLocksAnalyzeInput, DbLocksProbe } from './dblocks/dbLocks'
+export { CONN_SCAN_COMMAND, CONN_SCAN_MAX_BYTES, CONN_SCAN_MAX_LINES, normalizeIp, parseConnScan, parseSocketLine, splitHostPort } from './infraMap/connScan'
+export { InfraMapStore, NEW_PORT_WINDOW_MS, cleanConnScan } from './infraMap/InfraMapStore'
+export type { ScanOutcome } from './infraMap/InfraMapStore'

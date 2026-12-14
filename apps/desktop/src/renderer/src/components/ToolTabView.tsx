@@ -24,6 +24,7 @@ import { SetupView } from './setup/SetupView'
 import { RemotePanel } from './RemotePanel'
 import { DockerPanel } from './DockerPanel'
 import { DbLocksPanel } from './DbLocksPanel'
+import { InfraMapPanel } from './infraMap/InfraMapPanel'
 import { OfficePanel } from './OfficePanel'
 import { BulkRunPanel } from './BulkRunPanel'
 import { SnippetsView } from './SnippetsView'
@@ -66,6 +67,8 @@ const TOOLS: Partial<Record<ToolTabKind, { icon: string; titleKey: I18nKey; rend
   remote: { icon: '📱', titleKey: 'remote.title', render: () => <RemotePanel /> },
   docker: { icon: '🐳', titleKey: 'docker.title', render: () => <DockerPanel /> },
   'db-locks': { icon: '🚦', titleKey: 'dbl.title', render: () => <DbLocksPanel /> },
+  // Cần biết tab có đang hiện không: ẩn thì ngừng tính trạng thái + ngừng tự quét (docs/infra-map.md mục 5)
+  'infra-map': { icon: '🗺️', titleKey: 'imap.title', render: (active) => <InfraMapPanel active={active} /> },
   office: { icon: '🏢', titleKey: 'office.title', render: () => <OfficePanel /> },
   bulk: { icon: '⚡', titleKey: 'bulk.title', render: () => <BulkRunPanel /> },
   codex: { icon: '🤖', titleKey: 'codex.title', render: () => <CodexPanel embedded /> }

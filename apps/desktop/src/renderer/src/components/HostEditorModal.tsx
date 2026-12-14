@@ -41,6 +41,7 @@ const SU_SSH_TEMPLATE: LoginStep[] = [
 export function HostEditorModal({
   host,
   duplicate = false,
+  prefill = false,
   defaultGroupId = null,
   defaultProtocol = 'ssh',
   onClose
@@ -48,6 +49,8 @@ export function HostEditorModal({
   host: HostDto | null
   /** Nhân bản: dùng host làm mẫu nhưng lưu thành host MỚI (bỏ id). */
   duplicate?: boolean
+  /** `host` là BẢN NHÁP cho host mới (vd IP lạ phát hiện trên sơ đồ hạ tầng): tạo mới, giữ nguyên nhãn. */
+  prefill?: boolean
   /** Nhóm chọn sẵn khi tạo host MỚI (bấm "+ Host" từ trong trang một nhóm). Bỏ qua khi sửa. */
   defaultGroupId?: string | null
   /** Giao thức chọn sẵn khi tạo host MỚI (menu ▾ cạnh "Thêm máy chủ"). Bỏ qua khi sửa/nhân bản. */
@@ -57,7 +60,7 @@ export function HostEditorModal({
   const t = useT()
   const { hosts, groups, keys, snippets, saveHost, deleteHost, saveGroup, generateKey, importKey } = useDataStore()
   // isEdit = đang sửa host có sẵn. Nhân bản tuy có `host` mẫu nhưng vẫn là tạo mới.
-  const isEdit = host !== null && !duplicate
+  const isEdit = host !== null && !duplicate && !prefill
   const [protocol, setProtocol] = useState<HostProtocol>(host?.protocol ?? defaultProtocol)
   const [label, setLabel] = useState(duplicate && host ? `${host.label} (copy)` : (host?.label ?? ''))
   const [hostname, setHostname] = useState(host?.hostname ?? '')

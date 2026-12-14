@@ -90,6 +90,8 @@ export const TOOL_TAB_KINDS = [
   'docker',
   /** DB đang kẹt ở đâu — chuỗi chặn/chờ + bảng kết nối, cần bề ngang của tab. */
   'db-locks',
+  /** Sơ đồ hạ tầng — canvas kéo/zoom cả fleet + panel chi tiết, cần trọn bề ngang của tab. */
+  'infra-map',
   /** Văn phòng hạ tầng — ai đang làm gì trên máy nào, vẽ thành người ngồi ở bàn. */
   'office',
   /** Bulk Execution — lưới ô server của cả fleet + lệnh chạy tới 120s/host: popup thì khoá app. */

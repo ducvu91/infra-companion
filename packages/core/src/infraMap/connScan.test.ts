@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest'
+import { CONN_SCAN_COMMAND, CONN_SCAN_MAX_LINES, normalizeIp, parseConnScan, parseSocketLine, splitHostPort } from './connScan'
+
+/** Ghép output giống lệnh thật: các mục cách nhau bằng dòng `@@tên`. */
+function out(parts: { ip?: string; ss?: string[]; web?: string[]; webtotal?: string; banner?: string }): string {
+  return [
+    parts.banner ?? '',
+    '@@ip',
+    parts.ip ?? '',
+    '@@ss',
+    ...(parts.ss ?? []),
+    '@@web',
+    ...(parts.web ?? []),
+    '@@webtotal',
+    parts.webtotal ?? '0',
+    '@@end'
+  ].join('\n')
+}
+
+describe('CONN_SCAN_COMMAND', () => {
+  it('đi được qua login script: không awk, không $, không $(...), không heredoc', () => {
+    expect(CONN_SCAN_COMMAND).not.toMatch(/\$/)
+    expect(CONN_SCAN_COMMAND).not.toMatch(/\bawk\b/)
+    expect(CONN_SCAN_COMMAND).not.toMatch(/<</)
+    expect(CONN_SCAN_COMMAND).not.toMatch(/'/) // chỉ nháy kép, như lệnh đo của Monitoring
+  })
+
+  it('chỉ ĐỌC: không có lệnh nào ghi hay đổi trạng thái máy', () => {
+    expect(CONN_SCAN_COMMAND).not.toMatch(/\b(rm|kill|tee|dd|mv|cp|chmod|chown|systemctl|service|iptables)\b/)
+    expect(CONN_SCAN_COMMAND).not.toMatch(/>\s*\/(?!dev\/null)/)
+  })
+
+  it('có fallback netstat và có trần dòng', () => {
+    expect(CONN_SCAN_COMMAND).toContain('netstat -tan')
+    expect(CONN_SCAN_COMMAND).toContain(`head -n ${CONN_SCAN_MAX_LINES}`)
+    expect(CONN_SCAN_COMMAND).toContain('grep -v -E "TIME.WAIT"')
+  })
+})
+
+describe('normalizeIp / splitHostPort', () => {
+  it('chuẩn hoá các dạng địa chỉ ss/netstat in ra', () => {
+    expect(normalizeIp('[::ffff:10.20.30.40]')).toBe('10.20.30.40')
+    expect(normalizeIp('::ffff:10.20.30.40')).toBe('10.20.30.40')
+    expect(normalizeIp('fe80::1%eth0')).toBe('fe80::1')
+    expect(normalizeIp('127.0.0.1%lo')).toBe('127.0.0.1')
+    expect(normalizeIp('*')).toBe('*')
+    expect(normalizeIp('0.0.0.0')).toBe('*')
+    expect(normalizeIp('[::]')).toBe('*')
+    expect(normalizeIp('::')).toBe('*')
+  })
+
+  it('tách cổng đúng với IPv6 có và không có ngoặc', () => {
+    expect(splitHostPort('10.20.30.40:3306')).toEqual({ ip: '10.20.30.40', port: 3306 })
+    expect(splitHostPort('[::ffff:10.20.30.40]:3306')).toEqual({ ip: '10.20.30.40', port: 3306 })
+    expect(splitHostPort('::ffff:10.20.30.40:3306')).toEqual({ ip: '10.20.30.40', port: 3306 })
+    expect(splitHostPort(':::80')).toEqual({ ip: '*', port: 80 })
+    expect(splitHostPort('[::]:*')).toEqual({ ip: '*', port: null })
+    expect(splitHostPort('*:*')).toEqual({ ip: '*', port: null })
+    expect(splitHostPort('10.20.30.40:99999')).toBeNull()
+    expect(splitHostPort('garbage')).toBeNull()
+  })
+})
+
+describe('parseSocketLine', () => {
+  it('đọc ss -tanp (có tiến trình) và bỏ dòng tiêu đề', () => {
+    expect(parseSocketLine('State Recv-Q Send-Q Local Address:Port Peer Address:Port Process')).toBeNull()
+    const l = parseSocketLine('ESTAB 0 0 10.20.30.41:51234 10.20.30.43:3306 users:(("java",pid=2211,fd=88))')
+    expect(l).toEqual({
+      state: 'estab',
+      local: { ip: '10.20.30.41', port: 51234 },
+      peer: { ip: '10.20.30.43', port: 3306 },
+      process: 'java'
+    })
+  })
+
+  it('đọc ss có cột Netid và ss không có tiến trình', () => {
+    expect(parseSocketLine('tcp LISTEN 0 128 *:3306 *:*')?.state).toBe('listen')
+    expect(parseSocketLine('SYN-SENT 0 1 10.20.30.41:40000 10.20.30.43:3306')?.state).toBe('syn-sent')
+    expect(parseSocketLine('CLOSE-WAIT 1 0 10.20.30.41:40001 10.20.30.43:6379')?.process).toBeNull()
+  })
+
+  it('đọc netstat -tan (CentOS 6 không có ss)', () => {
+    expect(parseSocketLine('Proto Recv-Q Send-Q Local Address Foreign Address State')).toBeNull()
+    expect(parseSocketLine('Active Internet connections (servers and established)')).toBeNull()
+    expect(parseSocketLine('tcp 0 0 0.0.0.0:3306 0.0.0.0:* LISTEN')).toEqual({
+      state: 'listen',
+      local: { ip: '*', port: 3306 },
+      peer: { ip: '*', port: null },
+      process: null
+    })
+    expect(parseSocketLine('tcp 0 0 10.20.30.43:3306 10.20.30.41:51234 ESTABLISHED')?.state).toBe('estab')
+    expect(parseSocketLine('tcp6 0 0 :::8080 :::* LISTEN 991/java')?.process).toBe('java')
+    expect(parseSocketLine('tcp 0 0 10.20.30.41:40000 10.20.30.43:3306 SYN_SENT')?.state).toBe('syn-sent')
+  })
+
+  it('bỏ trạng thái không dùng (FIN-WAIT, LAST-ACK…)', () => {
+    expect(parseSocketLine('FIN-WAIT-2 0 0 10.20.30.41:40000 10.20.30.43:3306')).toBeNull()
+    expect(parseSocketLine('LAST-ACK 0 0 10.20.30.41:40000 10.20.30.43:3306')).toBeNull()
+  })
+})
+
+describe('parseConnScan', () => {
+  it('phân hướng vào/ra theo cổng đang nghe và gộp theo đầu kia', () => {
+    const scan = parseConnScan(
+      out({
+        banner: 'Welcome to app-03\nLast login: yesterday',
+        ip: '10.20.30.43 172.17.0.1 fe80::1%eth0',
+        ss: [
+          'State Recv-Q Send-Q Local Address:Port Peer Address:Port Process',
+          'LISTEN 0 128 *:3306 *:* users:(("mysqld",pid=1,fd=20))',
+          'LISTEN 0 128 127.0.0.1:11211 *:*',
+          'LISTEN 0 128 [::1]:11211 [::]:*',
+          'ESTAB 0 0 10.20.30.43:3306 10.20.30.41:51000 users:(("mysqld",pid=1,fd=30))',
+          'ESTAB 0 0 10.20.30.43:3306 10.20.30.41:51001 users:(("mysqld",pid=1,fd=31))',
+          'ESTAB 0 0 10.20.30.43:3306 10.20.30.42:52000 users:(("mysqld",pid=1,fd=32))',
+          'ESTAB 0 0 10.20.30.43:40100 10.20.30.44:6379',
+          'SYN-SENT 0 1 10.20.30.43:40101 10.20.30.45:6379'
+        ]
+      })
+    )
+    expect(scan.ips).toEqual(['10.20.30.43', '172.17.0.1', 'fe80::1'])
+    expect(scan.listens).toEqual([
+      { port: 3306, loopbackOnly: false, process: 'mysqld' },
+      { port: 11211, loopbackOnly: true, process: null }
+    ])
+    const in41 = scan.conns.find((c) => c.dir === 'in' && c.peerIp === '10.20.30.41')
+    expect(in41).toEqual({ dir: 'in', localPort: 3306, peerIp: '10.20.30.41', peerPort: 0, state: 'estab', count: 2, process: 'mysqld' })
+    expect(scan.conns.find((c) => c.dir === 'out' && c.peerIp === '10.20.30.44')).toMatchObject({ peerPort: 6379, state: 'estab', count: 1 })
+    expect(scan.conns.find((c) => c.dir === 'out' && c.peerIp === '10.20.30.45')).toMatchObject({ state: 'syn-sent' })
+    expect(scan.truncated).toBe(false)
+  })
+
+  it('đọc bảng gộp kết nối vào web + con số tổng', () => {
+    const scan = parseConnScan(
+      out({
+        ss: ['LISTEN 0 511 *:443 *:*', 'LISTEN 0 511 *:80 *:*'],
+        web: ['    120 10.20.30.41:443 203.0.113.10', '     30 [::ffff:10.20.30.41]:80 [::ffff:203.0.113.11]', 'rev: command not found'],
+        webtotal: '500'
+      })
+    )
+    expect(scan.conns).toEqual([
+      { dir: 'in', localPort: 443, peerIp: '203.0.113.10', peerPort: 0, state: 'estab', count: 120, process: null },
+      { dir: 'in', localPort: 80, peerIp: '203.0.113.11', peerPort: 0, state: 'estab', count: 30, process: null }
+    ])
+    expect(scan.webTotal).toBe(500)
+  })
+
+  it('đánh dấu bị cắt khi chạm trần dòng', () => {
+    const lines = Array.from({ length: CONN_SCAN_MAX_LINES }, (_, i) => `ESTAB 0 0 10.20.30.41:${20000 + i} 10.20.30.43:3306`)
+    expect(parseConnScan(out({ ss: lines })).truncated).toBe(true)
+  })
+
+  it('output không có mục nào (lệnh hỏng) → bảng rỗng, không ném lỗi', () => {
+    const scan = parseConnScan('bash: ss: command not found')
+    expect(scan).toEqual({ ips: [], listens: [], conns: [], webTotal: null, truncated: false })
+  })
+})
