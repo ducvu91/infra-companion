@@ -326,7 +326,8 @@ const api: InfraApi = {
     list: () => ipcRenderer.invoke(IPC.INFRAMAP_LIST),
     scan: (hostIds) => ipcRenderer.invoke(IPC.INFRAMAP_SCAN, hostIds),
     saveConfig: (config) => ipcRenderer.invoke(IPC.INFRAMAP_SAVE_CONFIG, config),
-    onProgress: (cb) => subscribe<InfraMapScanProgressDto>(IPC.INFRAMAP_PROGRESS, cb)
+    onProgress: (cb) => subscribe<InfraMapScanProgressDto>(IPC.INFRAMAP_PROGRESS, cb),
+    exportSvg: (svg, name) => ipcRenderer.invoke(IPC.INFRAMAP_EXPORT_SVG, svg, name)
   },
   dbLocks: {
     scan: (input) => ipcRenderer.invoke(IPC.DBLOCKS_SCAN, input)

@@ -281,6 +281,8 @@ const TOOL_LABEL: Record<string, I18nKey> = {
   get_metric_history: 'aichat.toolHistory',
   list_events: 'aichat.toolEvents',
   get_inventory: 'aichat.toolInventory',
+  get_infra_map: 'aichat.toolMap',
+  impact_of: 'aichat.toolImpact',
   run_command: 'aichat.toolRun'
 }
 

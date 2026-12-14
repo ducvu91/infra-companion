@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { ConnScanDto, HostScanDto, InfraMapConfigDto, ScanConn, ScanListen } from '@infra/shared'
+import type { ConnScanDto, HostScanDto, InfraMapConfigDto, MapScanEvent, ScanConn, ScanListen, TrafficGroup } from '@infra/shared'
 import { MAP_IGNORED_PORTS, cleanInfraMapConfig, emptyInfraMapConfig } from '@infra/shared'
+import { cleanConnHistory, lostFromHistory, updateConnHistory, type ConnHistory } from './connHistory'
+import { computeTraffic, type ParsedTraffic, type TrafficSnapshot } from './traffic'
 
 /**
  * Kho của sơ đồ hạ tầng: lần quét GẦN NHẤT của từng host (đã gộp, không có dòng `ss` thô) và cấu
@@ -27,6 +29,8 @@ interface StoredHost {
   /** Lần quét thành công đầu tiên: cổng nghe từ lúc đó là "đã có", không phải "mới". */
   firstScanAt: number | null
   portFirstSeen: Record<string, number>
+  /** Lịch sử kết nối qua các lần quét (phát hiện kết nối bị mất). */
+  history: ConnHistory
 }
 
 interface StoredFile {
@@ -70,7 +74,32 @@ export function cleanConnScan(raw: unknown): ConnScanDto | null {
       process: str(o.process, 32)
     })
   }
-  return { ips, listens, conns, webTotal: num(r.webTotal), truncated: r.truncated === true }
+  let traffic: TrafficGroup[] | null = null
+  if (Array.isArray(r.traffic)) {
+    traffic = []
+    for (const g of r.traffic.slice(0, 20_000)) {
+      if (!g || typeof g !== 'object') continue
+      const o = g as Record<string, unknown>
+      const dir = o.dir === 'in' || o.dir === 'out' ? o.dir : null
+      const peerIp = str(o.peerIp, 64)
+      const txBps = num(o.txBps)
+      const rxBps = num(o.rxBps)
+      if (!dir || !peerIp || txBps === null || rxBps === null || txBps < 0 || rxBps < 0) continue
+      traffic.push({ dir, localPort: num(o.localPort) ?? 0, peerIp, peerPort: num(o.peerPort) ?? 0, txBps, rxBps })
+    }
+  }
+  const trafficState = r.trafficState === 'ok' || r.trafficState === 'warming' || r.trafficState === 'unsupported' ? r.trafficState : undefined
+  return {
+    ips,
+    listens,
+    conns,
+    webTotal: num(r.webTotal),
+    truncated: r.truncated === true,
+    traffic,
+    trafficWindowMs: num(r.trafficWindowMs),
+    ...(trafficState ? { trafficState } : {}),
+    root: r.root === true ? true : r.root === false ? false : null
+  }
 }
 
 function cleanStoredHost(hostId: string, raw: unknown): StoredHost | null {
@@ -93,15 +122,21 @@ function cleanStoredHost(hostId: string, raw: unknown): StoredHost | null {
     scanAt: num(r.scanAt),
     scan: cleanConnScan(r.scan),
     firstScanAt: num(r.firstScanAt),
-    portFirstSeen
+    portFirstSeen,
+    history: cleanConnHistory(r.history)
   }
 }
 
-export type ScanOutcome = { ok: true; scan: ConnScanDto } | { ok: false; error: string }
+/** `traffic`: socket của đoạn `@@ti` (không có = không đo lưu lượng lần này). */
+export type ScanOutcome = { ok: true; scan: ConnScanDto; traffic?: ParsedTraffic | null } | { ok: false; error: string }
 
 export class InfraMapStore {
   private hosts = new Map<string, StoredHost>()
   private config: InfraMapConfigDto = emptyInfraMapConfig()
+  /** Mốc byte lần quét trước của từng host — chỉ trong bộ nhớ (xem traffic.ts). */
+  private trafficSnapshots = new Map<string, TrafficSnapshot>()
+  /** Sự kiện chờ main lấy đi (`drainEvents`) để báo ra khay / trung tâm thông báo. */
+  private pendingEvents: MapScanEvent[] = []
 
   constructor(private readonly path: string) {
     this.load()
@@ -142,7 +177,16 @@ export class InfraMapStore {
         if (seen !== undefined && seen > h.firstScanAt && now - seen < NEW_PORT_WINDOW_MS) newPorts.push(l.port)
       }
     }
-    return { hostId: h.hostId, attemptAt: h.attemptAt, ok: h.ok, error: h.error, scanAt: h.scanAt, scan: h.scan, newPorts }
+    return {
+      hostId: h.hostId,
+      attemptAt: h.attemptAt,
+      ok: h.ok,
+      error: h.error,
+      scanAt: h.scanAt,
+      scan: h.scan,
+      newPorts,
+      lost: lostFromHistory(h.history)
+    }
   }
 
   list(now: number = Date.now()): HostScanDto[] {
@@ -163,13 +207,25 @@ export class InfraMapStore {
       scanAt: null,
       scan: null,
       firstScanAt: null,
-      portFirstSeen: {}
+      portFirstSeen: {},
+      history: {}
     }
     h.attemptAt = now
     if (outcome.ok) {
+      const scan: ConnScanDto = { ...outcome.scan }
+      if (outcome.traffic) {
+        const t = computeTraffic(this.trafficSnapshots.get(hostId) ?? null, outcome.traffic, now)
+        this.trafficSnapshots.set(hostId, t.snapshot)
+        scan.traffic = t.groups
+        scan.trafficWindowMs = t.windowMs
+        scan.trafficState = t.state
+      }
+      const updated = updateConnHistory(h.history, scan, hostId, now)
+      h.history = updated.history
+      this.pendingEvents.push(...updated.events)
       h.ok = true
       h.error = null
-      h.scan = outcome.scan
+      h.scan = scan
       h.scanAt = now
       const firstTime = h.firstScanAt === null
       if (firstTime) h.firstScanAt = now
@@ -187,6 +243,20 @@ export class InfraMapStore {
 
   remove(hostId: string): void {
     this.hosts.delete(hostId)
+    this.trafficSnapshots.delete(hostId)
+  }
+
+  /** Lấy (và xoá) các sự kiện rút ra từ những lần `record()` vừa rồi. */
+  drainEvents(): MapScanEvent[] {
+    const out = this.pendingEvents
+    this.pendingEvents = []
+    return out
+  }
+
+  /** Lần thử quét gần nhất của host (để canh nền không quét chồng lên lần user vừa bấm). */
+  lastAttempt(hostId: string): { attemptAt: number; ok: boolean; everOk: boolean } | null {
+    const h = this.hosts.get(hostId)
+    return h ? { attemptAt: h.attemptAt, ok: h.ok, everOk: h.scanAt !== null } : null
   }
 
   getConfig(): InfraMapConfigDto {

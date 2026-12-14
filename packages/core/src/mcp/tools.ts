@@ -13,6 +13,7 @@ import {
   type MetricSampleDto
 } from '@infra/shared'
 import { classifyMcpCommand } from './commandPolicy'
+import { mcpImpactOf, projectInfraMap, type McpInfraMapData, type McpMapEdge } from './infraMapView'
 import type { McpToolDef, McpToolResult } from './protocol'
 
 /**
@@ -56,7 +57,12 @@ export interface McpBackend {
   exec(hostId: string, command: string, opts: { timeoutMs: number; maxOutputBytes: number }): Promise<McpExecResult>
   log(entry: McpActivityDto): void
   now(): number
+  /** Sơ đồ hạ tầng đầy đủ (main dựng); null/không có = app chưa có sơ đồ. */
+  infraMap?(): McpInfraMapData | null
 }
+
+/** Trần số đường trả về một lần: sơ đồ trăm host có thể vượt trần ký tự trả cho AI. */
+export const MCP_MAP_MAX_EDGES = 400
 
 export const MCP_MAX_COMMAND_LENGTH = 2000
 export const MCP_DEFAULT_TIMEOUT_S = 30
@@ -82,6 +88,12 @@ export const MCP_NOT_SHARED = 'Host not found, or not shared with MCP. Call list
 const NOT_SHARED = MCP_NOT_SHARED
 
 const hostIdProperty = { type: 'string', description: 'Host id from list_hosts.' }
+
+/**
+ * Công cụ của Sơ đồ hạ tầng. Chỉ có khi backend có `infraMap` — tính năng còn ẩn ở bản phát hành
+ * (`INFRA_MAP_RELEASED`), nên lúc đó chúng không có trong danh sách và gọi thẳng thì như công cụ lạ.
+ */
+export const MCP_MAP_TOOL_NAMES: ReadonlySet<string> = new Set(['get_infra_map', 'impact_of'])
 
 export const MCP_TOOLS: readonly McpToolDef[] = [
   {
@@ -150,6 +162,36 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true }
+  },
+  {
+    name: 'get_infra_map',
+    title: 'Infrastructure map',
+    description:
+      'The infrastructure map the app built from live TCP connections (read with ss on each host) plus what the user declared: which shared host ' +
+      'talks to which (service, port, number of connections, bytes per second when measured), replication pairs, URL checks and dependencies the user ' +
+      'drew. Each host has its Monitoring status. Edges carry current problems: lost (a connection that was always there is gone), no-answer ' +
+      '(connection attempts nobody answers), close-wait (sockets the app never closed) and target-down (the other side stopped answering ' +
+      'Monitoring). Machines that are not in the host list appear as unknown-N; addresses are never shown. Use impact_of to see what depends on a node.',
+    inputSchema: {
+      type: 'object',
+      properties: { host_id: { ...hostIdProperty, description: 'Optional: only this host and the nodes it connects to.' } },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false }
+  },
+  {
+    name: 'impact_of',
+    title: 'What depends on a node',
+    description:
+      'Everything on the infrastructure map that depends on one node, directly or through other nodes, nearest first — what is affected if it ' +
+      'fails or is taken down for maintenance. Pass a host id from list_hosts or a node id from get_infra_map.',
+    inputSchema: {
+      type: 'object',
+      properties: { node_id: { type: 'string', description: 'Host id from list_hosts, or a node id from get_infra_map.' } },
+      required: ['node_id'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false }
   }
 ]
 
@@ -212,6 +254,11 @@ export interface McpToolRunnerOptions {
 }
 
 /** Tạo hàm chạy tool trên một backend. Giữ bộ đếm lệnh đang chạy nên mỗi server dùng MỘT instance. */
+/** Danh sách công cụ MCP gửi client: bỏ công cụ sơ đồ khi tính năng đang tắt. */
+export function mcpToolList(opts: { infraMap: boolean }): readonly McpToolDef[] {
+  return opts.infraMap ? MCP_TOOLS : MCP_TOOLS.filter((t) => !MCP_MAP_TOOL_NAMES.has(t.name))
+}
+
 export function createMcpToolRunner(
   backend: McpBackend,
   options: McpToolRunnerOptions = {}
@@ -299,6 +346,9 @@ export function createMcpToolRunner(
       return done(fail('The Infra Companion vault is locked. Ask the user to unlock the app, then try again.'), { detail: 'vault locked' })
     }
 
+    // Sơ đồ đang tắt: không để lộ là có công cụ này (cùng câu với công cụ lạ)
+    if (MCP_MAP_TOOL_NAMES.has(name) && !backend.infraMap) return done(fail(`Unknown tool: ${name}`))
+
     switch (name) {
       case 'list_hosts':
         return done(
@@ -362,6 +412,45 @@ export function createMcpToolRunner(
             })
           )
         )
+      }
+
+      case 'get_infra_map': {
+        const data = backend.infraMap?.() ?? null
+        if (!data) return done(fail('The infrastructure map is not available. Ask the user to open the Infrastructure map in the app and scan their hosts.'))
+        const focus = typeof args.host_id === 'string' && args.host_id !== '' ? args.host_id : null
+        if (focus && !scope(focus)) return done(fail(NOT_SHARED))
+        const visible = new Map(shared().map((host) => [host.id, host.label]))
+        const p = projectInfraMap(data, visible, backend.hosts().map((host) => host.hostname))
+        let nodes = p.nodes
+        let edges = p.edges
+        if (focus) {
+          edges = edges.filter((e) => e.from === focus || e.to === focus)
+          const keep = new Set([focus, ...edges.flatMap((e) => [e.from, e.to])])
+          nodes = nodes.filter((n) => keep.has(n.id))
+        }
+        let truncated = false
+        if (edges.length > MCP_MAP_MAX_EDGES) {
+          // Đường có vấn đề trước, rồi nhiều kết nối trước
+          const rank = (e: McpMapEdge): number => (e.problem ? 1_000_000 : 0) + (e.connections ?? 0)
+          edges = [...edges].sort((a, b) => rank(b) - rank(a)).slice(0, MCP_MAP_MAX_EDGES)
+          truncated = true
+        }
+        const down = nodes.filter((n) => n.status === 'down').map((n) => n.id)
+        return done(json({ nodes, edges, hosts_down: down, ...(truncated ? { truncated: true, note: `Only the ${MCP_MAP_MAX_EDGES} most important edges are listed; pass host_id to see one host.` } : {}) }), {
+          hostId: focus ?? undefined,
+          hostLabel: focus ? visible.get(focus) : undefined
+        })
+      }
+
+      case 'impact_of': {
+        const nodeId = typeof args.node_id === 'string' ? args.node_id : ''
+        const data = backend.infraMap?.() ?? null
+        if (!data) return done(fail('The infrastructure map is not available. Ask the user to open the Infrastructure map in the app and scan their hosts.'))
+        const visible = new Map(shared().map((host) => [host.id, host.label]))
+        const p = projectInfraMap(data, visible, backend.hosts().map((host) => host.hostname))
+        const r = mcpImpactOf(data, p, nodeId)
+        if (!r) return done(fail('Node not found on the infrastructure map, or not shared. Call get_infra_map to see the node ids.'))
+        return done(json(r), visible.has(nodeId) ? { hostId: nodeId, hostLabel: visible.get(nodeId) } : {})
       }
 
       case 'run_command': {

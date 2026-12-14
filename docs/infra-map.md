@@ -44,6 +44,56 @@ Những điều đã tính trước:
 - Với host vào bằng login script, `HostDto.hostname` là địa chỉ của gate chứ không phải máy đích → chỉ tin IP do chính máy báo (`hostname -I`).
 - **Không quét mạng** (nmap, ping cả dải): dễ làm IDS báo động. Chỉ phát hiện thụ động.
 
+### Lưu lượng theo đường (đợt 4)
+
+Thêm đoạn `@@ti` vào lệnh quét: `ss -tin state established`, mỗi socket in 2 dòng (dòng địa chỉ +
+dòng thông tin có `bytes_acked` / `bytes_received`). Vẫn chỉ grep/tr/head:
+
+- Bỏ socket vào cổng 80/443 bằng `grep -E -A1 <dòng-socket-không-phải-cổng-web>` — giữ được cặp dòng
+  socket + dòng thông tin. Dùng `grep -v` sẽ để lại dòng thông tin mồ côi, gán nhầm byte cho socket trước.
+- `grep -o -E` chỉ giữ phần địa chỉ + hai bộ đếm byte, trần 9000 dòng.
+- Tốc độ = chênh lệch byte giữa hai lần quét / khoảng thời gian (`packages/core/src/infraMap/traffic.ts`).
+  Mốc lần trước chỉ nằm trong bộ nhớ main. Chỉ tính khi khoảng cách 10 giây – 15 phút; socket mới chỉ
+  được tính trọn khi mốc trước đầy đủ (không bị cắt); bộ đếm giảm = socket dùng lại, lấy giá trị mới.
+- `ss` chỉ in bộ đếm khi khác 0, và bản quá cũ không có → trạng thái `unsupported`, giao diện nói rõ.
+- Hai đầu cùng đo một đường thì lấy MAX từng chiều (cùng một kết nối, cộng là đếm đôi).
+
+### Quét bằng sudo (đợt 4, tuỳ chọn theo host)
+
+`sudo -n ss -tanp 2>/dev/null && echo ROOT-OK || ss -tanp ...`: **không bao giờ hỏi mật khẩu**; sudo
+đòi mật khẩu thì tự quay về quét thường. `ROOT-OK` in SAU output nên parser biết lần đó có chạy
+được bằng sudo không (output bị cắt mất dấu → "không rõ"). Lợi: thấy tên tiến trình của mọi user.
+Cái giá: mỗi lần quét có thể ghi một dòng vào auth log của server — giao diện nói trước điều này.
+
+### Kết nối mất, không trả lời, CLOSE-WAIT dồn (đợt 3)
+
+`packages/core/src/infraMap/connHistory.ts` giữ lịch sử từng kết nối ra (theo đầu kia + cổng) qua các
+lần quét THÀNH CÔNG:
+
+- **Ổn định** = thấy ≥ 3 lần và ≥ 60% số lần quét. Kết nối chập chờn (cron, job theo giờ) không bao
+  giờ bị báo mất.
+- **Mất** = kết nối ổn định vắng mặt 2 lần quét liền. Lần quét bị cắt output không tính là vắng.
+- **SYN-SENT** hoặc **CLOSE-WAIT ≥ 20** kéo dài 2 lần quét → một cảnh báo mỗi đợt (không lặp mỗi lần quét).
+- Kết nối vào chỉ theo dõi CLOSE-WAIT từ IP nội bộ (client internet đến rồi đi liên tục).
+- Quên sau 24 giờ mất hoặc 7 ngày không thấy; tối đa 400 mục mỗi host.
+
+Sự kiện đi vào trung tâm thông báo (nguồn **Sơ đồ**) và thông báo khay nếu bật thông báo hệ điều hành;
+nhiều sự kiện trong một lượt (DB chết kéo theo cả chục host) gộp thành **một** thông báo khay.
+Câu cảnh báo ghi tên service theo cổng: ở kết nối ra, tên tiến trình là **bên gọi** (php-fpm gọi
+MySQL), không được dùng làm tên service đầu kia.
+
+Trên sơ đồ, kết nối đã mất là **nét đứt đỏ**, thắng màu vùng ảnh hưởng, và `impactOf(graph, node,
+đườngHỏng)` coi nó là một chỗ hỏng: bên gọi bị ảnh hưởng trực tiếp, ai phụ thuộc bên gọi bị gián tiếp.
+
+### Canh nền (đợt 3)
+
+Khi tab đóng, main vẫn quét lại mỗi 2 phút (`pickMapWatchTargets`, `packages/core/src/infraMap/watch.ts`)
+những host: đang bật Monitoring **và** đang trả lời, đã từng quét sơ đồ thành công, không đang quét
+dở. Tối đa 2 host cùng lúc. Chỉ chạy khi vault mở và **không giữ vault mở** (không gọi
+`touchActivity`). Không có ai để hỏi nên thiếu mật khẩu / host key lạ thì dừng im lặng, không ghi
+lỗi đè lần quét tốt, và bỏ qua host đó 30 phút (người dùng tự bấm quét thì bỏ chặn ngay). Tắt bằng
+ô "Canh nền" trên thanh công cụ.
+
 ## 3. Điểm chính: ảnh hưởng dây chuyền
 
 `impactOf(graph, nodeHỏng[])` (hàm thuần ở `packages/shared/src/infraMap.ts`) đi ngược các cạnh
@@ -53,6 +103,21 @@ phụ thuộc (kết nối thấy được, đường tự vẽ, URL → host, s
 - **Bấm tay**: "Giả sử node này hỏng" để xem trước khi bảo trì/reboot.
 
 Đường SSH (jump) và tunnel **không** tính vào ảnh hưởng: đó là đường của người quản trị, không phải đường của service.
+
+### Cho Trợ lý AI và MCP (đợt 4)
+
+Hai công cụ `get_infra_map` và `impact_of` (`packages/core/src/mcp/infraMapView.ts`). Đồ thị dựng ở
+main bằng đúng `buildInfraGraph` như renderer, rồi chiếu xuống những gì AI được thấy:
+
+- Chỉ host đã chia sẻ (MCP) / host của cuộc trò chuyện (Trợ lý AI). Host khác không xuất hiện.
+- **Không có địa chỉ**: máy lạ thành `unknown-1`, `unknown-2`… (đánh số theo thứ tự node), dịch vụ
+  ngoài thành `external-<cổng>`. Không có đường SSH/tunnel.
+- Vùng ảnh hưởng tính trên **toàn bộ** đồ thị rồi mới lọc: chuỗi phụ thuộc đi qua một host chưa chia sẻ
+  vẫn đúng, chỉ là host đó không được nêu tên.
+- Tối đa 400 đường, đường có vấn đề xếp trước.
+
+Xuất ảnh: nút **Xuất SVG** dựng lại cả sơ đồ từ vị trí node + kiểu đường đang hiện (không chụp DOM, nên
+có đủ cả phần ngoài khung nhìn), màu theo giao diện đang dùng.
 
 ## 4. Giao diện
 
@@ -116,17 +181,49 @@ So với ước lượng trước khi làm: CPU khi đứng yên ≈ 0 đúng nh
 
 - `packages/shared/src/infraMap.ts` — DTO, dựng đồ thị, `impactOf`, bố cục, trạng thái (renderer dùng được).
 - `packages/core/src/infraMap/connScan.ts` — lệnh quét + parser.
-- `packages/core/src/infraMap/InfraMapStore.ts` — lưu lần quét gần nhất + cấu hình sơ đồ (`infra-map.json` ở userData).
-- `apps/desktop/src/main/ipc/infraMap.ts` — quét có giới hạn song song, lưu, đọc/ghi cấu hình.
+- `packages/core/src/infraMap/InfraMapStore.ts` — lưu lần quét gần nhất + lịch sử kết nối + cấu hình sơ đồ (`infra-map.json` ở userData).
+- `packages/core/src/infraMap/traffic.ts` · `connHistory.ts` · `mapEvents.ts` · `watch.ts` — lưu lượng, kết nối mất, câu cảnh báo, chọn host quét nền.
+- `packages/core/src/mcp/infraMapView.ts` — chiếu sơ đồ cho AI/MCP (không địa chỉ, chỉ host đã chia sẻ).
+- `apps/desktop/src/main/ipc/infraMap.ts` — quét có giới hạn song song, lưu, sự kiện + thông báo khay, canh nền, xuất SVG, sơ đồ cho MCP.
 - `apps/desktop/src/renderer/src/components/infraMap/` — tab, canvas, node, panel.
 
 Cấu hình sơ đồ (vị trí, node/đường tự vẽ) lưu ở userData, **chưa đồng bộ** giữa các máy.
 
 ## 7. Trạng thái
 
+**Đang ẩn ở bản phát hành** (`INFRA_MAP_RELEASED = false`, xem mục 8). Cờ này chặn: mục trong danh mục công cụ + Ctrl+K,
+hai công cụ AI/MCP (không có trong danh sách, gọi thẳng thì như công cụ lạ, prompt không nhắc), quét nền, và nút lọc nguồn
+"Sơ đồ" trong trung tâm thông báo. `pnpm dev` (renderer `import.meta.env.DEV`, main `!app.isPackaged`) vẫn hiện đủ để thử.
+
 | Đợt | Nội dung | Trạng thái |
 |---|---|---|
 | 1 | Sơ đồ từ dữ liệu sẵn có + trạng thái + panel + kéo/zoom/nhớ vị trí + đường tự vẽ + ảnh hưởng | xong (v0.11.0), CHƯA test GUI app thật |
 | 2 | Quét `ss` + đoán service + gợi ý máy lạ / cổng mới | xong (v0.11.0), CHƯA quét server thật |
-| 3 | Cạnh biến mất (so lịch sử), `SYN-SENT`/`CLOSE-WAIT` thành cảnh báo + thông báo khay, quét nền ghép vào Monitoring | chưa |
-| 4 | Byte theo cạnh (`ss -ti`), quét root, công cụ `impact_of` cho AI/MCP (bỏ địa chỉ), xuất ảnh | chưa |
+| 3 | Cạnh biến mất (so lịch sử), `SYN-SENT`/`CLOSE-WAIT` thành cảnh báo + thông báo khay, quét nền ghép vào Monitoring | xong (v0.11.0), CHƯA test GUI app thật / CHƯA quét server thật |
+| 4 | Byte theo cạnh (`ss -ti`), quét sudo, công cụ `get_infra_map` + `impact_of` cho AI/MCP (bỏ địa chỉ), xuất SVG | xong (v0.11.0), CHƯA quét server thật; xuất PNG chưa làm (SVG mở được ở mọi trình duyệt) |
+
+## 8. Ghi chú phát hành soạn sẵn (tính năng đang ẩn)
+
+Bản phát hành đang ẩn tính năng này (`INFRA_MAP_RELEASED = false` ở `packages/shared/src/infraMap.ts`; `pnpm dev` vẫn thấy).
+Khi bật: đổi cờ thành `true`, rồi chép khối dưới vào CHANGELOG.md ở version **sẽ thật sự ship nó** (kiểm `git tag` trước).
+CHANGELOG là thứ người dùng thấy (thẻ "Có gì mới" + trang release), nên không để mục này ở đó khi tính năng còn ẩn.
+
+### Added
+
+- **Infrastructure map.** A new tab under Across the fleet (also in Ctrl+K) that draws your servers as a diagram and shows what breaks when one of them fails.
+  - **It starts from what the app already knows:** your hosts and groups, the SSH jump paths, tunnels, replication clusters and URL checks. Each server shows its live CPU, RAM and traffic from Monitoring, with a green, orange or red dot.
+  - **Scan to see which service talks to which.** The app reads the open TCP connections on each host over its usual SSH path (`hostname -I` and `ss`, or `netstat` where `ss` is missing). These commands only read, need no root, and install nothing. It then draws a line from each server to the ones it connects to, named after the service and showing how many connections, for example `MySQL ×24` or `HTTP 8080 ×14`. Visitors from the internet are grouped into one Internet node. Connections to outside services are grouped by service. SSH itself is left out. Up to 4 hosts are scanned at a time. With Auto rescan on, hosts that scanned fine are read again every 2 minutes while the tab is visible.
+  - **New servers and services are pointed out.** A private address your servers talk to that is not in your host list appears as a dashed node and in a suggestions list. Its Add as host button opens the host editor, filled in from the server that saw it: same group, jump path, user and key, but no password. A port that started listening within the last 24 hours is marked NEW.
+  - **Connections in trouble turn orange:** connection attempts nobody answers (`SYN-SENT`), and connections the other side closed while this server never finished closing them (20 or more in `CLOSE-WAIT`).
+  - **A lost connection turns into a red dashed line.** The app remembers which connections a server keeps open scan after scan. When a steady one is missing from two scans in a row, the line stays on the map in red, a banner names it, and the server that lost it, plus everything that depends on that server, is outlined as affected. Connections that come and go, such as a nightly job, are never reported as lost.
+  - **Alerts go to the notification center and the tray.** A lost connection, a reconnect, a connection nobody answers for two scans, and a pile of `CLOSE-WAIT` each become an event under the new Map source that names the server, the other end and the service, such as web-01 losing MySQL on app-03. With OS notifications on, you also get a tray notification. When many happen at once, such as one database taking ten servers down with it, they are grouped into a single notification.
+  - **Watch in background.** While the tab is closed, the app still rescans every 2 minutes the hosts that have Monitoring on, are answering it and were scanned for the map before, two at a time. It only runs while the vault is unlocked and does not keep the vault from locking. A host that needs a password typed in, or has a host key the app has not seen, is skipped instead of popping up a prompt. Turn it off with the Watch in background box.
+  - **Traffic on each line.** Lines show how much data flows, for example `MySQL ×24 · 1.3 MB/s`, and clicking a line shows each direction. It is the average between the last two scans, read from the byte counters of `ss`, so it appears from the second scan. On machines whose `ss` has no byte counters, the details panel says so.
+  - **Scan with sudo, per host.** Tick it in a host's details to see the process names of every user. The app runs `sudo -n`, which never asks for a password: if sudo wants one, the normal scan runs and the panel tells you. Each scan may add a line to the server's authentication log.
+  - **The AI assistant and MCP clients can read the map.** Two new tools: `get_infra_map` lists what each shared host connects to and which connections are lost or not answered, and `impact_of` lists what is affected if a node fails. They only see shared hosts and never see an address: an unknown machine is called `unknown-1`, an outside service `external-443`.
+  - **Export SVG** saves the whole map as an image, including the parts outside the view, in the positions you arranged.
+  - **When a server stops answering, everything that depends on it is outlined in orange**, directly or through other servers, and a banner says how many nodes are affected. What if this fails shows the same for any node without anything being down.
+  - **Click a node for details:** live metrics, the services it offers and how many clients each has, what it depends on, who depends on it, its SSH path and tunnels. From there you can open a terminal, scan it again or add it to Monitoring.
+  - **Draw what the app cannot see.** Add nodes for things you cannot SSH into, such as a load balancer, a CDN, a firewall or an outside API, and drag from one node's dot to another to draw a dependency. They count when working out what is affected. Node positions are remembered on this computer and are not synced.
+  - **Pick a group** so a large fleet stays readable, and turn each kind of line on or off. Large layers wrap into several rows, and line labels hide when you zoom far out.
+  - **Light on your computer.** A hidden tab costs nothing. Lines move for 4 seconds when something changes and then stay still, because moving lines keep the GPU busy. On a test map of 100 servers and 210 lines, the open, idle tab used about 0.1% of one CPU core and about 50 MB of extra memory.

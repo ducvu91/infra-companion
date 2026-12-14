@@ -56,6 +56,11 @@ function loadChecks(): HttpCheckDto[] {
   return checks
 }
 
+/** Danh sách URL đang theo dõi (cho sơ đồ hạ tầng phía main — MCP / Trợ lý AI). */
+export function httpCheckList(): readonly HttpCheckDto[] {
+  return loadChecks()
+}
+
 function saveChecks(): void {
   try {
     writeFileSync(configPath(), JSON.stringify(checks, null, 2), 'utf8')

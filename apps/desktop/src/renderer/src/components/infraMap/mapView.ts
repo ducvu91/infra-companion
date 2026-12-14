@@ -42,6 +42,15 @@ export const STATUS_DOT: Record<MapStatus, string> = {
   unknown: 'bg-edge-strong'
 }
 
+/** Màu chấm trạng thái dạng biến CSS — cho ảnh SVG xuất ra (phân giải lúc xuất). */
+export const STATUS_COLOR: Record<MapStatus, string> = {
+  ok: 'var(--color-success)',
+  warn: 'var(--color-warning)',
+  crit: 'var(--color-danger)',
+  down: 'var(--color-danger)',
+  unknown: 'var(--color-edge-strong)'
+}
+
 export const NODE_ICON: Record<MapNode['kind'], string> = {
   host: '🖥️',
   unknown: '❔',
@@ -62,7 +71,8 @@ export const CUSTOM_ICON: Record<string, string> = {
 const TONE_COLOR: Record<MapEdgeTone, string> = {
   ok: 'var(--color-accent)',
   warn: 'var(--color-warning)',
-  down: 'var(--color-danger)'
+  down: 'var(--color-danger)',
+  lost: 'var(--color-danger)'
 }
 
 /** Độ dày đường kết nối theo số kết nối: log để một pool 500 kết nối không thành cái cột. */
@@ -72,6 +82,8 @@ export function connWidth(conns: number): number {
 
 export function edgeStyle(edge: MapEdge, tone: MapEdgeTone, inImpact: boolean, dim: boolean): CSSProperties {
   const base: CSSProperties = { opacity: dim ? 0.25 : 1 }
+  // Kết nối đã mất thắng màu vùng ảnh hưởng: chính nó là chỗ hỏng, phải nhận ra ngay là nét đứt đỏ
+  if (edge.kind === 'conn' && tone === 'lost') return { ...base, stroke: TONE_COLOR.lost, strokeWidth: inImpact ? 2.6 : 2, strokeDasharray: '6 5' }
   if (inImpact) return { ...base, stroke: 'var(--color-warning)', strokeWidth: 2.6 }
   switch (edge.kind) {
     case 'conn':
@@ -93,12 +105,33 @@ export function edgeText(edge: MapEdge): string | null {
   if (edge.kind === 'jump') return null
   if (edge.kind === 'conn') {
     const svc = edge.service ?? (edge.port !== null ? `:${edge.port}` : '')
+    if (edge.lostAt && edge.conns === 0) return `✕ ${svc}`
     const parts = [`${svc}${edge.conns > 0 ? ` ×${edge.conns}` : ''}`]
     if (edge.synSent > 0) parts.push(`⏳${edge.synSent}`)
+    const bps = edgeBps(edge)
+    if (bps !== null && bps >= TRAFFIC_LABEL_MIN_BPS) parts.push(`· ${fmtBytesRate(bps)}`)
     return parts.join(' ')
   }
   if (edge.kind === 'tunnel') return edge.label ? `⇄ ${edge.label}` : '⇄'
   return edge.label ?? edge.service ?? null
+}
+
+/** Dưới mức này không ghi lưu lượng lên đường (kết nối nhàn rỗi, keepalive) — đỡ rối chữ. */
+export const TRAFFIC_LABEL_MIN_BPS = 1024
+
+/** Tổng byte/giây hai chiều của một đường, null khi chưa đo được. */
+export function edgeBps(edge: Pick<MapEdge, 'txBps' | 'rxBps'>): number | null {
+  const tx = edge.txBps ?? null
+  const rx = edge.rxBps ?? null
+  if (tx === null && rx === null) return null
+  return (tx ?? 0) + (rx ?? 0)
+}
+
+/** Byte/giây gọn: 850 B/s, 12 kB/s, 3.4 MB/s (thập phân, khớp cách ghi của ss/iftop). */
+export function fmtBytesRate(bps: number): string {
+  if (bps < 1000) return `${Math.round(bps)} B/s`
+  if (bps < 1_000_000) return `${(bps / 1000).toFixed(bps < 10_000 ? 1 : 0)} kB/s`
+  return `${(bps / 1_000_000).toFixed(bps < 10_000_000 ? 1 : 0)} MB/s`
 }
 
 /** Mbps/kbps gọn cho dòng số liệu trên node. */

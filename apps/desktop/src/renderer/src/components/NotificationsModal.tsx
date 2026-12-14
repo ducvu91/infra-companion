@@ -6,6 +6,7 @@ import { useSettingsStore } from '../stores/settings'
 import { Button, ModalOrPanel, Select, TextInput } from './ui'
 import { OpenInTabButton } from './OpenInTabButton'
 import { useT, type I18nKey } from '../i18n'
+import { INFRA_MAP_VISIBLE } from '../lib/features'
 
 const LOCALES = { vi: 'vi-VN', en: 'en-US', ja: 'ja-JP' } as const
 
@@ -15,6 +16,7 @@ const SOURCE_ICON: Record<AppEventSource, string> = {
   watcher: '📡',
   tunnel: '🔀',
   http: '🌐',
+  map: '🗺️',
   terminal: '🖍',
   user: '📌',
   app: 'ℹ️',
@@ -27,6 +29,7 @@ const SOURCE_KEY: Record<AppEventSource, I18nKey> = {
   watcher: 'events.src.watcher',
   tunnel: 'events.src.tunnel',
   http: 'events.src.http',
+  map: 'events.src.map',
   terminal: 'events.src.terminal',
   user: 'events.src.user',
   app: 'events.src.app',
@@ -195,7 +198,7 @@ export function NotificationsModal({ onClose, embedded }: { onClose?: () => void
 
         {/* Bộ lọc nguồn + chỉ chưa đọc + đọc hết */}
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          {(['all', ...EVENT_SOURCES] as const).map((s) => (
+          {(['all', ...EVENT_SOURCES.filter((x) => x !== 'map' || INFRA_MAP_VISIBLE)] as const).map((s) => (
             <button
               key={s}
               type="button"

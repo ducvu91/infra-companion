@@ -217,6 +217,7 @@ export {
   AI_CHAT_APPROVAL_WAIT_MS,
   AI_CHAT_NOT_IN_CHAT,
   AI_CHAT_TOOLS,
+  aiChatTools,
   createAiChatToolRunner,
   isoLocal,
   summarizeMetricHistory
@@ -603,7 +604,7 @@ export { classifyMcpCommand, splitShellCommands } from './mcp/commandPolicy'
 export type { McpCommandLevel, McpCommandVerdict } from './mcp/commandPolicy'
 export { MCP_LEGACY_VERSIONS, MCP_MODERN_VERSIONS, handleMcpMessage } from './mcp/protocol'
 export type { McpReply, McpRequestContext, McpServerDeps, McpToolDef, McpToolResult } from './mcp/protocol'
-export { MCP_INSTRUCTIONS, MCP_NOT_SHARED, MCP_TOOLS, createMcpToolRunner, scrubAddresses } from './mcp/tools'
+export { MCP_INSTRUCTIONS, MCP_MAP_TOOL_NAMES, MCP_NOT_SHARED, MCP_TOOLS, createMcpToolRunner, mcpToolList, scrubAddresses } from './mcp/tools'
 export type { McpBackend, McpExecResult, McpHostInfo } from './mcp/tools'
 export { McpHttpServer, generateMcpToken, hashMcpToken, verifyMcpToken } from './mcp/httpServer'
 export type { McpHttpServerOptions } from './mcp/httpServer'
@@ -647,6 +648,16 @@ export { REMOTE_TERM_TRIM_MARK, RemoteTerminalHub, decideRemoteCommand, keepTail
 export type { RemoteCommandDecision, RemoteTermHubDeps, RemoteTermOwner } from './remote/terminalHub'
 export { DB_LOCKS_SQL, analyzeDbLocks, collectDbLocks, extractTables, isMissingObjectError } from './dblocks/dbLocks'
 export type { DbLocksAnalyzeInput, DbLocksProbe } from './dblocks/dbLocks'
-export { CONN_SCAN_COMMAND, CONN_SCAN_MAX_BYTES, CONN_SCAN_MAX_LINES, normalizeIp, parseConnScan, parseSocketLine, splitHostPort } from './infraMap/connScan'
+export { CONN_SCAN_COMMAND, CONN_SCAN_MAX_BYTES, CONN_SCAN_MAX_LINES, connScanCommand, normalizeIp, parseConnScan, parseSocketLine, splitHostPort } from './infraMap/connScan'
+export { computeTraffic, parseScanTraffic, parseTrafficSockets } from './infraMap/traffic'
+export type { ParsedTraffic, TrafficSnapshot, TrafficSocket } from './infraMap/traffic'
+export { lostFromHistory, updateConnHistory } from './infraMap/connHistory'
+export type { ConnHistory, ConnHistoryEntry } from './infraMap/connHistory'
+export { MAP_NOTIFY_GROUP_OVER, mapEventToAppEvent, mapNotificationText } from './infraMap/mapEvents'
+export type { MapEventNames } from './infraMap/mapEvents'
+export { MAP_WATCH_INTERVAL_MS, pickMapWatchTargets } from './infraMap/watch'
+export type { MapWatchCandidate } from './infraMap/watch'
+export { mcpImpactOf, projectInfraMap } from './mcp/infraMapView'
+export type { McpInfraMapData, McpMapEdge, McpMapNode } from './mcp/infraMapView'
 export { InfraMapStore, NEW_PORT_WINDOW_MS, cleanConnScan } from './infraMap/InfraMapStore'
 export type { ScanOutcome } from './infraMap/InfraMapStore'

@@ -89,6 +89,7 @@ import { ReplicationModal } from './components/ReplicationModal'
 import { CompareModal } from './components/CompareModal'
 import { HostMapModal } from './components/HostMapModal'
 import { ToolTabView } from './components/ToolTabView'
+import { INFRA_MAP_VISIBLE } from './lib/features'
 
 /** Toast cảnh báo monitoring — chạy ngoài component (trong subscribe) nên đọc ngôn ngữ từ store. */
 function formatAlertToast(a: import('@infra/shared').MonitorAlertDto): string {
@@ -499,7 +500,7 @@ export default function App() {
     { id: 'open-docker', label: t('menu.docker'), run: () => useTabsStore.getState().openToolTab('docker') },
     { id: 'open-office', label: t('menu.office'), run: () => useTabsStore.getState().openToolTab('office') },
     { id: 'open-db-locks', label: t('menu.dbLocks'), run: () => useTabsStore.getState().openToolTab('db-locks') },
-    { id: 'open-infra-map', label: t('menu.infraMap'), run: () => useTabsStore.getState().openToolTab('infra-map') },
+    ...(INFRA_MAP_VISIBLE ? [{ id: 'open-infra-map', label: t('menu.infraMap'), run: () => useTabsStore.getState().openToolTab('infra-map') }] : []),
     { id: 'open-security', label: t('menu.security'), run: () => setModal('security') },
     { id: 'open-folder-sync', label: t('menu.folderSync'), run: () => useTabsStore.getState().openToolTab('folder-sync') },
     { id: 'open-monitor-tab', label: `📊 ${t('monitor.openInTab')}`, run: () => useTabsStore.getState().openMonitorTab() },

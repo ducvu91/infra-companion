@@ -48,6 +48,51 @@ export interface ConnScanDto {
   webTotal: number | null
   /** Output bị cắt (trần dòng / byte): sơ đồ có thể thiếu cạnh. */
   truncated: boolean
+  /**
+   * Lưu lượng trung bình theo nhóm kết nối giữa lần quét này và lần trước (byte từng socket của
+   * `ss -ti`). null = chưa đo được: lần quét đầu (cần hai mốc), hoặc `ss` không in byte.
+   */
+  traffic?: TrafficGroup[] | null
+  /** Khoảng thời gian lấy trung bình (ms). */
+  trafficWindowMs?: number | null
+  /** ok = có số; warming = mới có một mốc; unsupported = `ss` của máy không in byte từng kết nối. */
+  trafficState?: 'ok' | 'warming' | 'unsupported'
+  /** Quét bằng `sudo -n`: true = chạy được (thấy tên mọi tiến trình), false = sudo đòi mật khẩu → quét thường, null = không yêu cầu / không biết. */
+  root?: boolean | null
+}
+
+/** Lưu lượng của MỘT nhóm kết nối, nhìn từ máy báo cáo: tx = máy này gửi đi, rx = máy này nhận về (byte/giây). */
+export interface TrafficGroup {
+  dir: 'in' | 'out'
+  localPort: number
+  peerIp: string
+  peerPort: number
+  txBps: number
+  rxBps: number
+}
+
+/** Kết nối RA từng ổn định nay không còn thấy (2 lần quét liên tiếp). */
+export interface LostConnDto {
+  peerIp: string
+  peerPort: number
+  process: string | null
+  lostAt: number
+  /** Số kết nối ESTAB lần cuối còn thấy. */
+  lastCount: number
+}
+
+/** Sự kiện rút ra khi so lần quét này với lịch sử: báo ra trung tâm thông báo / khay. */
+export type MapScanEventKind = 'lost' | 'recovered' | 'syn' | 'closewait'
+export interface MapScanEvent {
+  kind: MapScanEventKind
+  hostId: string
+  dir: 'in' | 'out'
+  peerIp: string
+  /** out: cổng bên kia; in: cổng của máy này. */
+  port: number
+  process: string | null
+  count: number
+  at: number
 }
 
 export interface HostScanDto {
@@ -61,7 +106,16 @@ export interface HostScanDto {
   scan: ConnScanDto | null
   /** Cổng bắt đầu nghe trong 24 giờ qua (so với lần quét đầu tiên của host): gợi ý "service mới". */
   newPorts: number[]
+  /** Kết nối ra từng ổn định nay đã mất (giữ 24 giờ, hoặc tới khi nối lại). */
+  lost?: LostConnDto[]
 }
+
+/**
+ * Sơ đồ hạ tầng đã cho người dùng thấy chưa. `false` = bản phát hành ẩn hết (danh mục công cụ, Ctrl+K,
+ * công cụ AI/MCP, quét nền, bộ lọc nguồn "Sơ đồ" trong thông báo); `pnpm dev` vẫn thấy để thử tiếp.
+ * Bật lên: đổi thành `true` + đưa ghi chú phát hành soạn sẵn ở docs/infra-map.md vào CHANGELOG.
+ */
+export const INFRA_MAP_RELEASED = false
 
 /** Mở tab: mọi lần quét đã lưu + cấu hình sơ đồ. */
 export interface InfraMapListDto {
@@ -73,6 +127,18 @@ export interface InfraMapScanProgressDto {
   hostId: string
   done: number
   total: number
+  /** Kết quả của host vừa quét xong (kể cả lượt quét nền do main tự chạy). */
+  result?: HostScanDto
+  /** Lượt quét nền (canh nền), không phải do user bấm. */
+  background?: boolean
+}
+
+export interface InfraMapExportResult {
+  ok: boolean
+  /** Người dùng đóng hộp chọn file — không phải lỗi, không cần báo. */
+  canceled?: boolean
+  path?: string
+  message: string
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -100,6 +166,13 @@ export interface InfraMapConfigDto {
   positions: Record<string, { x: number; y: number }>
   customNodes: MapCustomNode[]
   manualEdges: MapManualEdge[]
+  /**
+   * Canh nền: main tự quét lại (2 phút/lần) host đang bật Monitoring VÀ đã từng quét sơ đồ thành
+   * công, kể cả khi tab đóng, để phát hiện kết nối bị mất và báo ra khay.
+   */
+  watch: boolean
+  /** Host được quét bằng `sudo -n` (không bao giờ hỏi mật khẩu) để thấy tên mọi tiến trình. */
+  rootScan: string[]
 }
 
 const MAX_POSITIONS = 5000
@@ -109,7 +182,7 @@ const MAX_LABEL = 80
 const ID_RE = /^[A-Za-z0-9:._@>\-[\]]{1,200}$/
 
 export function emptyInfraMapConfig(): InfraMapConfigDto {
-  return { positions: {}, customNodes: [], manualEdges: [] }
+  return { positions: {}, customNodes: [], manualEdges: [], watch: true, rootScan: [] }
 }
 
 function cleanLabel(v: unknown): string {
@@ -170,6 +243,10 @@ export function cleanInfraMapConfig(raw: unknown): InfraMapConfigDto {
       seen.add(id)
       out.manualEdges.push({ id, from, to, label: cleanLabel(e.label) })
     }
+  }
+  if (r.watch === false) out.watch = false
+  if (Array.isArray(r.rootScan)) {
+    out.rootScan = [...new Set(r.rootScan.map(cleanId).filter((x): x is string => x !== null))].slice(0, MAX_CUSTOM * 10)
   }
   return out
 }
@@ -331,6 +408,8 @@ export interface MapLocalLink {
   port: number
   service: string
   count: number
+  /** Kết nối trong máy từng ổn định nay đã mất (null = đang có). */
+  lostAt?: number | null
 }
 
 export interface MapPeer {
@@ -355,6 +434,8 @@ export interface MapNode {
   scanAt: number | null
   scanError: string | null
   scanTruncated: boolean
+  /** Quét bằng sudo: true chạy được, false sudo đòi mật khẩu (đã quét thường), null không yêu cầu. */
+  scanRoot?: boolean | null
 }
 
 /**
@@ -378,6 +459,11 @@ export interface MapEdge {
   label: string | null
   /** id gốc: đường tự vẽ / cụm replication / tunnel / URL check. */
   refId: string | null
+  /** conn: kết nối ổn định đã mất từ lúc này (không còn ESTAB ở cả hai đầu); null = bình thường. */
+  lostAt?: number | null
+  /** conn: lưu lượng trung bình (byte/giây) chiều from → to và to → from; null = chưa đo được. */
+  txBps?: number | null
+  rxBps?: number | null
 }
 
 /** IP nội bộ lạ có kết nối với host đã biết: gợi ý "Thêm làm host". */
@@ -443,6 +529,9 @@ interface EdgeAcc {
   edge: MapEdge
   /** Theo host báo cáo: lấy MAX giữa hai đầu thay vì cộng (hai đầu nhìn cùng một kết nối). */
   sides: Map<string, { estab: number; synSent: number; closeWait: number }>
+  /** Lưu lượng theo bên báo cáo, đã quy về chiều from → to (tx) / to → from (rx). */
+  traffic: Map<string, { tx: number; rx: number }>
+  lostAt: number | null
 }
 
 function emptyNode(id: string, kind: MapNodeKind, label: string): MapNode {
@@ -478,13 +567,17 @@ function urlHostPort(url: string): { host: string; port: number } | null {
  * Dựng đồ thị. Thứ tự node/cạnh ổn định (theo thứ tự host rồi thứ tự phát hiện) để React Flow
  * không xếp lại DOM giữa hai lần dựng.
  */
-export function buildInfraGraph(input: InfraGraphInput): InfraGraph {
-  const config = input.config ?? emptyInfraMapConfig()
-  const hosts = input.hosts
-  const hostIds = new Set(hosts.map((h) => h.id))
-  const scanByHost = new Map(input.scans.filter((s) => hostIds.has(s.hostId)).map((s) => [s.hostId, s]))
-
-  // ── IP → host: chỉ IP đúng MỘT host nhận (bridge Docker 172.17.0.1 có ở mọi máy chạy Docker) ──
+/**
+ * IP → host: chỉ IP đúng MỘT host nhận (bridge Docker 172.17.0.1 có ở mọi máy chạy Docker). Nguồn
+ * IP của một host: lần quét sơ đồ, Kiểm kê, và hostname nếu là IP (trừ host vào bằng login script —
+ * hostname khi đó là địa chỉ GATE). Dùng chung cho đồ thị và câu cảnh báo ở main.
+ */
+export function hostIpIndex(
+  hosts: ReadonlyArray<Pick<InfraGraphHost, 'id' | 'hostname' | 'loginSteps'>>,
+  scans: readonly HostScanDto[],
+  inventoryIps?: Readonly<Record<string, readonly string[]>>
+): { ownIps: Map<string, Set<string>>; ipToHost: (ip: string) => string | null } {
+  const scanByHost = new Map(scans.map((s) => [s.hostId, s]))
   const owners = new Map<string, Set<string>>()
   const claim = (ip: string, hostId: string): void => {
     if (!ip || isLoopbackIp(ip)) return
@@ -495,18 +588,28 @@ export function buildInfraGraph(input: InfraGraphInput): InfraGraph {
   const ownIps = new Map<string, Set<string>>()
   for (const h of hosts) {
     const mine = new Set<string>()
-    const scan = scanByHost.get(h.id)?.scan
-    for (const ip of scan?.ips ?? []) mine.add(ip)
-    for (const ip of input.inventoryIps?.[h.id] ?? []) mine.add(ip)
-    // Host vào bằng login script: hostname là địa chỉ GATE, không phải máy đích → không tin
+    for (const ip of scanByHost.get(h.id)?.scan?.ips ?? []) mine.add(ip)
+    for (const ip of inventoryIps?.[h.id] ?? []) mine.add(ip)
     if (!h.loginSteps?.length && isIpLiteral(h.hostname)) mine.add(h.hostname)
     ownIps.set(h.id, mine)
     for (const ip of mine) claim(ip, h.id)
   }
-  const ipToHost = (ip: string): string | null => {
-    const set = owners.get(ip)
-    return set && set.size === 1 ? [...set][0]! : null
+  return {
+    ownIps,
+    ipToHost: (ip) => {
+      const set = owners.get(ip)
+      return set && set.size === 1 ? [...set][0]! : null
+    }
   }
+}
+
+export function buildInfraGraph(input: InfraGraphInput): InfraGraph {
+  const config = input.config ?? emptyInfraMapConfig()
+  const hosts = input.hosts
+  const hostIds = new Set(hosts.map((h) => h.id))
+  const scanByHost = new Map(input.scans.filter((s) => hostIds.has(s.hostId)).map((s) => [s.hostId, s]))
+
+  const { ownIps, ipToHost } = hostIpIndex(hosts, [...scanByHost.values()], input.inventoryIps)
   const names = new Map<string, Set<string>>()
   for (const h of hosts) {
     if (h.loginSteps?.length || isIpLiteral(h.hostname) || !h.hostname) continue
@@ -535,6 +638,7 @@ export function buildInfraGraph(input: InfraGraphInput): InfraGraph {
       node.scanAt = rec.scanAt
       node.scanError = rec.ok ? null : rec.error
       node.scanTruncated = rec.scan?.truncated ?? false
+      node.scanRoot = rec.scan?.root ?? null
     }
     nodes.set(node.id, node)
   }
@@ -573,10 +677,13 @@ export function buildInfraGraph(input: InfraGraphInput): InfraGraph {
           label: null,
           refId: null
         },
-        sides: new Map()
+        sides: new Map(),
+        traffic: new Map(),
+        lostAt: null
       }
       edges.set(id, acc)
     }
+    if (count === 0) return
     const side = acc.sides.get(reporter) ?? { estab: 0, synSent: 0, closeWait: 0 }
     if (state === 'estab') side.estab += count
     else if (state === 'syn-sent') side.synSent += count
@@ -604,6 +711,20 @@ export function buildInfraGraph(input: InfraGraphInput): InfraGraph {
       n.address = ip
       return n
     })
+
+  /** Đích của một kết nối RA (đã biết là không trong máy) → id node; null = chính nó. Không tạo node. */
+  const outTargetId = (hostId: string, ip: string, port: number): string | null => {
+    const target = ipToHost(ip)
+    if (target) return target === hostId ? null : hostNodeId(target)
+    return isPrivateIp(ip) ? `ip:${ip}` : `ext:${port}`
+  }
+  /** Như `outTargetId` nhưng tạo node máy lạ / dịch vụ ngoài nếu chưa có. */
+  const outTarget = (hostId: string, ip: string, port: number): string | null => {
+    const id = outTargetId(hostId, ip, port)
+    if (id?.startsWith('ip:')) unknownNode(ip)
+    else if (id?.startsWith('ext:')) ensureNode(id, () => emptyNode(id, 'external', serviceName(port, null).name))
+    return id
+  }
 
   // ── Kết nối từ lần quét ──
   for (const h of hosts) {
@@ -679,6 +800,48 @@ export function buildInfraGraph(input: InfraGraphInput): InfraGraph {
         clients.set(p, (clients.get(p) ?? 0) + rest)
       }
     }
+    // Kết nối ra đã mất: vẫn là phụ thuộc (bên kia hỏng thì chính nó mới là thứ cần thấy)
+    for (const l of rec?.lost ?? []) {
+      if (MAP_IGNORED_PORTS.has(l.peerPort)) continue
+      if (isLoopbackIp(l.peerIp) || mine.has(l.peerIp)) {
+        const svc = serviceName(l.peerPort, listenProc.get(l.peerPort) ?? null).name
+        const cur = node.localLinks.find((x) => x.process === l.process && x.port === l.peerPort)
+        if (cur) continue // vẫn đang có
+        node.localLinks.push({ process: l.process, port: l.peerPort, service: svc, count: 0, lostAt: l.lostAt })
+        continue
+      }
+      const to = outTarget(h.id, l.peerIp, l.peerPort)
+      if (!to) continue
+      const svc = serviceName(l.peerPort, null).name
+      addConnEdge(h.id, self, to, l.peerPort, svc, 'estab', 0)
+      const acc = edges.get(`conn:${self}>${to}>${l.peerPort}`)!
+      acc.lostAt = Math.max(acc.lostAt ?? 0, l.lostAt)
+    }
+
+    // Lưu lượng: quy về chiều của cạnh (from → to = tx). Kết nối vào: máy này là "to" nên đảo chiều.
+    for (const g of scan.traffic ?? []) {
+      let edgeId: string | null = null
+      let flip = false
+      if (g.dir === 'out') {
+        if (MAP_IGNORED_PORTS.has(g.peerPort) || isLoopbackIp(g.peerIp) || mine.has(g.peerIp)) continue
+        const to = outTargetId(h.id, g.peerIp, g.peerPort)
+        if (to) edgeId = `conn:${self}>${to}>${g.peerPort}`
+      } else {
+        if (MAP_IGNORED_PORTS.has(g.localPort) || isLoopbackIp(g.peerIp) || mine.has(g.peerIp)) continue
+        const source = ipToHost(g.peerIp)
+        const from = source && source !== h.id ? hostNodeId(source) : isPrivateIp(g.peerIp) ? `ip:${g.peerIp}` : INTERNET_NODE_ID
+        const portKey = from === INTERNET_NODE_ID && WEB_PORTS.has(g.localPort) ? 'web' : g.localPort
+        edgeId = `conn:${from}>${self}>${portKey}`
+        flip = true
+      }
+      const acc = edgeId ? edges.get(edgeId) : undefined
+      if (!acc) continue
+      const t = acc.traffic.get(h.id) ?? { tx: 0, rx: 0 }
+      t.tx += flip ? g.rxBps : g.txBps
+      t.rx += flip ? g.txBps : g.rxBps
+      acc.traffic.set(h.id, t)
+    }
+
     // Service của host: cổng nghe ra ngoài có client, hoặc là cổng/tiến trình quen
     const newPorts = new Set(rec?.newPorts ?? [])
     const seenPorts = new Set<number>()
@@ -700,7 +863,9 @@ export function buildInfraGraph(input: InfraGraphInput): InfraGraph {
     if (from === to || edges.has(id)) return
     edges.set(id, {
       edge: { id, from, to, kind, port: null, service: null, conns: 0, synSent: 0, closeWait: 0, label: null, refId: null, ...extra },
-      sides: new Map()
+      sides: new Map(),
+      traffic: new Map(),
+      lostAt: null
     })
   }
 
@@ -793,6 +958,22 @@ export function buildInfraGraph(input: InfraGraphInput): InfraGraph {
       acc.edge.conns = estab
       acc.edge.synSent = syn
       acc.edge.closeWait = cw
+      // Hai đầu nhìn cùng các kết nối → lấy MAX theo từng chiều, không cộng
+      if (acc.traffic.size > 0) {
+        let tx = 0
+        let rx = 0
+        for (const t of acc.traffic.values()) {
+          tx = Math.max(tx, t.tx)
+          rx = Math.max(rx, t.rx)
+        }
+        acc.edge.txBps = Math.round(tx)
+        acc.edge.rxBps = Math.round(rx)
+      } else {
+        acc.edge.txBps = null
+        acc.edge.rxBps = null
+      }
+      // Một đầu báo mất nhưng đầu kia vẫn thấy kết nối → chưa phải mất (lệch thời điểm quét)
+      acc.edge.lostAt = acc.lostAt !== null && estab === 0 ? acc.lostAt : null
     }
     outEdges.push(acc.edge)
   }
@@ -824,7 +1005,7 @@ export interface ImpactResult {
  * Node nào bị ảnh hưởng khi các node `failed` hỏng: đi NGƯỢC cạnh phụ thuộc (ai gọi node hỏng thì
  * bị ảnh hưởng, rồi ai gọi node đó…). BFS nên độ sâu là đường ngắn nhất; vòng lặp không làm treo.
  */
-export function impactOf(graph: Pick<InfraGraph, 'edges'>, failed: Iterable<string>): ImpactResult {
+export function impactOf(graph: Pick<InfraGraph, 'edges'>, failed: Iterable<string>, failedEdges: Iterable<string> = []): ImpactResult {
   const consumers = new Map<string, MapEdge[]>()
   for (const e of graph.edges) {
     if (!IMPACT_EDGE_KINDS.has(e.kind)) continue
@@ -835,11 +1016,27 @@ export function impactOf(graph: Pick<InfraGraph, 'edges'>, failed: Iterable<stri
   const failedSet = new Set(failed)
   const depth = new Map<string, number>()
   const onPath = new Set<string>()
+  // Đường hỏng (kết nối bị mất): bên GỌI bị ảnh hưởng trực tiếp (độ sâu 1), rồi lan tiếp như node
+  const byId = new Map(graph.edges.map((e) => [e.id, e]))
+  let seeds: string[] = []
+  for (const id of failedEdges) {
+    const e = byId.get(id)
+    if (!e || !IMPACT_EDGE_KINDS.has(e.kind)) continue
+    onPath.add(e.id)
+    if (failedSet.has(e.from) || depth.has(e.from)) continue
+    depth.set(e.from, 1)
+    seeds.push(e.from)
+  }
   let frontier = [...failedSet]
   let level = 0
-  while (frontier.length > 0) {
+  while (frontier.length > 0 || seeds.length > 0) {
     level += 1
     const next: string[] = []
+    if (level === 2) {
+      // node gieo từ đường hỏng có độ sâu 1 → lan cùng lượt với node độ sâu 1 khác
+      frontier.push(...seeds)
+      seeds = []
+    }
     for (const id of frontier) {
       for (const e of consumers.get(id) ?? []) {
         onPath.add(e.id)
@@ -887,13 +1084,14 @@ export function hostMapStatus(input: MapStatusInput, now: number): { status: Map
   return { status: 'unknown', reason: 'none' }
 }
 
-export type MapEdgeTone = 'ok' | 'warn' | 'down'
+export type MapEdgeTone = 'ok' | 'warn' | 'lost' | 'down'
 
 /** CLOSE-WAIT dồn tới mức này mới đáng nói: vài cái lẻ tẻ là chuyện thường của connection pool. */
 export const MAP_CLOSE_WAIT_WARN = 20
 
-export function mapEdgeTone(edge: Pick<MapEdge, 'synSent' | 'closeWait'>, toStatus: MapStatus): MapEdgeTone {
+export function mapEdgeTone(edge: Pick<MapEdge, 'synSent' | 'closeWait' | 'lostAt'>, toStatus: MapStatus): MapEdgeTone {
   if (toStatus === 'down') return 'down'
+  if (edge.lostAt) return 'lost'
   if (edge.synSent > 0 || edge.closeWait >= MAP_CLOSE_WAIT_WARN) return 'warn'
   return 'ok'
 }

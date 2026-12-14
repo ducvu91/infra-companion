@@ -35,11 +35,13 @@ import { useInventoryStore } from '../../stores/inventory'
 import { useMonitorStore } from '../../stores/monitor'
 import { useReplicationStore } from '../../stores/replication'
 import { useWatcherStore } from '../../stores/watcher'
+import { errorMessage, useToastsStore } from '../../stores/toasts'
 import { useT } from '../../i18n'
 import { Button, Select, TextInput } from '../ui'
 import { HostEditorModal } from '../HostEditorModal'
 import { EDGE_TYPES, MapActiveContext, NODE_TYPES, type MapFlowEdge, type MapFlowNode } from './MapNodes'
 import { MapDetail } from './MapDetail'
+import { buildMapSvg, resolveCssColor, type SvgEdge, type SvgNode } from './mapSvg'
 import {
   AUTO_RESCAN_MS,
   LARGE_MAP_NODES,
@@ -49,6 +51,9 @@ import {
   edgeText,
   nodeSize,
   FAR_ZOOM,
+  CUSTOM_ICON,
+  NODE_ICON,
+  STATUS_COLOR,
   type HostStatusEntry,
   type ImpactMark
 } from './mapView'
@@ -213,7 +218,12 @@ function InfraMapInner({ active }: { active: boolean }) {
   const simList = useMemo(() => [...simulated].filter((id) => nodeById.has(id)), [simulated, nodeById])
   const failed = simList.length > 0 ? simList : autoFailed
   const failedKey = failed.join('|')
-  const impact = useMemo(() => impactOf(graph, failed), [graph, failedKey])
+  // Kết nối ổn định vừa mất cũng là một chỗ hỏng: bên gọi (và ai phụ thuộc nó) bị ảnh hưởng. Đang giả
+  // lập thì chỉ tính máy user chọn, để câu trả lời 'nếu X hỏng' không lẫn với chuyện đang xảy ra.
+  const lostEdges = useMemo(() => graph.edges.filter((e) => e.kind === 'conn' && e.lostAt), [graph])
+  const failedEdgeIds = simList.length > 0 ? [] : lostEdges.map((e) => e.id)
+  const failedEdgeKey = failedEdgeIds.join('|')
+  const impact = useMemo(() => impactOf(graph, failed, failedEdgeIds), [graph, failedKey, failedEdgeKey])
   const failedSet = useMemo(() => new Set(failed), [failedKey])
 
   // ── Bố cục: chỉ tính lại khi CẤU TRÚC đổi (node + cạnh xếp tầng), không phải khi số liệu đổi ──
@@ -461,6 +471,75 @@ function InfraMapInner({ active }: { active: boolean }) {
     })
   }
 
+  // ── Xuất SVG: cả sơ đồ (không chỉ phần đang thấy), đúng vị trí + kiểu đường đang hiện ──
+  const exportSvg = async (): Promise<void> => {
+    const card = resolveCssColor('var(--color-elevated)', '#ffffff')
+    const ringColor = resolveCssColor('var(--color-warning)', '#d97706')
+    const dangerColor = resolveCssColor('var(--color-danger)', '#dc2626')
+    const pos = new Map(rfNodes.map((n) => [n.id, n.position]))
+    const svgNodes = new Map<string, SvgNode>()
+    for (const n of graph.nodes) {
+      const p = pos.get(n.id)
+      if (!p) continue
+      const size = nodeSize(n)
+      const depth = impact.nodes.get(n.id)
+      const st = n.hostId ? (statuses[n.hostId]?.status ?? 'unknown') : null
+      const sub =
+        n.kind === 'host'
+          ? n.services.map((x) => x.name + (x.guessed ? '?' : '')).join(' · ') || (n.scanAt ? t('imap.noServices') : t('imap.notScanned'))
+          : n.kind === 'custom'
+            ? t(`imap.kind.${n.customKind ?? 'other'}`)
+            : n.kind === 'unknown'
+              ? t('imap.sub.unknown')
+              : n.kind === 'internet' || n.kind === 'external'
+                ? t(n.kind === 'internet' ? 'imap.sub.internet' : 'imap.sub.external', { ips: n.peers.length, n: n.peers.reduce((a, p) => a + p.count, 0) })
+                : (n.address ?? '')
+      svgNodes.set(n.id, {
+        x: p.x,
+        y: p.y,
+        w: size.width,
+        h: size.height,
+        title: n.label,
+        sub,
+        icon: n.kind === 'host' ? null : n.kind === 'custom' ? (CUSTOM_ICON[n.customKind ?? 'other'] ?? '🧩') : NODE_ICON[n.kind],
+        dot: st ? resolveCssColor(STATUS_COLOR[st], '#888888') : null,
+        dashed: n.kind === 'unknown',
+        ring: failedSet.has(n.id) ? dangerColor : depth !== undefined ? ringColor : null
+      })
+    }
+    const svgEdges: SvgEdge[] = flowEdges.map((e) => ({
+      from: e.source,
+      to: e.target,
+      stroke: resolveCssColor(String(e.style?.stroke ?? 'var(--color-accent)'), '#3b82f6'),
+      width: Number(e.style?.strokeWidth ?? 1.5),
+      dash: e.style?.strokeDasharray ? String(e.style.strokeDasharray) : null,
+      opacity: Number(e.style?.opacity ?? 1) * Number(e.style?.strokeOpacity ?? 1),
+      text: e.data?.text ?? null,
+      arrow: e.markerEnd !== undefined
+    }))
+    const groupName = groupSel && groupSel !== 'all' ? (groups.find((g) => g.id === groupSel)?.name ?? '') : ''
+    const caption = `${t('imap.exportCaption')}${groupName ? ` — ${groupName}` : ''} · ${new Date().toLocaleString()}`
+    const svg = buildMapSvg(
+      svgNodes,
+      svgEdges,
+      {
+        bg: resolveCssColor('var(--color-app)', '#f8fafc'),
+        card,
+        border: resolveCssColor('var(--color-edge-strong)', '#94a3b8'),
+        text: resolveCssColor('var(--color-content)', '#0f172a'),
+        muted: resolveCssColor('var(--color-muted)', '#64748b')
+      },
+      caption
+    )
+    try {
+      const r = await window.infra.infraMap.exportSvg(svg, groupName)
+      if (r.ok) useToastsStore.getState().push(t('imap.exported', { path: r.path ?? '' }), 'info')
+      else if (!r.canceled) useToastsStore.getState().push(r.message)
+    } catch (error) {
+      useToastsStore.getState().push(errorMessage(error))
+    }
+  }
+
   // ── Tóm tắt ──
   const summary = useMemo(() => {
     const c = { ok: 0, warn: 0, down: 0, unknown: 0 }
@@ -473,8 +552,9 @@ function InfraMapInner({ active }: { active: boolean }) {
       else c.unknown += 1
     }
     const badEdges = graph.edges.filter((e) => e.kind === 'conn' && mapEdgeTone(e, 'ok') === 'warn').length
+    const lost = graph.edges.filter((e) => e.kind === 'conn' && e.lostAt).length
     const lastScan = Math.max(0, ...graph.nodes.map((n) => n.scanAt ?? 0))
-    return { ...c, badEdges, lastScan }
+    return { ...c, badEdges, lost, lastScan }
   }, [graph, statuses])
 
   const selectedNode = selectedId ? (nodeById.get(selectedId) ?? null) : null
@@ -545,6 +625,10 @@ function InfraMapInner({ active }: { active: boolean }) {
           />
           {t('imap.auto')}
         </label>
+        <label className="text-muted flex cursor-pointer items-center gap-1 select-none" title={t('imap.watchTip')}>
+          <input type="checkbox" checked={config.watch} onChange={(e) => void saveConfig({ watch: e.target.checked })} />
+          {t('imap.watch')}
+        </label>
         <Button className="!px-2 !py-1 !text-[12px]" onClick={() => setAdding({ label: '', kind: 'lb' })}>
           {t('imap.addNode')}
         </Button>
@@ -557,6 +641,9 @@ function InfraMapInner({ active }: { active: boolean }) {
           title={t('imap.relayoutTip')}
         >
           {t('imap.relayout')}
+        </Button>
+        <Button className="!px-2 !py-1 !text-[12px]" disabled={graph.nodes.length === 0} onClick={() => void exportSvg()} title={t('imap.exportTip')}>
+          {t('imap.export')}
         </Button>
         <Button variant="primary" className="!px-2 !py-1 !text-[12px]" disabled={scanning || sshHostIds.length === 0} onClick={() => scanNow(sshHostIds)}>
           {t('imap.scan', { n: sshHostIds.length })}
@@ -604,6 +691,33 @@ function InfraMapInner({ active }: { active: boolean }) {
               {t('imap.stopSim')}
             </button>
           )}
+        </div>
+      )}
+
+      {failed.length === 0 && lostEdges.length > 0 && (
+        <div className="border-danger/30 bg-danger/5 text-danger flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-[12px]">
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {t('imap.bannerLost', {
+              n: lostEdges.length,
+              edges:
+                lostEdges
+                  .slice(0, 2)
+                  .map((e) => `${label(e.from)} → ${label(e.to)}${e.service ? ` (${e.service})` : ''}`)
+                  .join(', ') + (lostEdges.length > 2 ? '…' : ''),
+              m: impact.nodes.size
+            })}
+          </span>
+          <button
+            type="button"
+            className="hover:bg-danger/10 shrink-0 rounded border border-current px-2 py-0.5"
+            onClick={() => {
+              setSelectedEdgeId(lostEdges[0]!.id)
+              setSelectedId(null)
+              setShowSuggestions(false)
+            }}
+          >
+            {t('imap.showLost')}
+          </button>
         </div>
       )}
 
@@ -734,6 +848,7 @@ function InfraMapInner({ active }: { active: boolean }) {
           <span className="bg-edge-strong mr-1 inline-block h-2 w-2 rounded-full" />
           {t('imap.sumUnknown', { n: summary.unknown })}
         </span>
+        {summary.lost > 0 && <span className="text-danger">{t('imap.sumLost', { n: summary.lost })}</span>}
         {summary.badEdges > 0 && <span className="text-warning">{t('imap.sumBadEdges', { n: summary.badEdges })}</span>}
         {graph.suggestions.length > 0 && (
           <button

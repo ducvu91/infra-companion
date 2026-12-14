@@ -38,6 +38,11 @@ export function getLatestSample(hostId: string): MetricSampleDto | undefined {
   return lastSamples.get(hostId)
 }
 
+/** Host đang bật Monitoring (đã có ít nhất một sample) — sơ đồ hạ tầng chỉ quét nền những host này. */
+export function monitoredHostIds(): string[] {
+  return [...lastSamples.keys()]
+}
+
 let metricsQuery: (hostId: string, fromTs: number, toTs: number, res: 1 | 10) => MetricHistoryPointDto[] = () => []
 
 /** Lịch sử metrics đã ghi (metrics.db) — cho Trợ lý AI đọc mà không đi qua renderer. */

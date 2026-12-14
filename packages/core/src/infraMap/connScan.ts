@@ -15,6 +15,13 @@ import { splitSections } from '../inventory/facts'
  *   IP" (top 60) cộng một con số tổng.
  * - TIME-WAIT bị bỏ ngay trên server (máy web có hàng chục nghìn), không mang thông tin phụ thuộc.
  * - `ss` đời cũ (CentOS 7) không có `-H` → parser tự bỏ dòng tiêu đề. Không có `ss` thì `netstat`.
+ * - Lưu lượng (`@@ti`): `ss -tin` in MỖI socket thành 2 dòng (địa chỉ, rồi dòng thông tin có
+ *   `bytes_acked`/`bytes_received`). Kết nối vào 80/443 bị bỏ bằng `grep -A1` trên dòng địa chỉ
+ *   (giữ đúng cặp — `grep -v` sẽ để lại dòng thông tin mồ côi gắn nhầm sang socket trước), rồi
+ *   `grep -o` chỉ giữ địa chỉ + hai con số: ~90 byte/socket thay vì ~350. `ss` chỉ in byte khi
+ *   khác 0, và `ss` đời rất cũ không in → `trafficState: unsupported`.
+ * - Quét root (bật riêng từng host): `sudo -n` — KHÔNG BAO GIỜ hỏi mật khẩu. Sudo đòi mật khẩu thì
+ *   rơi về `ss` thường; `ROOT-OK` in sau output của sudo cho biết lần này có chạy được không.
  */
 
 export const CONN_SCAN_MAX_LINES = 4000
@@ -22,23 +29,37 @@ export const CONN_SCAN_WEB_TOP = 60
 /** Trần byte output cho `execOnce`: 4000 dòng `ss -p` dài nhất cũng dưới mức này nhiều. */
 export const CONN_SCAN_MAX_BYTES = 1_500_000
 
+export const CONN_SCAN_TI_MAX_LINES = 9000
 const SS_P = '(ss -tanp 2>/dev/null || netstat -tan 2>/dev/null)'
+const SS_P_ROOT = '(sudo -n ss -tanp 2>/dev/null && echo ROOT-OK || ss -tanp 2>/dev/null || netstat -tan 2>/dev/null)'
 const SS = '(ss -tan 2>/dev/null || netstat -tan 2>/dev/null)'
 /** Dòng có cổng local 80/443 và đầu kia có cổng số = kết nối VÀO web (dòng LISTEN có đầu kia `*:*`). */
 const WEB_IN = '"[^ ]:(80|443) [^ ]*:[0-9]"'
+/** Cổng KHÁC 80 và 443 (ERE không có lookahead nên liệt kê theo số chữ số). */
+const NOT_WEB_PORT = '([0-9]|[0-79][0-9]|8[1-9]|[0-35-9][0-9][0-9]|4[0-35-9][0-9]|44[0-24-9]|[0-9][0-9][0-9][0-9]+)'
+/** Dòng địa chỉ của `ss -tin state established` (có/không cột State) mà cổng local không phải 80/443. */
+const TI_SOCKET_NOT_WEB = `"^ ?(ESTAB )?[0-9]+ [0-9]+ [^ ]+:${NOT_WEB_PORT} "`
+const TI_KEEP = '"^ ?(ESTAB )?[0-9]+ [0-9]+ [^ ]+ [^ ]+|bytes_(acked|received):[0-9]+"'
 
-export const CONN_SCAN_COMMAND: string = [
-  'echo @@ip',
-  'hostname -I 2>/dev/null',
-  'echo @@ss',
-  `${SS_P} | tr -s " " | grep -v -E "TIME.WAIT" | grep -v -E ${WEB_IN} | head -n ${CONN_SCAN_MAX_LINES}`,
-  'echo @@web',
-  // local + peer → bỏ cổng của peer (rev | cut | rev) → đếm theo cặp
-  `${SS} | tr -s " " | grep -E "ESTAB" | grep -E ${WEB_IN} | cut -d " " -f 4,5 | rev | cut -d ":" -f 2- | rev | sort | uniq -c | sort -rn | head -n ${CONN_SCAN_WEB_TOP}`,
-  'echo @@webtotal',
-  `${SS} | tr -s " " | grep -E "ESTAB" | grep -c -E ${WEB_IN}`,
-  'echo @@end'
-].join('; ')
+/** Lệnh quét của một host. `root`: thử `sudo -n` trước (không bao giờ hỏi mật khẩu). */
+export function connScanCommand(opts: { root?: boolean } = {}): string {
+  return [
+    'echo @@ip',
+    'hostname -I 2>/dev/null',
+    'echo @@ss',
+    `${opts.root ? SS_P_ROOT : SS_P} | tr -s " " | grep -v -E "TIME.WAIT" | grep -v -E ${WEB_IN} | head -n ${CONN_SCAN_MAX_LINES}`,
+    'echo @@web',
+    // local + peer → bỏ cổng của peer (rev | cut | rev) → đếm theo cặp
+    `${SS} | tr -s " " | grep -E "ESTAB" | grep -E ${WEB_IN} | cut -d " " -f 4,5 | rev | cut -d ":" -f 2- | rev | sort | uniq -c | sort -rn | head -n ${CONN_SCAN_WEB_TOP}`,
+    'echo @@webtotal',
+    `${SS} | tr -s " " | grep -E "ESTAB" | grep -c -E ${WEB_IN}`,
+    'echo @@ti',
+    `ss -tin state established 2>/dev/null | tr -s " " | grep -E -A1 ${TI_SOCKET_NOT_WEB} | grep -o -E ${TI_KEEP} | head -n ${CONN_SCAN_TI_MAX_LINES}`,
+    'echo @@end'
+  ].join('; ')
+}
+
+export const CONN_SCAN_COMMAND: string = connScanCommand()
 
 /** Địa chỉ dạng `10.20.30.40`, `[::ffff:10.20.30.40]`, `::ffff:10.20.30.40`, `fe80::1%eth0`, `*` → dạng chuẩn ('*' = mọi địa chỉ). */
 export function normalizeIp(raw: string): string {
@@ -133,7 +154,7 @@ export function parseSocketLine(line: string): RawLine | null {
  * Output của `CONN_SCAN_COMMAND` → bảng đã gộp. Không giữ dòng thô nào: cùng (hướng, đầu kia,
  * cổng, trạng thái, tiến trình) gộp thành một mục có `count`.
  */
-export function parseConnScan(stdout: string): ConnScanDto {
+export function parseConnScan(stdout: string, opts: { root?: boolean } = {}): ConnScanDto {
   const sec = splitSections(stdout)
 
   const ips = [
@@ -145,7 +166,9 @@ export function parseConnScan(stdout: string): ConnScanDto {
     )
   ]
 
-  const ssLines = (sec.ss ?? '').split('\n').filter((l) => l.trim().length > 0)
+  const allSsLines = (sec.ss ?? '').split('\n').filter((l) => l.trim().length > 0)
+  const rootOk = allSsLines.some((l) => l.trim() === 'ROOT-OK')
+  const ssLines = allSsLines.filter((l) => l.trim() !== 'ROOT-OK')
   const truncated = ssLines.length >= CONN_SCAN_MAX_LINES
 
   const parsed = ssLines.map(parseSocketLine).filter((x): x is RawLine => x !== null)
@@ -198,5 +221,7 @@ export function parseConnScan(stdout: string): ConnScanDto {
   const conns = [...agg.values()].sort(
     (a, b) => b.count - a.count || a.dir.localeCompare(b.dir) || a.peerIp.localeCompare(b.peerIp) || a.localPort - b.localPort || a.peerPort - b.peerPort
   )
-  return { ips, listens, conns, webTotal, truncated }
+  // ROOT-OK in SAU output của sudo: bị trần dòng cắt mất thì không biết sudo có chạy hay không
+  const root = opts.root ? (rootOk ? true : truncated ? null : false) : null
+  return { ips, listens, conns, webTotal, truncated, root }
 }

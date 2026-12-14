@@ -153,6 +153,7 @@ export const IPC = {
   INFRAMAP_SCAN: 'infra-map:scan',
   INFRAMAP_PROGRESS: 'infra-map:progress',
   INFRAMAP_SAVE_CONFIG: 'infra-map:save-config',
+  INFRAMAP_EXPORT_SVG: 'infra-map:export-svg',
   HTOOLS_KILL: 'htools:kill',
   HTOOLS_SERVICES: 'htools:services',
   HTOOLS_SERVICE_ACTION: 'htools:service-action',

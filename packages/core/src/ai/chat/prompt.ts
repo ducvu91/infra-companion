@@ -24,6 +24,8 @@ export function aiChatSystemPrompt(input: {
   language: 'vi' | 'en' | 'ja'
   now: number
   tzOffsetMin: number
+  /** Có công cụ sơ đồ hạ tầng (tính năng còn ẩn ở bản phát hành) — không có thì đừng nhắc tới. */
+  infraMap?: boolean
 }): string {
   const hostLines =
     input.hosts.length === 0
@@ -47,7 +49,10 @@ export function aiChatSystemPrompt(input: {
     'When the user reports a problem (slow, high load, a service down, disk full, errors…), investigate it yourself with your tools instead of ' +
       'asking them to run commands:',
     '1. Look at what the app already knows: get_monitoring (now), get_metric_history (when it started, whether it is still going on), ' +
-      'list_events (alerts), get_inventory (OS, CPU count, memory).',
+      (input.infraMap
+        ? 'list_events (alerts), get_inventory (OS, CPU count, memory), get_infra_map (what the host connects to and which connections are lost or ' +
+          'not answered) and impact_of (what else is affected).'
+        : 'list_events (alerts), get_inventory (OS, CPU count, memory).'),
     '2. Then run read-only commands with run_command to narrow it down — several in a row is fine; well-known read-only commands run without asking.',
     '3. Finish with what you found: the cause (or the most likely causes, ranked), the evidence (numbers, log lines), and what to do.',
     'Stop investigating once you have enough evidence; do not run commands just to be thorough.',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CONN_SCAN_COMMAND, CONN_SCAN_MAX_LINES, normalizeIp, parseConnScan, parseSocketLine, splitHostPort } from './connScan'
+import { CONN_SCAN_COMMAND, CONN_SCAN_MAX_LINES, connScanCommand, normalizeIp, parseConnScan, parseSocketLine, splitHostPort } from './connScan'
 
 /** Ghép output giống lệnh thật: các mục cách nhau bằng dòng `@@tên`. */
 function out(parts: { ip?: string; ss?: string[]; web?: string[]; webtotal?: string; banner?: string }): string {
@@ -34,6 +34,52 @@ describe('CONN_SCAN_COMMAND', () => {
     expect(CONN_SCAN_COMMAND).toContain('netstat -tan')
     expect(CONN_SCAN_COMMAND).toContain(`head -n ${CONN_SCAN_MAX_LINES}`)
     expect(CONN_SCAN_COMMAND).toContain('grep -v -E "TIME.WAIT"')
+  })
+})
+
+describe('connScanCommand — lưu lượng + sudo', () => {
+  const root = connScanCommand({ root: true })
+
+  it('bản sudo vẫn đi được qua login script và chỉ đọc', () => {
+    for (const cmd of [CONN_SCAN_COMMAND, root]) {
+      expect(cmd).not.toMatch(/\$/)
+      expect(cmd).not.toMatch(/'/)
+      expect(cmd).not.toMatch(/<</)
+      expect(cmd).not.toMatch(/>\s*\/(?!dev\/null)/)
+    }
+  })
+
+  it('sudo LUÔN là sudo -n (không bao giờ hỏi mật khẩu) và chỉ có ở bản root', () => {
+    expect(CONN_SCAN_COMMAND).not.toMatch(/\bsudo\b/)
+    const uses = root.match(/sudo[^|;&]*/g) ?? []
+    expect(uses.length).toBeGreaterThan(0)
+    for (const u of uses) expect(u).toMatch(/^sudo -n ss -tanp/)
+    expect(root).toContain('echo ROOT-OK')
+  })
+
+  it('đoạn @@ti: ss -tin, bỏ kết nối vào web bằng grep -A1 (giữ cặp), trần dòng', () => {
+    expect(CONN_SCAN_COMMAND).toContain('echo @@ti')
+    expect(CONN_SCAN_COMMAND).toMatch(/ss -tin state established 2>\/dev\/null \| tr -s " " \| grep -E -A1 /)
+    expect(CONN_SCAN_COMMAND).toMatch(/grep -o -E "[^"]*bytes_\(acked\|received\)/)
+    expect(CONN_SCAN_COMMAND).toContain('head -n 9000')
+  })
+
+  it('mẫu cổng "không phải web" của @@ti khớp đúng', () => {
+    const m = /grep -E -A1 "([^"]+)"/.exec(CONN_SCAN_COMMAND)
+    const re = new RegExp(m![1]!)
+    const line = (port: number): string => `0 0 10.20.30.43:${port} 10.20.30.41:51234`
+    for (const p of [1, 22, 79, 81, 99, 100, 442, 444, 543, 3306, 8080, 65535]) expect(re.test(line(p))).toBe(true)
+    for (const p of [80, 443]) expect(re.test(line(p))).toBe(false)
+    expect(re.test('ESTAB 0 0 [::ffff:10.20.30.43]:3306 [::ffff:10.20.30.41]:5000')).toBe(true)
+    expect(re.test('\tcubic wscale:7,7 rto:204 bytes_acked:10')).toBe(false)
+  })
+
+  it('ROOT-OK: sudo chạy được → root true, không phải dòng socket; không có → false; không yêu cầu → null', () => {
+    const ok = parseConnScan(out({ ss: ['LISTEN 0 128 *:3306 *:* users:(("mysqld",pid=1,fd=3))', 'ROOT-OK'] }), { root: true })
+    expect(ok.root).toBe(true)
+    expect(ok.listens.map((l) => l.process)).toEqual(['mysqld'])
+    expect(parseConnScan(out({ ss: ['LISTEN 0 128 *:3306 *:*'] }), { root: true }).root).toBe(false)
+    expect(parseConnScan(out({ ss: ['LISTEN 0 128 *:3306 *:*'] })).root).toBeNull()
   })
 })
 
@@ -152,6 +198,6 @@ describe('parseConnScan', () => {
 
   it('output không có mục nào (lệnh hỏng) → bảng rỗng, không ném lỗi', () => {
     const scan = parseConnScan('bash: ss: command not found')
-    expect(scan).toEqual({ ips: [], listens: [], conns: [], webTotal: null, truncated: false })
+    expect(scan).toEqual({ ips: [], listens: [], conns: [], webTotal: null, truncated: false, root: null })
   })
 })

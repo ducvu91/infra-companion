@@ -57,5 +57,13 @@ export const useInfraMapStore = create<InfraMapState>((set, get) => ({
       useToastsStore.getState().push(errorMessage(error))
     }
   },
-  applyProgress: (progress) => set((s) => (s.progress ? { progress } : {}))
+  applyProgress: (p) =>
+    set((s) => {
+      const out: Partial<InfraMapState> = {}
+      // Kết quả từng host vào ngay (sơ đồ cập nhật dần), kể cả lượt quét nền do main tự chạy
+      if (p.result) out.scans = { ...s.scans, [p.result.hostId]: p.result }
+      // Thanh tiến độ chỉ dành cho lượt người dùng bấm — quét nền không được làm nó nhấp nháy
+      if (!p.background && s.progress) out.progress = { hostId: p.hostId, done: p.done, total: p.total }
+      return out
+    })
 }))

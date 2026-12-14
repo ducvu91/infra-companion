@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import {
-  AI_CHAT_TOOLS,
+  aiChatTools,
   aiChatSystemPrompt,
   callChatModel,
   compactForModel,
@@ -23,6 +23,7 @@ import {
   type AiChatSendInput,
   type McpHostAccess
 } from '@infra/shared'
+import { infraMapEnabled } from './infraMap'
 import { mcpBackendWithAccess } from './mcp'
 import { queryMetricHistory } from './monitor'
 import { getVault, touchActivity } from './vault'
@@ -111,7 +112,8 @@ export function registerAiChatIpc(): void {
       }),
       language,
       now: Date.now(),
-      tzOffsetMin
+      tzOffsetMin,
+      infraMap: infraMapEnabled()
     })
     const runTool = createAiChatToolRunner({ ...backend, metricHistory: queryMetricHistory }, { tzOffsetMin })
     const config = {
@@ -137,7 +139,7 @@ export function registerAiChatIpc(): void {
       const result = await runChatTurn({
         messages,
         callModel: (history, opts) =>
-          callChatModel(config, { system, messages: compactForModel(history), tools: AI_CHAT_TOOLS, noTools: opts.noTools }, opts.signal),
+          callChatModel(config, { system, messages: compactForModel(history), tools: aiChatTools({ infraMap: infraMapEnabled() }), noTools: opts.noTools }, opts.signal),
         runTool: (call) => runTool(call.name, call.args),
         maxSteps: AI_CHAT_MAX_STEPS,
         signal: controller.signal,

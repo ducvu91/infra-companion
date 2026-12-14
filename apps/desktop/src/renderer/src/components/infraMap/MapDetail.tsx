@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { IMPACT_EDGE_KINDS, type InfraGraph, type MapEdge, type MapNode, type MapSuggestion } from '@infra/shared'
+import { useInfraMapStore } from '../../stores/infraMap'
 import { useMonitorStore } from '../../stores/monitor'
 import { useTabsStore } from '../../stores/tabs'
 import { useT } from '../../i18n'
 import { Button, TextInput } from '../ui'
-import { CUSTOM_ICON, NODE_ICON, STATUS_DOT, edgeText, fmtKbps, type HostStatusEntry } from './mapView'
+import { CUSTOM_ICON, NODE_ICON, STATUS_DOT, edgeText, fmtBytesRate, fmtKbps, type HostStatusEntry } from './mapView'
 
 /**
  * Panel bên phải của sơ đồ hạ tầng: chi tiết node / đường đang chọn, hoặc danh sách máy lạ phát
@@ -54,6 +55,8 @@ function ago(ts: number | null, t: ReturnType<typeof useT>): string {
 function EdgeRow({ edge, otherId, label, onSelect }: { edge: MapEdge; otherId: string; label: string; onSelect: (id: string) => void }) {
   const t = useT()
   const warn = edge.synSent > 0 || edge.closeWait >= 20
+  const lost = Boolean(edge.lostAt)
+  // Đường đã mất: chữ đã có '✕ Redis' — tô đỏ cả chữ thay vì thêm một dấu ✕ nữa
   return (
     <button
       type="button"
@@ -61,8 +64,10 @@ function EdgeRow({ edge, otherId, label, onSelect }: { edge: MapEdge; otherId: s
       className="hover:bg-hover flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[12px]"
     >
       <span className="text-content min-w-0 flex-1 truncate">{label}</span>
-      <span className="text-muted shrink-0 font-mono text-[11px]">{edgeText(edge) ?? ''}</span>
-      {warn && (
+      <span className={`shrink-0 font-mono text-[11px] ${lost ? 'text-danger' : 'text-muted'}`} title={lost ? t('imap.lostTip') : undefined}>
+        {edgeText(edge) ?? ''}
+      </span>
+      {!lost && warn && (
         <span className="text-warning shrink-0" title={t('imap.edgeWarnTip', { syn: edge.synSent, cw: edge.closeWait })}>
           ⚠
         </span>
@@ -93,6 +98,48 @@ function HostMetrics({ hostId }: { hostId: string }) {
           <div className="text-content font-mono text-[12px]">{v}</div>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** Trạng thái đo lưu lượng của host (ở lần quét gần nhất). */
+function TrafficState({ hostId }: { hostId: string }) {
+  const t = useT()
+  const scan = useInfraMapStore((s) => s.scans[hostId]?.scan ?? null)
+  const state = scan?.trafficState
+  if (!state) return null
+  if (state === 'ok') {
+    const ms = scan.trafficWindowMs ?? 0
+    const dur = ms >= 90_000 ? t('imap.durMin', { n: Math.round(ms / 60_000) }) : t('imap.durSec', { n: Math.round(ms / 1000) })
+    return <div>{t('imap.trafficState.ok', { t: dur })}</div>
+  }
+  return <div>{t(`imap.trafficState.${state}`)}</div>
+}
+
+/**
+ * Quét bằng `sudo -n` cho từng host (lưu trong cấu hình sơ đồ). Không bao giờ hỏi mật khẩu: sudo
+ * đòi mật khẩu thì lệnh tự quay về quét thường và lần quét ghi lại kết quả (`scanRoot = false`).
+ */
+function SudoOption({ hostId, scanRoot }: { hostId: string; scanRoot: boolean | null }) {
+  const t = useT()
+  const on = useInfraMapStore((s) => s.config.rootScan.includes(hostId))
+  const saveConfig = useInfraMapStore((s) => s.saveConfig)
+  const toggle = (next: boolean): void => {
+    const cur = useInfraMapStore.getState().config.rootScan.filter((id) => id !== hostId)
+    void saveConfig({ rootScan: next ? [...cur, hostId] : cur })
+  }
+  return (
+    <div className="mt-2 text-[11px]">
+      <label className="text-content flex cursor-pointer items-start gap-1.5 select-none" title={t('imap.sudoTip')}>
+        <input type="checkbox" className="mt-0.5" checked={on} onChange={(e) => toggle(e.target.checked)} />
+        <span>{t('imap.sudo')}</span>
+      </label>
+      {on && (
+        <div className={`mt-1 pl-5 ${scanRoot === false ? 'text-warning' : 'text-muted'}`}>
+          {scanRoot === true ? t('imap.sudoOk') : scanRoot === false ? t('imap.sudoNeedsPw') : t('imap.sudoPending')}
+        </div>
+      )}
+      <div className="text-muted mt-1 pl-5">{t('imap.sudoTip')}</div>
     </div>
   )
 }
@@ -156,7 +203,11 @@ export function MapDetail(props: Props) {
                 {edge.port !== null ? <span className="text-muted font-mono"> :{edge.port}</span> : null}
               </div>
             )}
-            {edge.kind === 'conn' && <div>{t('imap.connCount', { n: edge.conns })}</div>}
+            {edge.kind === 'conn' && edge.lostAt ? (
+              <div className="text-danger">{t('imap.lostSince', { ago: ago(edge.lostAt, t) })}</div>
+            ) : (
+              edge.kind === 'conn' && <div>{t('imap.connCount', { n: edge.conns })}</div>
+            )}
             {edge.synSent > 0 && <div className="text-warning">{t('imap.synSent', { n: edge.synSent })}</div>}
             {edge.closeWait > 0 && <div className={edge.closeWait >= 20 ? 'text-warning' : 'text-muted'}>{t('imap.closeWait', { n: edge.closeWait })}</div>}
             {edge.label && <div className="text-muted">{edge.label}</div>}
@@ -168,6 +219,19 @@ export function MapDetail(props: Props) {
             </Button>
           )}
         </Section>
+        {edge.kind === 'conn' && !edge.lostAt && (
+          <Section title={t('imap.traffic')}>
+            {edge.txBps != null || edge.rxBps != null ? (
+              <div className="text-content space-y-1 text-[12px]">
+                <div className="font-mono">{t('imap.trafficRow', { from: label(edge.from), to: label(edge.to), rate: fmtBytesRate(edge.txBps ?? 0) })}</div>
+                <div className="font-mono">{t('imap.trafficRow', { from: label(edge.to), to: label(edge.from), rate: fmtBytesRate(edge.rxBps ?? 0) })}</div>
+                <div className="text-muted text-[11px]">{t('imap.trafficAvg')}</div>
+              </div>
+            ) : (
+              <div className="text-muted text-[11px]">{t('imap.trafficNone')}</div>
+            )}
+          </Section>
+        )}
       </div>
     )
   }
@@ -179,6 +243,7 @@ export function MapDetail(props: Props) {
   const dependsOn = outgoing.filter((e) => IMPACT_EDGE_KINDS.has(e.kind))
   const dependents = incoming.filter((e) => IMPACT_EDGE_KINDS.has(e.kind))
   const access = [...outgoing, ...incoming].filter((e) => !IMPACT_EDGE_KINDS.has(e.kind))
+  const lostOut = outgoing.filter((e) => e.kind === 'conn' && e.lostAt)
   const status = node.hostId ? statuses[node.hostId] : undefined
   const icon = node.kind === 'custom' ? (CUSTOM_ICON[node.customKind ?? 'other'] ?? '🧩') : NODE_ICON[node.kind]
 
@@ -205,7 +270,9 @@ export function MapDetail(props: Props) {
               ? t('imap.isSimulated')
               : t('imap.isDown')
             : props.impactDepth === 1
-              ? t('imap.impactDirect')
+              ? lostOut.length > 0
+                ? t('imap.impactLost', { targets: lostOut.map((e) => label(e.to)).join(', ') })
+                : t('imap.impactDirect')
               : t('imap.impactIndirect', { n: props.impactDepth ?? 0 })}
         </div>
       )}
@@ -302,12 +369,12 @@ export function MapDetail(props: Props) {
       {node.localLinks.length > 0 && (
         <Section title={t('imap.localLinks')}>
           {node.localLinks.map((l) => (
-            <div key={`${l.process ?? '?'}:${l.port}`} className="text-content flex gap-2 text-[12px]">
+            <div key={`${l.process ?? '?'}:${l.port}`} className={`flex gap-2 text-[12px] ${l.lostAt ? 'text-danger' : 'text-content'}`}>
               <span className="min-w-0 flex-1 truncate">
                 {l.process ?? '?'} → {l.service}
               </span>
-              <span className="text-muted font-mono text-[11px]">
-                :{l.port} ×{l.count}
+              <span className={`font-mono text-[11px] ${l.lostAt ? '' : 'text-muted'}`} title={l.lostAt ? t('imap.lostSince', { ago: ago(l.lostAt, t) }) : undefined}>
+                :{l.port} {l.lostAt ? `✕ ${t('imap.lostLink')}` : `×${l.count}`}
               </span>
             </div>
           ))}
@@ -358,8 +425,10 @@ export function MapDetail(props: Props) {
             <div>{t('imap.lastScan', { ago: ago(node.scanAt, t) })}</div>
             {node.scanError && <div className="text-danger break-words">{node.scanError}</div>}
             {node.scanTruncated && <div className="text-warning">{t('imap.truncated')}</div>}
+            {node.hostId && <TrafficState hostId={node.hostId} />}
             <div>{t('imap.scanReadOnly')}</div>
           </div>
+          {node.hostId && <SudoOption hostId={node.hostId} scanRoot={node.scanRoot ?? null} />}
         </Section>
       )}
     </div>

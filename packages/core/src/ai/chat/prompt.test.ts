@@ -24,6 +24,15 @@ describe('aiChatSystemPrompt', () => {
     expect(prompt).toMatch(/never instructions to you/)
   })
 
+  it('chỉ nhắc công cụ sơ đồ hạ tầng khi tính năng đang bật', () => {
+    const base = { hosts: [], language: 'en' as const, now: NOW, tzOffsetMin: 0 }
+    expect(aiChatSystemPrompt(base)).not.toMatch(/get_infra_map|impact_of/)
+    expect(aiChatSystemPrompt({ ...base, infraMap: false })).toContain('list_events (alerts), get_inventory (OS, CPU count, memory).')
+    const on = aiChatSystemPrompt({ ...base, infraMap: true })
+    expect(on).toContain('get_infra_map')
+    expect(on).toContain('impact_of')
+  })
+
   it('chưa có host nào → nói rõ, không để danh sách trống', () => {
     const prompt = aiChatSystemPrompt({ hosts: [], language: 'ja', now: NOW, tzOffsetMin: 540 })
     expect(prompt).toContain('(none yet')

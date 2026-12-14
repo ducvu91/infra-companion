@@ -5,7 +5,7 @@ import {
   type McpActivityDto,
   type MetricHistoryPointDto
 } from '@infra/shared'
-import { MCP_NOT_SHARED, MCP_TOOLS, createMcpToolRunner, type McpBackend } from '../../mcp/tools'
+import { MCP_MAP_TOOL_NAMES, MCP_NOT_SHARED, MCP_TOOLS, createMcpToolRunner, type McpBackend } from '../../mcp/tools'
 import type { ChatToolSpec } from './providers'
 
 /**
@@ -47,7 +47,14 @@ const DESCRIPTIONS: Record<string, string> = {
     'commands (cat, tail, grep, ls, df, free, ps, ss, journalctl, systemctl status, docker ps/logs, kubectl get…) run at once. Others ' +
     '(shells, interpreters, database clients, shell variables, files that may hold credentials) open an approval prompt and the call ' +
     'waits for the user’s answer. Commands that write, delete, restart or install are always refused — write those in your answer for ' +
-    'the user to run instead. Prefer simple pipelines of plain commands. Secrets in the output are masked; long output is truncated.'
+    'the user to run instead. Prefer simple pipelines of plain commands. Secrets in the output are masked; long output is truncated.',
+  get_infra_map:
+    'The infrastructure map for hosts in this conversation: which of them talks to which (service, port, connections, bytes per second when ' +
+    'measured), replication, URL checks, and current problems on each connection — lost (a connection that was always there is gone), ' +
+    'no-answer (SYN-SENT), close-wait, target-down. Machines not in the host list appear as unknown-N. Use it to see what a host depends on.',
+  impact_of:
+    'What depends on a node of the infrastructure map, directly or through other nodes, nearest first — what is affected if it fails. ' +
+    'Computed on the whole map; only hosts in this conversation are listed.'
 }
 
 const METRIC_HISTORY_TOOL: ChatToolSpec = {
@@ -74,6 +81,11 @@ export const AI_CHAT_TOOLS: readonly ChatToolSpec[] = [
   ...MCP_TOOLS.map((t) => ({ name: t.name, description: DESCRIPTIONS[t.name] ?? t.description, parameters: t.inputSchema as Record<string, unknown> })),
   METRIC_HISTORY_TOOL
 ]
+
+/** Công cụ gửi model cho một lượt: bỏ công cụ sơ đồ khi tính năng đang tắt (xem `MCP_MAP_TOOL_NAMES`). */
+export function aiChatTools(opts: { infraMap: boolean }): readonly ChatToolSpec[] {
+  return opts.infraMap ? AI_CHAT_TOOLS : AI_CHAT_TOOLS.filter((t) => !MCP_MAP_TOOL_NAMES.has(t.name))
+}
 
 // ── Lịch sử metrics → bản tóm tắt gọn cho model ──────────────────────────────
 

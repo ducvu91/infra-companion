@@ -1,6 +1,6 @@
 import type { ServiceWatchConfig } from './serviceWatch'
 import type { DbLockReportDto, DbLocksScanInput } from './dbLocks'
-import type { HostScanDto, InfraMapConfigDto, InfraMapListDto, InfraMapScanProgressDto } from './infraMap'
+import type { HostScanDto, InfraMapConfigDto, InfraMapExportResult, InfraMapListDto, InfraMapScanProgressDto } from './infraMap'
 import type { DockerActionDto, DockerDiskResultDto, DockerListResultDto } from './docker'
 import type { AiListModelsInput, AiModelOptionDto } from './aiModels'
 import type { AiChatAssistantMessageDto, AiChatDetailDto, AiChatEventDto, AiChatRecordDto, AiChatSaveInput, AiChatSendInput } from './aiChat'
@@ -1596,7 +1596,7 @@ export type AppEventKind = 'alert' | 'recover' | 'info' | 'marker'
  * Nguồn phát: từng hệ theo dõi trong app, `terminal` = mẫu báo động F25 khớp output,
  * `user` = marker tay, `app` = chính ứng dụng.
  */
-export type AppEventSource = 'monitor' | 'replication' | 'watcher' | 'tunnel' | 'http' | 'terminal' | 'user' | 'app' | 'remote'
+export type AppEventSource = 'monitor' | 'replication' | 'watcher' | 'tunnel' | 'http' | 'map' | 'terminal' | 'user' | 'app' | 'remote'
 export type AppEventSeverity = 'info' | 'warning' | 'critical'
 
 export interface AppEventDto {
@@ -2681,7 +2681,10 @@ export interface InfraApi {
     /** Quét các host (tối đa 4 cùng lúc; host đang quét dở bị bỏ qua); tiến độ qua onProgress. */
     scan(hostIds: string[]): Promise<HostScanDto[]>
     saveConfig(config: InfraMapConfigDto): Promise<InfraMapConfigDto>
+    /** Tiến độ + kết quả từng host — cả lượt bấm tay lẫn quét nền (`background: true`). */
     onProgress(cb: (p: InfraMapScanProgressDto) => void): () => void
+    /** Lưu ảnh SVG (renderer dựng) qua hộp chọn file. `name` = gợi ý tên file (vd tên nhóm). */
+    exportSvg(svg: string, name?: string): Promise<InfraMapExportResult>
   }
   /**
    * F06 — container Docker trên một host, qua kênh exec riêng. `sudo` = chạy `sudo -n docker`

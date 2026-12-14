@@ -4,8 +4,10 @@ import {
   INTERNET_NODE_ID,
   buildInfraGraph,
   effectiveJumpChain,
+  emptyInfraMapConfig,
   filterInfraGraph,
   hostMapStatus,
+  hostIpIndex,
   hostNodeId,
   impactOf,
   isPrivateIp,
@@ -234,7 +236,7 @@ describe('buildInfraGraph — đường khai báo', () => {
         { id: 'c2', label: 'Lost', url: 'https://nowhere.example.com/', resolveIp: '' }
       ],
       config: {
-        positions: {},
+        ...emptyInfraMapConfig(),
         customNodes: [{ id: 'lb', label: 'LB', kind: 'lb' }],
         manualEdges: [
           { id: 'm1', from: 'c:lb', to: hostNodeId('web-01'), label: '' },
@@ -248,6 +250,66 @@ describe('buildInfraGraph — đường khai báo', () => {
     expect(g.nodes.some((n) => n.id === 'chk:c2')).toBe(false)
     expect(edge(g, 'man:m1')).toBeDefined()
     expect(edge(g, 'man:m2')).toBeUndefined()
+  })
+})
+
+describe('buildInfraGraph — kết nối mất + lưu lượng', () => {
+  const lost = (peerIp: string, peerPort: number, lostAt = 5000) => ({ peerIp, peerPort, process: 'java', lostAt, lastCount: 6 })
+
+  it('kết nối ra đã mất thành cạnh conn có lostAt, 0 kết nối, tông "lost"; trong máy thành localLink mất', () => {
+    const g = buildInfraGraph({
+      hosts: [host('app-01'), host('app-03')],
+      scans: [
+        scan('app-01', { ips: ['10.20.30.41'] }, { lost: [lost('10.20.30.43', 3306), lost('127.0.0.1', 6379), lost('10.20.30.77', 5432)] }),
+        scan('app-03', { ips: ['10.20.30.43'], listens: [listen(3306)] })
+      ]
+    })
+    const e = g.edges.find((x) => x.id === `conn:${hostNodeId('app-01')}>${hostNodeId('app-03')}>3306`)!
+    expect(e).toMatchObject({ kind: 'conn', conns: 0, lostAt: 5000, service: 'MySQL' })
+    expect(mapEdgeTone(e, 'ok')).toBe('lost')
+    expect(mapEdgeTone(e, 'down')).toBe('down')
+    expect(g.nodes.find((n) => n.id === hostNodeId('app-01'))!.localLinks).toEqual([{ process: 'java', port: 6379, service: 'Redis', count: 0, lostAt: 5000 }])
+    expect(g.nodes.some((n) => n.id === 'ip:10.20.30.77')).toBe(true)
+  })
+
+  it('một đầu báo mất nhưng đầu kia vẫn thấy kết nối → chưa phải mất', () => {
+    const g = buildInfraGraph({
+      hosts: [host('app-01'), host('app-03')],
+      scans: [
+        scan('app-01', { ips: ['10.20.30.41'] }, { lost: [lost('10.20.30.43', 3306)] }),
+        scan('app-03', { ips: ['10.20.30.43'], listens: [listen(3306)], conns: [inn(3306, '10.20.30.41', 2)] })
+      ]
+    })
+    const e = g.edges.find((x) => x.kind === 'conn')!
+    expect(e).toMatchObject({ conns: 2, lostAt: null })
+  })
+
+  it('lưu lượng quy về chiều của cạnh; hai đầu cùng đo thì lấy MAX từng chiều, không cộng', () => {
+    const g = buildInfraGraph({
+      hosts: [host('web-01'), host('app-03')],
+      scans: [
+        scan('web-01', {
+          ips: ['10.20.30.41'],
+          conns: [out('10.20.30.43', 3306, 4)],
+          traffic: [{ dir: 'out', localPort: 0, peerIp: '10.20.30.43', peerPort: 3306, txBps: 1000, rxBps: 50_000 }]
+        }),
+        scan('app-03', {
+          ips: ['10.20.30.43'],
+          listens: [listen(3306)],
+          conns: [inn(3306, '10.20.30.41', 4)],
+          // Bên server: gửi đi = chiều to → from của cạnh
+          traffic: [{ dir: 'in', localPort: 3306, peerIp: '10.20.30.41', peerPort: 0, txBps: 48_000, rxBps: 1200 }]
+        })
+      ]
+    })
+    const e = g.edges.find((x) => x.kind === 'conn')!
+    expect(e).toMatchObject({ from: hostNodeId('web-01'), to: hostNodeId('app-03'), txBps: 1200, rxBps: 50_000 })
+  })
+
+  it('chưa đo lưu lượng → null; quét thường không có sudo → scanRoot null', () => {
+    const g = buildInfraGraph(webDbInput())
+    expect(g.edges.find((x) => x.kind === 'conn')!.txBps).toBeNull()
+    expect(g.nodes.find((n) => n.id === hostNodeId('web-01'))!.scanRoot).toBeNull()
   })
 })
 
@@ -268,6 +330,25 @@ describe('impactOf', () => {
     ]
     expect(impactOf({ edges }, ['h:gate-01']).nodes.size).toBe(0)
     expect(impactOf({ edges }, ['h:app-03']).nodes.size).toBe(0)
+  })
+
+  it('đường hỏng (kết nối mất): bên gọi bị ảnh hưởng độ sâu 1, lan tiếp như node', () => {
+    const mk = (id: string, from: string, to: string): MapEdge => ({ id, from, to, kind: 'conn', port: 1, service: null, conns: 1, synSent: 0, closeWait: 0, label: null, refId: null })
+    const edges = [mk('web>app', 'web', 'app'), mk('app>db', 'app', 'db'), mk('inet>web', 'inet', 'web'), { ...mk('j', 'app', 'gate'), kind: 'jump' as const }]
+    const r = impactOf({ edges }, [], ['app>db'])
+    expect([...r.nodes.entries()].sort()).toEqual([
+      ['app', 1],
+      ['inet', 3],
+      ['web', 2]
+    ])
+    expect(r.edges.has('app>db')).toBe(true)
+    expect(r.nodes.has('db')).toBe(false)
+    // Đường jump không bao giờ là "đường hỏng" của service
+    expect(impactOf({ edges }, [], ['j']).nodes.size).toBe(0)
+    // Cùng lúc có node hỏng: node gieo từ đường hỏng lan cùng lượt với độ sâu 1
+    const both = impactOf({ edges: [...edges, mk('x>web', 'x', 'web')] }, ['web'], ['app>db'])
+    expect(both.nodes.get('app')).toBe(1)
+    expect(both.nodes.get('x')).toBe(1)
   })
 
   it('vòng lặp không làm treo; nhiều node hỏng cùng lúc', () => {
@@ -396,5 +477,33 @@ describe('layoutInfraMap', () => {
       edges
     )
     expect(p[hostNodeId('app-03')]!.y).toBeLessThan(p[hostNodeId('app-04')]!.y)
+  })
+})
+
+describe('hostIpIndex', () => {
+  it('IP theo lần quét, Kiểm kê và hostname dạng IP; IP nhiều host cùng nhận thì không gán cho ai', () => {
+    const { ipToHost, ownIps } = hostIpIndex(
+      [host('web-01', { hostname: '10.20.30.41' }), host('app-03'), host('app-04')],
+      [scan('app-03', { ips: ['10.20.30.43', '172.17.0.1'] }), scan('app-04', { ips: ['172.17.0.1'] })],
+      { 'app-04': ['10.20.30.44'] }
+    )
+    expect(ipToHost('10.20.30.41')).toBe('web-01')
+    expect(ipToHost('10.20.30.43')).toBe('app-03')
+    expect(ipToHost('10.20.30.44')).toBe('app-04')
+    // Bridge Docker có ở mọi máy chạy Docker → không phải của riêng ai
+    expect(ipToHost('172.17.0.1')).toBeNull()
+    expect(ipToHost('10.20.30.99')).toBeNull()
+    expect([...ownIps.get('app-04')!].sort()).toEqual(['10.20.30.44', '172.17.0.1'])
+  })
+
+  it('host vào bằng login script: hostname là địa chỉ gate, không tính là IP của máy đích', () => {
+    const { ipToHost } = hostIpIndex([host('app-05', { hostname: '10.20.30.40', loginSteps: [{ expect: 'login:', send: 'deploy' }] })], [])
+    expect(ipToHost('10.20.30.40')).toBeNull()
+  })
+
+  it('loopback không bao giờ được gán', () => {
+    const { ipToHost } = hostIpIndex([host('app-06')], [scan('app-06', { ips: ['127.0.0.1', '::1'] })])
+    expect(ipToHost('127.0.0.1')).toBeNull()
+    expect(ipToHost('::1')).toBeNull()
   })
 })

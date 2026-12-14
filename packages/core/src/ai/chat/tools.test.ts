@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AI_CHAT_CLIENT, type McpActivityDto, type McpHostAccess, type MetricHistoryPointDto } from '@infra/shared'
 import { MCP_TOOLS, type McpExecResult } from '../../mcp/tools'
-import { AI_CHAT_NOT_IN_CHAT, AI_CHAT_TOOLS, createAiChatToolRunner, isoLocal, summarizeMetricHistory, type AiChatToolBackend } from './tools'
+import { AI_CHAT_NOT_IN_CHAT, AI_CHAT_TOOLS, aiChatTools, createAiChatToolRunner, isoLocal, summarizeMetricHistory, type AiChatToolBackend } from './tools'
 
 const NOW = Date.UTC(2026, 11, 8, 7, 0) // 14:00 giờ +07:00
 const MIN = 60_000
@@ -43,6 +43,16 @@ const point = (minutesAgo: number, loadPct: number | null, extra: Partial<Metric
   conns: 100,
   okRatio: 1,
   ...extra
+})
+
+describe('aiChatTools', () => {
+  it('tính năng sơ đồ đang ẩn thì model không thấy hai công cụ sơ đồ', () => {
+    const names = aiChatTools({ infraMap: false }).map((t) => t.name)
+    expect(names).not.toContain('get_infra_map')
+    expect(names).not.toContain('impact_of')
+    expect(names).toContain('get_metric_history')
+    expect(aiChatTools({ infraMap: true })).toBe(AI_CHAT_TOOLS)
+  })
 })
 
 describe('AI_CHAT_TOOLS', () => {

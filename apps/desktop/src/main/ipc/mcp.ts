@@ -3,12 +3,12 @@ import { dirname, join } from 'node:path'
 import { app, BrowserWindow, ipcMain, type WebContents } from 'electron'
 import {
   MCP_INSTRUCTIONS,
-  MCP_TOOLS,
   McpHttpServer,
   createMcpToolRunner,
   execOnce,
   generateMcpToken,
   hashMcpToken,
+  mcpToolList,
   verifyMcpToken,
   type McpBackend
 } from '@infra/core'
@@ -26,6 +26,7 @@ import {
 } from '@infra/shared'
 import { makeHostKeyVerifier, prepareConnection } from './connection'
 import { getEventStore } from './events'
+import { infraMapEnabled, infraMapForMcp } from './infraMap'
 import { latestInventory } from './inventory'
 import { getLatestSample } from './monitor'
 import { askRenderer } from './prompts'
@@ -184,6 +185,8 @@ export function registerMcpIpc(mainWindow: () => BrowserWindow | null, setup?: S
     latestSample: getLatestSample,
     events: (query) => getEventStore().list(query),
     inventory: latestInventory,
+    // Sơ đồ đang ẩn ở bản phát hành → không có backend → runner coi hai công cụ sơ đồ như công cụ lạ
+    ...(infraMapEnabled() ? { infraMap: infraMapForMcp } : {}),
     approve: async (question) => {
       const sender = mainSender()
       if (!sender) return false
@@ -227,7 +230,7 @@ export function registerMcpIpc(mainWindow: () => BrowserWindow | null, setup?: S
   const server = new McpHttpServer({
     serverInfo: { name: 'infra-companion', title: 'Infra Companion', version: app.getVersion() },
     instructions: setup ? `${MCP_INSTRUCTIONS}\n\n${setup.instructions}` : MCP_INSTRUCTIONS,
-    tools: setup ? [...MCP_TOOLS, ...setup.tools] : MCP_TOOLS,
+    tools: setup ? [...mcpToolList({ infraMap: infraMapEnabled() }), ...setup.tools] : mcpToolList({ infraMap: infraMapEnabled() }),
     callTool: async (name, args, ctx) => {
       if (!setup?.handles(name)) return runTool(name, args, ctx)
       if (!backend.vaultUnlocked()) return { text: 'Infra Companion is locked. Ask the user to unlock it.', isError: true }
