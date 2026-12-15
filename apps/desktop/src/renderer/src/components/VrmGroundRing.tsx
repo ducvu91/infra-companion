@@ -1,11 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { VrmStage } from '../lib/vrmStage'
+import { VRM_RING_RADIUS_FRAC } from '../lib/useVrmIntro'
 
 /**
  * Bán kính vòng theo tỉ lệ bề ngang khung nhân vật. Khung đã gồm lề 2,2× bề ngang lúc đứng yên
  * (`VRM_WIDTH_MARGIN`), nên 0,32 ≈ vòng rộng 1,4 lần thân người — vừa lọt khung, không chạm mép.
+ * Hằng số nằm ở `useVrmIntro`: đường cắt của hiệu ứng xuất hiện phải nằm đúng tâm vòng này.
  */
-const RADIUS_FRAC = 0.32
+const RADIUS_FRAC = VRM_RING_RADIUS_FRAC
+
+/** Tia lửa bắn lên lúc xuất hiện: vị trí ngang theo bán kính vòng. */
+const BURST = [-0.78, -0.5, -0.22, 0.05, 0.3, 0.55, 0.8, -0.05]
 
 /**
  * Vòng sáng dưới chân nhân vật khi đứng tự do trong app.
@@ -25,9 +30,16 @@ const RADIUS_FRAC = 0.32
  */
 export function VrmGroundRing({
   stage,
-  onBelow
+  onBelow,
+  intro = false
 }: {
   readonly stage: VrmStage
+  /**
+   * Đang trong lượt xuất hiện (`useVrmIntro`): vòng nở ra từ một điểm, một vành sáng xoay nhanh,
+   * cột sáng hắt lên và tia lửa bắn ra. `'leave'` = user tắt vòng sáng trong cài đặt — vòng chỉ
+   * hiện làm "cửa" cho lượt xuất hiện rồi mờ đi.
+   */
+  readonly intro?: false | 'stay' | 'leave'
   /**
    * Báo vòng (phần nhìn thấy) thò xuống dưới đáy khung bao nhiêu px — nơi gọi nâng vị trí mặc
    * định lên đúng chừng đó, để cả vòng nằm trên thanh trạng thái thay vì đè lên chữ của nó.
@@ -70,8 +82,20 @@ export function VrmGroundRing({
   const d = ell ? ell.rx * 2 : 0
   return (
     <div ref={wrapRef} aria-hidden className="pointer-events-none absolute inset-0 z-30">
+      {ell && intro && (
+        /* Cột sáng: từ mặt sàn hắt lên tới đỉnh khung, nằm SAU canvas nên người đứng trong lòng nó */
+        <div
+          className="ui-vrm-beam absolute"
+          style={{ left: ell.cx - ell.rx * 0.62, width: ell.rx * 1.24, top: 0, height: Math.max(0, ell.cy) }}
+        />
+      )}
       {ell && (
-        <>
+        /* Lớp bọc riêng cho hiệu ứng nở ra: animation `transform` đặt thẳng lên hình vuông bên dưới
+           sẽ đè mất `scaleY` (độ dẹt theo phối cảnh) đang đặt inline */
+        <div
+          className={`absolute inset-0 ${intro === 'leave' ? 'ui-vrm-ring-intro-leave' : intro ? 'ui-vrm-ring-intro' : ''}`}
+          style={intro ? { transformOrigin: `${ell.cx}px ${ell.cy}px` } : undefined}
+        >
           {/* Phần nằm trên sàn: vẽ trong hình vuông rồi ép dẹt theo phối cảnh */}
           <div
             className="absolute"
@@ -124,6 +148,16 @@ export function VrmGroundRing({
             </div>
             {/* Sóng lan ra theo nhịp */}
             <div className="ui-vrm-ring-pulse absolute inset-0 rounded-full border-2" style={{ borderColor: 'var(--c-accent)' }} />
+            {/* Lúc xuất hiện: vành sáng xoay nhanh hai vòng rồi tắt — cái "xoay xoay" của cửa */}
+            {intro && (
+              <div className="ui-vrm-ring-intro-spin absolute inset-0">
+                <svg viewBox="-110 -110 220 220" className="size-full overflow-visible">
+                  <circle r="92" fill="none" strokeWidth="6" strokeLinecap="round" strokeDasharray="90 199" style={{ stroke: 'var(--c-accent)' }} />
+                  <circle r="92" fill="none" strokeWidth="2" strokeLinecap="round" strokeDasharray="90 199" style={{ stroke: '#fff', opacity: 0.85 }} />
+                  <circle r="66" fill="none" strokeWidth="3" strokeLinecap="round" strokeDasharray="40 98" style={{ stroke: 'var(--tone-pink)' }} />
+                </svg>
+              </div>
+            )}
           </div>
           {/* Hạt sáng bay lên: KHÔNG ép dẹt — chúng bay thẳng đứng trên màn hình */}
           {[-0.62, -0.25, 0.3, 0.7].map((fx, i) => (
@@ -140,7 +174,22 @@ export function VrmGroundRing({
               }}
             />
           ))}
-        </>
+          {intro &&
+            BURST.map((fx, i) => (
+              <span
+                key={`b${i}`}
+                className="ui-vrm-burst absolute size-1.5 rounded-full"
+                style={{
+                  left: ell.cx + fx * ell.rx,
+                  top: ell.cy - ell.ry * 0.15,
+                  background: i % 2 ? 'var(--tone-pink)' : 'var(--c-accent)',
+                  boxShadow: '0 0 8px currentColor',
+                  color: i % 2 ? 'var(--tone-pink)' : 'var(--c-accent)',
+                  animationDelay: `${0.28 + (i % 4) * 0.12}s`
+                }}
+              />
+            ))}
+        </div>
       )}
     </div>
   )

@@ -1636,6 +1636,130 @@ body,
   }
 }
 
+/* Nhân vật xuất hiện (useVrmIntro, 1,8 s): vòng nở ra từ một điểm, vành sáng xoay nhanh, cột sáng hắt lên,
+   tia lửa bắn ra. Mốc % theo VRM_INTRO (shared/vrmIntro.ts): vòng mở xong ở 0,4 s, cột sáng 0,15–1,65 s.
+   Chỉ transform/opacity/filter, chạy một lượt rồi thôi. Máy "giảm chuyển động" không chạy lượt này. */
+.ui-vrm-ring-intro {
+  animation: ui-vrm-ring-intro 1.8s ease-out both;
+}
+.ui-vrm-ring-intro-leave {
+  animation: ui-vrm-ring-intro-leave 1.8s ease-out both;
+}
+@keyframes ui-vrm-ring-intro {
+  0% {
+    transform: scale(0.05);
+    opacity: 0;
+    filter: brightness(2.2);
+  }
+  22% {
+    transform: scale(1.12);
+    opacity: 1;
+    filter: brightness(1.9);
+  }
+  36% {
+    transform: scale(1);
+  }
+  75% {
+    filter: brightness(1.4);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+@keyframes ui-vrm-ring-intro-leave {
+  0% {
+    transform: scale(0.05);
+    opacity: 0;
+    filter: brightness(2.2);
+  }
+  22% {
+    transform: scale(1.12);
+    opacity: 1;
+    filter: brightness(1.9);
+  }
+  36% {
+    transform: scale(1);
+  }
+  78% {
+    opacity: 1;
+    filter: brightness(1.3);
+  }
+  100% {
+    transform: scale(0.92);
+    opacity: 0;
+    filter: brightness(1);
+  }
+}
+.ui-vrm-ring-intro-spin {
+  animation: ui-vrm-ring-intro-spin 1.8s cubic-bezier(0.25, 0.6, 0.3, 1) both;
+}
+@keyframes ui-vrm-ring-intro-spin {
+  0% {
+    transform: rotate(0deg);
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: rotate(900deg);
+    opacity: 0;
+  }
+}
+.ui-vrm-beam {
+  transform-origin: 50% 100%;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--c-accent) 70%, white) 0%,
+    color-mix(in srgb, var(--c-accent) 38%, transparent) 40%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(to right, transparent, black 28%, black 72%, transparent);
+  mask-image: linear-gradient(to right, transparent, black 28%, black 72%, transparent);
+  filter: blur(5px);
+  opacity: 0;
+  animation: ui-vrm-beam 1.8s ease-out both;
+}
+@keyframes ui-vrm-beam {
+  0%,
+  8% {
+    transform: scaleY(0.05);
+    opacity: 0;
+  }
+  26% {
+    transform: scaleY(1);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scaleY(1);
+    opacity: 0.6;
+  }
+  92%,
+  100% {
+    transform: scaleY(1.04);
+    opacity: 0;
+  }
+}
+.ui-vrm-burst {
+  opacity: 0;
+  animation: ui-vrm-burst 1.1s ease-out both;
+}
+@keyframes ui-vrm-burst {
+  0% {
+    transform: translateY(0) scale(0.4);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-110px) scale(1.1);
+    opacity: 0;
+  }
+}
+
 /* ── Sơ đồ hạ tầng (React Flow): màu theo theme của app thay vì bảng màu mặc định của thư viện ── */
 .infra-map .react-flow {
   --xy-background-color: transparent;

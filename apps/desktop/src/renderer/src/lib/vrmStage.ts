@@ -38,6 +38,9 @@ import {
   newTug,
   restTarget,
   solveTwoBoneIk,
+  VRM_WAVE,
+  wavePose,
+  waveWeight,
   SPIN_MS,
   spinAngle,
   spinDelayMs,
@@ -187,6 +190,13 @@ export interface VrmStage {
    * biểu cảm hợp kiểu đó — nơi gọi **không** cần truyền danh sách biểu cảm nữa.
    */
   poke(): void
+  /**
+   * Vẫy tay chào (tay phải, ~1,9 giây) — sinh bằng code ở lớp IK của tay, nên chạy được cả khi
+   * user chưa tải bộ clip `.vrma`. Đang chạy clip `.vrma` thì clip giữ xương, không vẫy.
+   */
+  greet(): void
+  /** Canvas WebGL của sân khấu — cho hiệu ứng xuất hiện dịch/cắt ở lớp DOM (`introRiseKeyframes`). */
+  readonly canvas: HTMLCanvasElement
   /**
    * Đặt trạng thái nhân vật theo tình hình hệ thống — một dáng người giữ liên tục
    * (`STATUS_HOLD_MS`), không phải một cú giật như `poke`.
@@ -1401,6 +1411,12 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
   const vAxis = new THREE.Vector3()
   const vRef = new THREE.Vector3()
   const vPalm = new THREE.Vector3()
+  /** Hướng khuỷu / lòng bàn tay của tư thế vẫy, trước khi trộn vào `vPalm`. */
+  const vWave = new THREE.Vector3()
+  /** Lúc bắt đầu vẫy tay chào (`greet`); 0 = không vẫy. */
+  let waveAt = 0
+  /** Tay vẫy: tay PHẢI của nhân vật — trên màn hình là phía trái, phía nội dung app khi nhân vật đứng góc phải. */
+  const WAVE_SIDE = 'right'
   const vA = new THREE.Vector3()
   const vB = new THREE.Vector3()
   const vC = new THREE.Vector3()
@@ -1526,7 +1542,7 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
       } else if (sw.x !== 0 || sw.z !== 0) {
         sw.x = sw.z = sw.vx = sw.vz = 0
       }
-      const t = restTarget(rig.sideX, vS, vH, spec, rig.lenA + rig.lenB)
+      let t = restTarget(rig.sideX, vS, vH, spec, rig.lenA + rig.lenB)
       // Pole khuỷu: ra ngoài, hơi xuống, ra sau (`vPalm` dùng tạm, gán lại ngay dưới)
       vPalm.set(rig.sideX * base.poleOut, -0.15, -base.poleBack).normalize()
       /**
@@ -1537,6 +1553,18 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
         vAxis.set(t.x - vS.x, t.y - vS.y, t.z - vS.z).normalize()
         vPalm.applyAxisAngle(vAxis, poleRot)
       }
+      /**
+       * Vẫy tay chào: trộn ĐÍCH cổ tay, hướng khuỷu và (bên dưới) hướng lòng bàn tay về tư thế giơ
+       * tay. IK giải lại mỗi frame nên trộn đích là đủ mượt — không phải nội suy góc từng xương,
+       * và dấu xoay riêng của VRM 0.x (`armSign`) không dính vào vì đích tính trong khung model.
+       */
+      const waveSec = side === WAVE_SIDE && waveAt > 0 ? (performance.now() - waveAt) / 1000 : -1
+      const ww = waveWeight(waveSec)
+      const wp = ww > 0 ? wavePose(rig.sideX, vS, rig.lenA + rig.lenB, waveSec) : null
+      if (wp) {
+        t = { x: t.x + (wp.target.x - t.x) * ww, y: t.y + (wp.target.y - t.y) * ww, z: t.z + (wp.target.z - t.z) * ww }
+        vPalm.lerp(vWave.set(wp.pole.x, wp.pole.y, wp.pole.z), ww).normalize()
+      } else if (side === WAVE_SIDE && waveSec >= VRM_WAVE.durationSec) waveAt = 0
       const ik = solveTwoBoneIk(vS, t, rig.lenA, rig.lenB, vPalm)
       ikInfo[side].bendDeg = (ik.bendRad * 180) / Math.PI
       ikInfo[side].reach = ik.reachFrac
@@ -1554,6 +1582,8 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
 
       // Cẳng tay + bàn tay: lòng bàn tay (T-pose: −Y) hướng vào đùi, pha ra sau; cổ tay = nối tiếp
       vPalm.set(-rig.sideX, 0, -palmBack).normalize()
+      // Đang vẫy: lòng bàn tay quay ra trước cho người đối diện thấy
+      if (wp) vPalm.lerp(vWave.set(wp.palm.x, wp.palm.y, wp.palm.z), ww).normalize()
       orient(rig.restLower, vL, NEG_Y, vPalm, qR)
       setFromModel(rig.lower, qR, rig.restQLower)
       if (armDebug.hands) {
@@ -1562,7 +1592,8 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
       } else rig.hand.rotation.set(0, 0, 0)
 
       // Ngón: cong về phía lòng bàn tay — cùng quy ước dấu với hạ tay (xương ±X, lòng −Y ở T-pose)
-      const fScale = side === 'right' ? FINGER_CURL_RIGHT_SCALE : 1
+      // Vẫy thì xoè bàn tay: ngón gần thẳng (giữ 15% độ cong cho khỏi cứng như que)
+      const fScale = (side === 'right' ? FINGER_CURL_RIGHT_SCALE : 1) * (1 - 0.85 * ww)
       const fMicro = live && armDebug.micro ? Math.sin(s * 0.29 + ph) * MICRO_ARM.fingerRad : 0
       for (const f of rig.fingers) {
         for (let i = 0; i < 3; i++) {
@@ -2183,6 +2214,10 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
     hitTest(nx, ny) {
       return hitTestFast(nx, ny)
     },
+    greet() {
+      waveAt = performance.now()
+    },
+    canvas,
     poke() {
       const now = performance.now()
       // Mỗi lần một kiểu khác — click liên tiếp ra cùng một phản ứng thì hỏng hết vẻ tự nhiên

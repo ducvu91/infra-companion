@@ -43,6 +43,7 @@ import { createVrmStage, type VrmStage } from '../lib/vrmStage'
 import { VrmGroundRing } from './VrmGroundRing'
 import { useDraggablePanel } from '../lib/useDraggablePanel'
 import { useVrmMotion, type VrmMotionApi } from '../lib/useVrmMotion'
+import { useVrmIntro, vrmIntroWanted } from '../lib/useVrmIntro'
 import { useVrmStroll } from '../lib/useVrmStroll'
 import {
   VrmChatBubble,
@@ -253,6 +254,13 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
           stage.dispose()
           return
         }
+        /**
+         * Ẩn NGAY, trong cùng lượt chạy với lúc nạp xong: vòng render đã khởi động bên trong
+         * `createVrmStage`, nhưng khung đầu chỉ vẽ ở rAF kế tiếp — đặt ở đây thì chưa kịp lộ khung
+         * nào. Đợi React render rồi mới ẩn là người hiện trọn một nhịp rồi mới "chui xuống" để trồi
+         * lên. `useVrmIntro` (trong shell) là nơi luôn trả canvas về hiện.
+         */
+        if (vrmIntroWanted()) stage.canvas.style.opacity = '0'
         stageRef.current = stage
         // State song song với ref: hook chuyển động cần BIẾT LÚC NÀO stage sẵn sàng, mà gán ref
         // không kích hoạt render nên nó sẽ mãi thấy `null`
@@ -986,6 +994,13 @@ function VrmStageShell({
   const ringShown = groundRing && chromeless && !showSettings
   const [ringBelow, setRingBelow] = useState(0)
   /**
+   * Lượt xuất hiện (trồi lên từ vòng sáng + vẫy tay) — mỗi sân khấu mới một lần. Trong bảng cài đặt
+   * thì không vẽ vòng (đã có bệ sáng), người vẫn trồi lên từ mặt sàn. User tắt vòng sáng thì vòng chỉ
+   * hiện làm "cửa" trong lượt này rồi mờ đi (`'leave'`).
+   */
+  const intro = useVrmIntro(stage, chromeless)
+  const introRing = intro.active && chromeless && !showSettings
+  /**
    * Lối vào ngoài panel (mục "Trợ lý ảo" ở sidebar, palette…) xin mở khung cài đặt. Chỉ tiêu thụ
    * khi đã `chromeless`: lần mở đầu model còn đang nạp, khung chưa dựng được (khe giữa đo theo
    * bề ngang model) — cờ chờ tới lúc nhân vật hiện rồi mới mở, nên một cú bấm là đủ.
@@ -1437,7 +1452,8 @@ function VrmStageShell({
            */
           className={`relative shrink-0 transition-opacity ${ctActive && !ctFaded ? 'duration-400' : 'duration-200'} ${
             chromeless
-              ? ctActive
+              ? // Đang trồi lên: chưa cho bấm/kéo — nửa người còn dưới sàn mà raycast vẫn trúng cả thân
+                ctActive || intro.active
                 ? 'pointer-events-none'
                 : 'pointer-events-auto cursor-grab active:cursor-grabbing'
               : 'h-[380px] w-full overflow-hidden'
@@ -1629,7 +1645,9 @@ function VrmStageShell({
           {/* `z-10`: canvas do stage chèn thẳng vào DOM nên đứng sau các nút của React trong
               thứ tự anh em — thiếu z-index thì lời báo lỗi/tiến độ bị canvas che mất. */}
           {overlay && <div className="absolute inset-0 z-10 flex items-center justify-center">{overlay}</div>}
-          {ringShown && stage && <VrmGroundRing stage={stage} onBelow={setRingBelow} />}
+          {(ringShown || introRing) && stage && (
+            <VrmGroundRing stage={stage} onBelow={setRingBelow} intro={introRing ? (ringShown ? 'stay' : 'leave') : false} />
+          )}
           {/* Tim bay lên khi clip "Bắn tim" chạy — tự canh theo giây của clip, xem `VrmHeartBurst` */}
           <VrmHeartBurst stage={stage} started={motion.started} />
         </div>
