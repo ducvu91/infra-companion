@@ -32,6 +32,50 @@ export interface DockerContainerDto {
   memPct: number | null
   /** "12.3MiB / 1.9GiB" nguyên văn. */
   memUsage: string | null
+  /** Hai vế của `memUsage` đổi ra byte. Trần = RAM cả máy khi container không đặt giới hạn. */
+  memBytes: number | null
+  memLimitBytes: number | null
+  /** "1.2kB / 648B" nguyên văn từ `docker stats` (mạng / đĩa), số tiến trình trong container. */
+  netIO: string | null
+  blockIO: string | null
+  pids: number | null
+  /** "2024-05-01 10:00:00 +0700 +07" nguyên văn (`CreatedAt`). */
+  createdAt: string
+  /** Volume có tên / đường dẫn bind đang gắn vào (`Mounts`). */
+  mounts: string[]
+  /** Network container đang nối vào (`Networks`). */
+  networks: string[]
+  /** `com.docker.compose.project.working_dir` — thư mục chứa file compose trên server. */
+  workingDir: string | null
+  /** `com.docker.compose.project.config_files` — có thể nhiều file. */
+  configFiles: string[]
+  /** Tên các service mà service này chờ (`com.docker.compose.depends_on`, Compose ≥ 2.20). */
+  dependsOn: string[]
+}
+
+/** Thông tin máy chạy Docker — để quy CPU/RAM của container ra phần trăm của cả máy. */
+export interface DockerInfoDto {
+  ncpu: number | null
+  memTotalBytes: number | null
+  serverVersion: string
+}
+
+export interface DockerVolumeDto {
+  name: string
+  driver: string
+  mountpoint: string
+  scope: string
+  /** Volume do compose tạo (`com.docker.compose.project`). */
+  project: string | null
+}
+
+export interface DockerNetworkDto {
+  id: string
+  name: string
+  driver: string
+  scope: string
+  internal: boolean
+  project: string | null
 }
 
 /** Mức cần để ý, dùng cho màu và ô đếm. */
@@ -42,14 +86,25 @@ export type DockerErrorCode = 'not-installed' | 'permission' | 'daemon-down' | '
 export interface DockerListResultDto {
   ok: boolean
   containers: DockerContainerDto[]
+  /** Bản main cũ (trước 0.11.1) không gửi các phần dưới — nơi nhận phải chịu được thiếu. */
+  info?: DockerInfoDto | null
+  images?: DockerImageDto[]
+  volumes?: DockerVolumeDto[]
+  networks?: DockerNetworkDto[]
   error?: string
   errorCode?: DockerErrorCode
 }
 
 export type DockerActionDto = 'start' | 'stop' | 'restart'
 
-/** Dòng ngăn giữa output của `docker ps` và `docker stats` trong cùng một lượt exec. */
+/** Một lần bấm trên nhiều container (cả compose project, hoặc các dòng đã tích) tối đa chừng này. */
+export const DOCKER_BULK_MAX = 100
+
+/** Dòng ngăn giữa các phần output trong cùng một lượt exec. Mỗi dấu đứng một mình trên một dòng. */
 export const DOCKER_STATS_MARK = '__IC_DOCKER_STATS__'
+export const DOCKER_INFO_MARK = '__IC_DOCKER_INFO__'
+export const DOCKER_VOLUMES_MARK = '__IC_DOCKER_VOLUMES__'
+export const DOCKER_NETWORKS_MARK = '__IC_DOCKER_NETWORKS__'
 
 const STATES: readonly DockerState[] = ['running', 'restarting', 'paused', 'exited', 'created', 'dead', 'removing']
 
@@ -67,18 +122,40 @@ export function isDockerRef(ref: string): boolean {
 }
 
 /**
- * Một lượt exec lấy cả danh sách lẫn tài nguyên. `2>&1` ở `ps` để lỗi (không có quyền, daemon
- * tắt…) về cùng stdout và phân loại được; `stats` thì bỏ stderr — thiếu stats chỉ mất hai cột số.
+ * Một lượt exec lấy cả danh sách, tài nguyên, thông tin máy, image, volume và network. `2>&1` ở
+ * `ps` để lỗi (không có quyền, daemon tắt…) về cùng stdout và phân loại được; các phần sau bỏ
+ * stderr — thiếu phần nào chỉ mất phần đó.
+ *
+ * `--size=false`: với `--format '{{json .}}'` Docker CLI thấy template "có dùng" trường Size nên tự
+ * bật tính dung lượng từng container — phải đi duyệt lớp ghi của từng cái, chậm hẳn trên máy có
+ * container lớn. Trang này không dùng Size, mà lại quét lặp lại khi tự làm mới.
  */
 export function dockerListCommand(sudo: boolean): string {
   const d = docker(sudo)
-  return `${d} ps -a --no-trunc --format '{{json .}}' 2>&1; echo ${DOCKER_STATS_MARK}; ${d} stats --no-stream --no-trunc --format '{{json .}}' 2>/dev/null`
+  return [
+    `${d} ps -a --no-trunc --size=false --format '{{json .}}' 2>&1`,
+    `echo ${DOCKER_STATS_MARK}`,
+    `${d} stats --no-stream --no-trunc --format '{{json .}}' 2>/dev/null`,
+    `echo ${DOCKER_INFO_MARK}`,
+    `${d} info --format '{{.NCPU}}|{{.MemTotal}}|{{.ServerVersion}}' 2>/dev/null`,
+    `echo ${DOCKER_IMAGES_MARK}`,
+    `${d} images --format '{{json .}}' 2>/dev/null`,
+    `echo ${DOCKER_VOLUMES_MARK}`,
+    `${d} volume ls --format '{{json .}}' 2>/dev/null`,
+    `echo ${DOCKER_NETWORKS_MARK}`,
+    `${d} network ls --format '{{json .}}' 2>/dev/null`
+  ].join('; ')
 }
 
-export function dockerActionCommand(ref: string, action: DockerActionDto, sudo: boolean): string | null {
-  if (!isDockerRef(ref)) return null
+/**
+ * start/stop/restart cho một hoặc nhiều container (`docker stop a b c` — Docker tự làm song song).
+ * Mọi tên đều phải qua `isDockerRef`; một tên hỏng là từ chối cả lệnh.
+ */
+export function dockerActionCommand(refs: string | readonly string[], action: DockerActionDto, sudo: boolean): string | null {
+  const list = typeof refs === 'string' ? [refs] : [...refs]
+  if (list.length === 0 || list.length > DOCKER_BULK_MAX || !list.every((r) => typeof r === 'string' && isDockerRef(r))) return null
   if (action !== 'start' && action !== 'stop' && action !== 'restart') return null
-  return `${docker(sudo)} ${action} ${ref}`
+  return `${docker(sudo)} ${action} ${list.join(' ')}`
 }
 
 /** Số dòng log lấy về — kẹp để một giá trị lạ từ renderer không thành `--tail 99999999`. */
@@ -130,12 +207,54 @@ function percent(value: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-function label(labels: string, key: string): string | null {
+/**
+ * Cột Labels là "k=v,k=v" nối bằng dấu phẩy — mà GIÁ TRỊ cũng có thể chứa dấu phẩy (compose nhiều
+ * file: `config_files=/a.yml,/b.yml`; `depends_on=db:service_started:false,cache:…`). Mảnh nào không
+ * mở đầu bằng một khoá nhãn hợp lệ thì là phần đuôi của giá trị trước.
+ */
+export function parseDockerLabels(labels: string): Map<string, string> {
+  const out = new Map<string, string>()
+  let last: string | null = null
   for (const part of labels.split(',')) {
     const eq = part.indexOf('=')
-    if (eq > 0 && part.slice(0, eq) === key) return part.slice(eq + 1) || null
+    const key = eq > 0 ? part.slice(0, eq) : ''
+    if (key && /^[A-Za-z0-9][A-Za-z0-9._\-/]*$/.test(key)) {
+      out.set(key, part.slice(eq + 1))
+      last = key
+    } else if (last !== null) {
+      out.set(last, `${out.get(last) ?? ''},${part}`)
+    }
   }
-  return null
+  return out
+}
+
+function list(value: unknown): string[] {
+  return text(value)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+/** Dòng nào trùng đúng một dấu ngăn thì mở phần mới; phần trước dấu đầu tiên có khoá ''. */
+function splitSections(stdout: string, marks: readonly string[]): Map<string, string> {
+  const parts = new Map<string, string[]>([['', []]])
+  let current = ''
+  for (const line of stdout.split('\n')) {
+    const trimmed = line.trim()
+    if (marks.includes(trimmed)) {
+      current = trimmed
+      if (!parts.has(current)) parts.set(current, [])
+      continue
+    }
+    parts.get(current)!.push(line)
+  }
+  return new Map([...parts].map(([k, v]) => [k, v.join('\n')]))
+}
+
+/** "60.12MiB / 15.36GiB" → [dùng, trần] tính bằng byte. */
+function memPair(usage: string): [number | null, number | null] {
+  const [used, limit] = usage.split('/')
+  return [used ? parseDockerSize(used) : null, limit ? parseDockerSize(limit) : null]
 }
 
 /**
@@ -187,16 +306,22 @@ function parseJsonLines(block: string): { rows: Array<Record<string, unknown>>; 
   return { rows, other }
 }
 
+export interface DockerListParsed {
+  containers: DockerContainerDto[]
+  message: string
+  info: DockerInfoDto | null
+  images: DockerImageDto[]
+  volumes: DockerVolumeDto[]
+  networks: DockerNetworkDto[]
+}
+
 /**
  * Parse output của `dockerListCommand`. `message` là những dòng KHÔNG phải JSON ở phần `ps` —
  * thông báo lỗi của docker/sudo/shell — để nơi gọi phân loại bằng `classifyDockerError`.
  */
-export function parseDockerList(stdout: string): { containers: DockerContainerDto[]; message: string } {
-  const cut = stdout.indexOf(DOCKER_STATS_MARK)
-  const psBlock = cut >= 0 ? stdout.slice(0, cut) : stdout
-  const statsBlock = cut >= 0 ? stdout.slice(cut + DOCKER_STATS_MARK.length) : ''
-
-  const ps = parseJsonLines(psBlock)
+export function parseDockerList(stdout: string): DockerListParsed {
+  const sec = splitSections(stdout, [DOCKER_STATS_MARK, DOCKER_INFO_MARK, DOCKER_IMAGES_MARK, DOCKER_VOLUMES_MARK, DOCKER_NETWORKS_MARK])
+  const ps = parseJsonLines(sec.get('') ?? '')
   const containers: DockerContainerDto[] = []
   for (const row of ps.rows) {
     const id = text(row.ID)
@@ -204,7 +329,7 @@ export function parseDockerList(stdout: string): { containers: DockerContainerDt
     const name = text(row.Names).split(',')[0]?.trim() ?? ''
     if (!id || !name) continue
     const status = text(row.Status)
-    const labels = text(row.Labels)
+    const labels = parseDockerLabels(text(row.Labels))
     containers.push({
       id,
       name,
@@ -212,15 +337,33 @@ export function parseDockerList(stdout: string): { containers: DockerContainerDt
       ...readDockerStatus(status, text(row.State)),
       status,
       ports: text(row.Ports),
-      project: label(labels, 'com.docker.compose.project'),
-      service: label(labels, 'com.docker.compose.service'),
+      project: labels.get('com.docker.compose.project') || null,
+      service: labels.get('com.docker.compose.service') || null,
       cpuPct: null,
       memPct: null,
-      memUsage: null
+      memUsage: null,
+      memBytes: null,
+      memLimitBytes: null,
+      netIO: null,
+      blockIO: null,
+      pids: null,
+      createdAt: text(row.CreatedAt),
+      mounts: list(row.Mounts),
+      networks: list(row.Networks),
+      workingDir: labels.get('com.docker.compose.project.working_dir') || null,
+      configFiles: (labels.get('com.docker.compose.project.config_files') ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+      dependsOn: [
+        ...new Set(
+          (labels.get('com.docker.compose.depends_on') ?? '')
+            .split(',')
+            .map((s) => s.split(':')[0]!.trim())
+            .filter(Boolean)
+        )
+      ]
     })
   }
 
-  for (const row of parseJsonLines(statsBlock).rows) {
+  for (const row of parseJsonLines(sec.get(DOCKER_STATS_MARK) ?? '').rows) {
     const id = text(row.ID) || text(row.Container)
     const name = text(row.Name)
     // stats cắt ID còn 12 ký tự ở bản cũ (bỏ qua --no-trunc) → khớp theo tiền tố, rồi mới tới tên
@@ -229,9 +372,47 @@ export function parseDockerList(stdout: string): { containers: DockerContainerDt
     target.cpuPct = percent(row.CPUPerc)
     target.memPct = percent(row.MemPerc)
     target.memUsage = text(row.MemUsage) || null
+    ;[target.memBytes, target.memLimitBytes] = memPair(target.memUsage ?? '')
+    target.netIO = text(row.NetIO) || null
+    target.blockIO = text(row.BlockIO) || null
+    target.pids = count(row.PIDs)
   }
 
-  return { containers, message: ps.other.join('\n') }
+  let info: DockerInfoDto | null = null
+  const infoLine = (sec.get(DOCKER_INFO_MARK) ?? '').split('\n').map((l) => l.trim()).find((l) => /^\d+\|\d+\|/.test(l))
+  if (infoLine) {
+    const [ncpu, mem, version] = infoLine.split('|')
+    info = { ncpu: count(ncpu) || null, memTotalBytes: count(mem) || null, serverVersion: (version ?? '').trim() }
+  }
+
+  const volumes: DockerVolumeDto[] = []
+  for (const row of parseJsonLines(sec.get(DOCKER_VOLUMES_MARK) ?? '').rows) {
+    const name = text(row.Name)
+    if (!name) continue
+    volumes.push({
+      name,
+      driver: text(row.Driver),
+      mountpoint: text(row.Mountpoint),
+      scope: text(row.Scope),
+      project: parseDockerLabels(text(row.Labels)).get('com.docker.compose.project') || null
+    })
+  }
+
+  const networks: DockerNetworkDto[] = []
+  for (const row of parseJsonLines(sec.get(DOCKER_NETWORKS_MARK) ?? '').rows) {
+    const name = text(row.Name)
+    if (!name) continue
+    networks.push({
+      id: text(row.ID),
+      name,
+      driver: text(row.Driver),
+      scope: text(row.Scope),
+      internal: text(row.Internal) === 'true' || row.Internal === true,
+      project: parseDockerLabels(text(row.Labels)).get('com.docker.compose.project') || null
+    })
+  }
+
+  return { containers, message: ps.other.join('\n'), info, images: parseImageRows(sec.get(DOCKER_IMAGES_MARK) ?? ''), volumes, networks }
 }
 
 /** Đổi thông báo lỗi của docker/sudo/shell thành một lý do mà UI nói được bằng lời. */
@@ -425,8 +606,13 @@ export function parseDockerDisk(stdout: string): { usage: DockerDiskUsageDto[]; 
     })
   }
 
+  return { usage, images: parseImageRows(imagesBlock), message: df.other.join('\n') }
+}
+
+/** Các dòng `docker images --format json`, nặng nhất trước. */
+function parseImageRows(block: string): DockerImageDto[] {
   const images: DockerImageDto[] = []
-  for (const row of parseJsonLines(imagesBlock).rows) {
+  for (const row of parseJsonLines(block).rows) {
     const id = text(row.ID)
     if (!id) continue
     const repository = text(row.Repository) || '<none>'
@@ -441,8 +627,7 @@ export function parseDockerDisk(stdout: string): { usage: DockerDiskUsageDto[]; 
     })
   }
   images.sort((a, b) => (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1) || a.repository.localeCompare(b.repository) || a.tag.localeCompare(b.tag))
-
-  return { usage, images, message: df.other.join('\n') }
+  return images
 }
 
 export interface DockerDiskTotals {
@@ -490,4 +675,367 @@ export function dockerPruneCommand(kind: DockerPruneKind, sudo: boolean): string
   const sub = Object.prototype.hasOwnProperty.call(PRUNE, kind) ? PRUNE[kind] : undefined
   if (!sub) return null
   return `${sudo ? 'sudo ' : ''}docker ${sub}`
+}
+
+// ───────────────────────── Trang Docker dạng thẻ / sơ đồ ─────────────────────────
+
+const DURATION_UNIT: Record<string, number> = {
+  second: 1,
+  minute: 60,
+  hour: 3600,
+  day: 86_400,
+  week: 604_800,
+  month: 2_592_000,
+  year: 31_536_000
+}
+
+/**
+ * "Up 2 weeks (healthy)" → số giây (xấp xỉ, đúng như Docker làm tròn khi in). Container không chạy
+ * ("Exited (0) 2 days ago", "Created"…) → null. Đọc đúng các câu của `units.HumanDuration`.
+ */
+export function parseDockerUptime(status: string): number | null {
+  const m = status.trim().match(/^up\s+(.+?)(?:\s*\([^)]*\))?$/i)
+  if (!m) return null
+  const s = m[1]!.trim().toLowerCase()
+  if (s === 'less than a second') return 0
+  if (s === 'about a minute') return 60
+  if (s === 'about an hour') return 3600
+  const n = s.match(/^(\d+)\s+(second|minute|hour|day|week|month|year)s?$/)
+  if (!n) return null
+  return Number(n[1]) * DURATION_UNIT[n[2]!]!
+}
+
+/** Bỏ phần "(healthy)" / "(Paused)" cuối cột STATUS — sức khoẻ và tạm dừng đã có chỗ hiện riêng. */
+export function stripDockerHealth(status: string): string {
+  return status.replace(/\s*\((?:healthy|unhealthy|health:\s*starting|paused)\)\s*$/i, '').trim()
+}
+
+export interface DockerPort {
+  /** '' = mọi interface (0.0.0.0 / ::). "127.0.0.1" = chỉ máy đó gọi được. */
+  hostIp: string
+  /** null = chỉ EXPOSE trong image, không mở ra host. */
+  hostPort: string | null
+  /** "80/tcp" */
+  target: string
+}
+
+const ANY_IP = new Set(['0.0.0.0', '::', '[::]'])
+
+/**
+ * Cột PORTS ("0.0.0.0:8080->80/tcp, :::8080->80/tcp, 9000/tcp") → từng cổng. Cặp IPv4 + IPv6 của
+ * cùng một cổng gộp làm một — hai dòng giống hệt nhau chỉ làm rối.
+ */
+export function parseDockerPorts(ports: string): DockerPort[] {
+  const out: DockerPort[] = []
+  const seen = new Set<string>()
+  for (const raw of ports.split(',')) {
+    const item = raw.trim()
+    if (!item) continue
+    let port: DockerPort
+    const arrow = item.indexOf('->')
+    if (arrow < 0) port = { hostIp: '', hostPort: null, target: item }
+    else {
+      const left = item.slice(0, arrow)
+      const colon = left.lastIndexOf(':')
+      const ip = colon >= 0 ? left.slice(0, colon) : ''
+      port = { hostIp: ANY_IP.has(ip) ? '' : ip, hostPort: colon >= 0 ? left.slice(colon + 1) : left, target: item.slice(arrow + 2) }
+    }
+    const key = `${port.hostIp}|${port.hostPort ?? ''}|${port.target}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(port)
+  }
+  return out
+}
+
+/** ":8080" khi mở cho mọi interface, "127.0.0.1:8080" khi chỉ máy đó gọi được. */
+export function dockerPortAddr(p: DockerPort): string {
+  return p.hostPort === null ? '' : `${p.hostIp}:${p.hostPort}`
+}
+
+export interface DockerUsage {
+  /** Cộng CPU% của các container (100 = một lõi). */
+  cpuSum: number | null
+  /** Phần của cả máy: `cpuSum / số lõi`. null khi không biết số lõi. */
+  cpuPct: number | null
+  ncpu: number | null
+  memBytes: number | null
+  memTotalBytes: number | null
+  memPct: number | null
+  /** Số container có số đo (đang chạy, `docker stats` đọc được). */
+  measured: number
+}
+
+/**
+ * Docker đang ăn bao nhiêu của máy. RAM cả máy lấy từ `docker info`; thiếu thì lấy trần lớn nhất mà
+ * `docker stats` báo (container không đặt giới hạn thì trần = RAM cả máy).
+ */
+export function dockerUsage(containers: readonly DockerContainerDto[], info: DockerInfoDto | null | undefined): DockerUsage {
+  let cpuSum = 0
+  let cpuN = 0
+  let memSum = 0
+  let memN = 0
+  let maxLimit = 0
+  for (const c of containers) {
+    if (typeof c.cpuPct === 'number') {
+      cpuSum += c.cpuPct
+      cpuN += 1
+    }
+    if (typeof c.memBytes === 'number') {
+      memSum += c.memBytes
+      memN += 1
+    }
+    if (typeof c.memLimitBytes === 'number') maxLimit = Math.max(maxLimit, c.memLimitBytes)
+  }
+  const ncpu = info?.ncpu ?? null
+  const memTotal = info?.memTotalBytes ?? (maxLimit > 0 ? maxLimit : null)
+  return {
+    cpuSum: cpuN ? cpuSum : null,
+    cpuPct: cpuN && ncpu ? cpuSum / ncpu : null,
+    ncpu,
+    memBytes: memN ? memSum : null,
+    memTotalBytes: memTotal,
+    memPct: memN && memTotal ? (memSum / memTotal) * 100 : null,
+    measured: Math.max(cpuN, memN)
+  }
+}
+
+export type ComposeState = 'problem' | 'running' | 'partial' | 'paused' | 'stopped'
+
+export interface ComposeProject {
+  /** null = các container không thuộc compose nào. */
+  project: string | null
+  containers: DockerContainerDto[]
+  summary: DockerSummary
+  state: ComposeState
+  workingDir: string | null
+  configFiles: string[]
+  cpuPct: number | null
+  memBytes: number | null
+  /** Uptime ngắn nhất / dài nhất trong các container đang chạy (giây). */
+  uptimeMin: number | null
+  uptimeMax: number | null
+}
+
+/** Trạng thái chung của một nhóm container: có sự cố là sự cố; chạy hết / dừng hết; còn lại là "một phần". */
+export function composeState(s: DockerSummary): ComposeState {
+  if (s.problem > 0) return 'problem'
+  if (s.total > 0 && s.running === s.total) return 'running'
+  if (s.total > 0 && s.paused === s.total) return 'paused'
+  if (s.stopped === s.total) return 'stopped'
+  return 'partial'
+}
+
+/** Gom theo compose project (cùng thứ tự với `groupDockerContainers`) kèm số tổng của từng nhóm. */
+export function composeProjects(containers: readonly DockerContainerDto[]): ComposeProject[] {
+  return groupDockerContainers(containers).map((g) => {
+    const summary = dockerSummary(g.containers)
+    const usage = dockerUsage(g.containers, null)
+    const ups = g.containers.map((c) => (c.state === 'running' ? parseDockerUptime(c.status) : null)).filter((n): n is number => n !== null)
+    const first = g.containers.find((c) => c.workingDir || (c.configFiles ?? []).length > 0)
+    return {
+      project: g.project,
+      containers: g.containers,
+      summary,
+      state: composeState(summary),
+      workingDir: first?.workingDir ?? null,
+      configFiles: first?.configFiles ?? [],
+      cpuPct: usage.cpuSum,
+      memBytes: usage.memBytes,
+      uptimeMin: ups.length ? Math.min(...ups) : null,
+      uptimeMax: ups.length ? Math.max(...ups) : null
+    }
+  })
+}
+
+export interface ComposeEntry {
+  /** ":8081" / "127.0.0.1:8081" */
+  addr: string
+  target: string
+  service: string
+}
+
+export interface ComposeLink {
+  from: string
+  to: string
+}
+
+/**
+ * Sơ đồ kết nối của một project, chỉ từ thứ Docker thật sự biết: cổng nào mở ra host vào service
+ * nào, và service nào chờ service nào (`depends_on`). Không đoán luồng gọi từ tên.
+ */
+export function composeLinks(containers: readonly DockerContainerDto[]): { entries: ComposeEntry[]; deps: ComposeLink[] } {
+  const entries: ComposeEntry[] = []
+  const seenEntry = new Set<string>()
+  const deps: ComposeLink[] = []
+  const seenDep = new Set<string>()
+  for (const c of containers) {
+    const service = c.service ?? c.name
+    for (const p of parseDockerPorts(c.ports)) {
+      if (p.hostPort === null) continue
+      const addr = dockerPortAddr(p)
+      const key = `${addr}|${p.target}|${service}`
+      if (seenEntry.has(key)) continue
+      seenEntry.add(key)
+      entries.push({ addr, target: p.target, service })
+    }
+    for (const to of c.dependsOn ?? []) {
+      const key = `${service}>${to}`
+      if (to === service || seenDep.has(key)) continue
+      seenDep.add(key)
+      deps.push({ from: service, to })
+    }
+  }
+  return { entries, deps }
+}
+
+/** Container đang dùng image này: theo "repo:tag", "repo" (= :latest), hoặc ID khi image đã mất tag. */
+export function dockerImageUsers(image: DockerImageDto, containers: readonly DockerContainerDto[]): string[] {
+  const ref = `${image.repository}:${image.tag}`
+  const id = image.id.replace(/^sha256:/, '').toLowerCase()
+  return containers
+    .filter((c) => {
+      if (!image.dangling && (c.image === ref || (image.tag === 'latest' && c.image === image.repository))) return true
+      const cid = c.image.replace(/^sha256:/, '').toLowerCase()
+      return id.length >= 12 && /^[0-9a-f]{12,64}$/.test(cid) && (cid.startsWith(id) || id.startsWith(cid))
+    })
+    .map((c) => c.name)
+}
+
+export function dockerVolumeUsers(volume: string, containers: readonly DockerContainerDto[]): string[] {
+  return containers.filter((c) => (c.mounts ?? []).includes(volume)).map((c) => c.name)
+}
+
+export function dockerNetworkUsers(network: string, containers: readonly DockerContainerDto[]): string[] {
+  return containers.filter((c) => (c.networks ?? []).includes(network)).map((c) => c.name)
+}
+
+/** Network Docker tự có trên mọi máy — không xoá được, không ai tạo. */
+export const DOCKER_BUILTIN_NETWORKS: readonly string[] = ['bridge', 'host', 'none']
+
+/** Đặt trong nháy đơn khi có ký tự shell hiểu khác đi. Lệnh này để DÁN vào terminal, không qua login script. */
+function shq(s: string): string {
+  return /^[A-Za-z0-9_./:@=,+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`
+}
+
+const CONTROL = /[\u0000-\u001f\u007f]/
+
+export type DockerRestart = 'unless-stopped' | 'always' | 'on-failure' | 'no'
+export const DOCKER_RESTARTS: readonly DockerRestart[] = ['unless-stopped', 'always', 'on-failure', 'no']
+
+export interface DockerRunSpec {
+  image: string
+  name: string
+  /** "8080:80", "127.0.0.1:8080:80/tcp", "9000" */
+  ports: readonly string[]
+  /** "KEY=value" */
+  env: readonly string[]
+  /** "data:/var/lib/mysql", "/srv/app:/app:ro" */
+  volumes: readonly string[]
+  restart: DockerRestart
+  /** '' = network mặc định. */
+  network: string
+}
+
+export type DockerRunField = 'image' | 'name' | 'ports' | 'env' | 'volumes' | 'restart' | 'network'
+
+function validPort(p: string): boolean {
+  const m = p.match(/^(?:(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:]+\]):)?(?:(\d{1,5}(?:-\d{1,5})?):)?(\d{1,5}(?:-\d{1,5})?)(?:\/(?:tcp|udp|sctp))?$/)
+  if (!m) return false
+  return [m[1], m[2]]
+    .filter((x): x is string => !!x)
+    .flatMap((x) => x.split('-'))
+    .every((n) => Number(n) >= 1 && Number(n) <= 65535)
+}
+
+function validVolume(v: string): boolean {
+  const parts = v.split(':')
+  if (parts.length < 2 || parts.length > 3) return false
+  const [src, dst, opts] = parts
+  if (!src || !dst?.startsWith('/')) return false
+  return opts === undefined || /^[a-zA-Z,]+$/.test(opts)
+}
+
+/**
+ * Hộp "Tạo container" dựng lệnh `docker run -d …` để user DÁN vào terminal — app không tự chạy (cùng
+ * lệ với lệnh vào shell / lệnh dọn). Sai chỗ nào thì trả tên ô sai và không có lệnh.
+ */
+export function dockerRunCommand(spec: DockerRunSpec, sudo: boolean): { command: string | null; invalid: DockerRunField[] } {
+  const invalid: DockerRunField[] = []
+  const image = spec.image.trim()
+  const name = spec.name.trim()
+  const network = spec.network.trim()
+  if (!/^[A-Za-z0-9][A-Za-z0-9._\-/:@]{0,254}$/.test(image)) invalid.push('image')
+  if (name && !isDockerRef(name)) invalid.push('name')
+  if (!spec.ports.every((p) => validPort(p.trim()))) invalid.push('ports')
+  if (!spec.env.every((e) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(e.trim()) && !CONTROL.test(e))) invalid.push('env')
+  if (!spec.volumes.every((v) => validVolume(v.trim()) && !CONTROL.test(v))) invalid.push('volumes')
+  if (!DOCKER_RESTARTS.includes(spec.restart)) invalid.push('restart')
+  if (network && !isDockerRef(network)) invalid.push('network')
+  if (invalid.length > 0) return { command: null, invalid }
+  const args = [`${sudo ? 'sudo ' : ''}docker run -d`]
+  if (name) args.push(`--name ${name}`)
+  if (spec.restart !== 'no') args.push(`--restart ${spec.restart}`)
+  if (network) args.push(`--network ${network}`)
+  for (const p of spec.ports) args.push(`-p ${p.trim()}`)
+  for (const e of spec.env) args.push(`-e ${shq(e.trim())}`)
+  for (const v of spec.volumes) args.push(`-v ${shq(v.trim())}`)
+  args.push(image)
+  return { command: args.join(' '), invalid }
+}
+
+export type ComposeCommandKind = 'logs' | 'up'
+
+/**
+ * Lệnh `docker compose` cho cả project, để DÁN vào terminal: `cd` vào thư mục compose, chỉ rõ `-p` và
+ * các file `-f` lấy từ nhãn của container (file không tên mặc định vẫn đúng). Thiếu cả thư mục lẫn
+ * file thì không dựng được — trả null.
+ */
+export function dockerComposeCommand(
+  kind: ComposeCommandKind,
+  p: { project: string | null; workingDir: string | null; configFiles: readonly string[] },
+  sudo: boolean
+): string | null {
+  if (!p.project || !/^[a-z0-9][a-z0-9_-]*$/.test(p.project)) return null
+  const files = p.configFiles.filter((f) => f.startsWith('/') && !CONTROL.test(f))
+  const dir = p.workingDir && p.workingDir.startsWith('/') && !CONTROL.test(p.workingDir) ? p.workingDir : null
+  if (!dir && files.length === 0) return null
+  const dc = `${sudo ? 'sudo ' : ''}docker compose -p ${p.project}${files.map((f) => ` -f ${shq(f)}`).join('')}`
+  const body = kind === 'logs' ? `${dc} logs -f --tail 200` : `${dc} pull && ${dc} up -d`
+  return dir ? `cd ${shq(dir)} && ${body}` : body
+}
+
+// ───────────────────────── Quét cả fleet: nhớ host nào có Docker ─────────────────────────
+
+/** Host nào lần quét gần nhất có / không có Docker (lưu trên máy này, không đồng bộ). */
+export type DockerFleetMemo = Record<string, { docker: boolean; at: number }>
+
+/**
+ * Một lượt `docker.list` nói gì về chuyện host có Docker: `true` có (kể cả khi daemon tắt hay
+ * thiếu quyền — lệnh docker vẫn nằm đó), `false` không có lệnh docker, `null` không biết (mất kết
+ * nối, sudo đòi mật khẩu trước khi kịp tìm docker…). "Không biết" thì giữ nguyên điều đã nhớ.
+ */
+export function dockerPresence(res: { ok: boolean; errorCode?: DockerErrorCode }): boolean | null {
+  if (res.ok) return true
+  if (res.errorCode === 'not-installed') return false
+  if (res.errorCode === 'permission' || res.errorCode === 'daemon-down') return true
+  return null
+}
+
+/** Ghi nhận một kết quả. `null` = không đổi gì (trả lại đúng object cũ). Không sửa đầu vào. */
+export function rememberDockerPresence(memo: DockerFleetMemo, hostId: string, presence: boolean | null, now: number): DockerFleetMemo {
+  if (presence === null) return memo
+  return { ...memo, [hostId]: { docker: presence, at: now } }
+}
+
+/** Đọc lại từ localStorage: bỏ mọi mục hỏng thay vì để một mục lạ làm sập trang. */
+export function normalizeDockerFleetMemo(raw: unknown): DockerFleetMemo {
+  const out: DockerFleetMemo = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue
+    const { docker, at } = v as { docker?: unknown; at?: unknown }
+    if (typeof docker === 'boolean' && typeof at === 'number' && Number.isFinite(at)) out[id] = { docker, at }
+  }
+  return out
 }

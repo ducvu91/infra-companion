@@ -27,7 +27,7 @@ const STACK_ORDER: readonly ServiceTone[] = ['stopped', 'running', 'active', 'fa
 /** Thứ tự đọc (chú thích, tooltip): thứ cần để ý nhất đứng đầu. */
 export const READ_ORDER: readonly ServiceTone[] = ['failed', 'running', 'active', 'stopped']
 
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T>(null)
   const [w, setW] = useState(0)
   useEffect(() => {

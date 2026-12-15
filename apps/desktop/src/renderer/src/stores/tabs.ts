@@ -70,6 +70,8 @@ export const TOOL_TAB_KINDS = [
   'http-checks',
   /** Kiểm kê fleet — bảng rộng, hợp tab hơn popup. */
   'inventory',
+  /** Workspaces — nhóm máy chủ: thẻ nhóm + panel chi tiết cần bề ngang của tab (thay popup cũ). */
+  'workspaces',
   /** Sổ tay vận hành — đọc cạnh terminal đang làm. */
   'runbooks',
   /** Lịch chạy tự động — danh sách việc + lịch sử lượt. */

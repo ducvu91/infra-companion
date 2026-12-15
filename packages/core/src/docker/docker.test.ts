@@ -1,13 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DOCKER_BULK_MAX,
   DOCKER_FOLLOW_MAX_LINES,
   DOCKER_IMAGES_MARK,
+  DOCKER_INFO_MARK,
+  DOCKER_NETWORKS_MARK,
+  DOCKER_VOLUMES_MARK,
   DOCKER_PRUNE_BY_KIND,
   DOCKER_STATS_MARK,
   appendLogLines,
   clampLogTail,
   classifyDockerError,
+  composeLinks,
+  composeProjects,
+  composeState,
   dockerActionCommand,
+  dockerComposeCommand,
+  dockerImageUsers,
+  dockerNetworkUsers,
+  dockerPortAddr,
+  dockerPresence,
+  normalizeDockerFleetMemo,
+  rememberDockerPresence,
+  dockerRunCommand,
+  dockerUsage,
+  dockerVolumeUsers,
+  parseDockerLabels,
+  parseDockerPorts,
+  parseDockerUptime,
+  stripDockerHealth,
   dockerDiskCommand,
   dockerDiskTotals,
   dockerFollowCommand,
@@ -25,7 +46,9 @@ import {
   parseDockerSize,
   readDockerStatus,
   type DockerContainerDto,
-  type DockerPruneKind
+  type DockerImageDto,
+  type DockerPruneKind,
+  type DockerRunSpec
 } from '@infra/shared'
 
 const ID_WEB = 'a'.repeat(64)
@@ -51,6 +74,17 @@ function container(over: Partial<DockerContainerDto>): DockerContainerDto {
     cpuPct: null,
     memPct: null,
     memUsage: null,
+    memBytes: null,
+    memLimitBytes: null,
+    netIO: null,
+    blockIO: null,
+    pids: null,
+    createdAt: '',
+    mounts: [],
+    networks: [],
+    workingDir: null,
+    configFiles: [],
+    dependsOn: [],
     ...over
   }
 }
@@ -402,5 +436,293 @@ describe('dockerPruneCommand', () => {
     expect(DOCKER_PRUNE_BY_KIND.images).toEqual(['dangling-images', 'unused-images'])
     expect(DOCKER_PRUNE_BY_KIND.volumes).toEqual(['volumes'])
     expect(DOCKER_PRUNE_BY_KIND.other).toEqual([])
+  })
+})
+
+describe('lệnh liệt kê đầy đủ (trang Docker mới)', () => {
+  it('có đủ các phần, mỗi dấu ngăn là một lệnh echo riêng, không tính Size của container', () => {
+    const cmd = dockerListCommand(true)
+    for (const mark of [DOCKER_STATS_MARK, DOCKER_INFO_MARK, DOCKER_IMAGES_MARK, DOCKER_VOLUMES_MARK, DOCKER_NETWORKS_MARK]) expect(cmd).toContain(`echo ${mark}`)
+    expect(cmd).toContain('sudo -n docker ps -a --no-trunc --size=false')
+    expect(cmd).toContain('sudo -n docker info')
+    expect(cmd).toContain('sudo -n docker volume ls')
+    expect(cmd).toContain('sudo -n docker network ls')
+    expect(cmd).not.toMatch(/\$\(|\$\?|<</)
+  })
+
+  it('parse đủ các phần, kể cả khi thiếu phần nào', () => {
+    const out = [
+      psLine({
+        ID: ID_WEB,
+        Names: 'shop-web-1',
+        State: 'running',
+        Status: 'Up 2 weeks',
+        CreatedAt: '2026-11-01 10:00:00 +0000 UTC',
+        Mounts: 'shop_data,/srv/shop/conf',
+        Networks: 'shop_default,proxy',
+        Ports: '127.0.0.1:8081->80/tcp',
+        Labels:
+          'com.docker.compose.project=shop,com.docker.compose.project.config_files=/srv/shop/compose.yml,/srv/shop/compose.prod.yml,com.docker.compose.project.working_dir=/srv/shop,com.docker.compose.depends_on=app:service_started:false,cache:service_healthy:true,com.docker.compose.service=web'
+      }),
+      DOCKER_STATS_MARK,
+      JSON.stringify({ ID: ID_WEB, Name: 'shop-web-1', CPUPerc: '2.50%', MemPerc: '0.40%', MemUsage: '60MiB / 16GiB', NetIO: '1.2kB / 648B', BlockIO: '0B / 0B', PIDs: '7' }),
+      DOCKER_INFO_MARK,
+      '4|17179869184|27.3.1',
+      DOCKER_IMAGES_MARK,
+      JSON.stringify({ ID: 'aaaaaaaaaaaa', Repository: 'nginx', Tag: '1.27', Size: '192MB', CreatedSince: '3 weeks ago' }),
+      DOCKER_VOLUMES_MARK,
+      JSON.stringify({ Name: 'shop_data', Driver: 'local', Mountpoint: '/var/lib/docker/volumes/shop_data/_data', Scope: 'local', Labels: 'com.docker.compose.project=shop,com.docker.compose.volume=data' }),
+      DOCKER_NETWORKS_MARK,
+      JSON.stringify({ ID: 'n1', Name: 'shop_default', Driver: 'bridge', Scope: 'local', Internal: 'false', Labels: 'com.docker.compose.project=shop' }),
+      JSON.stringify({ ID: 'n2', Name: 'bridge', Driver: 'bridge', Scope: 'local', Internal: 'false', Labels: '' })
+    ].join('\n')
+    const r = parseDockerList(out)
+    expect(r.containers[0]).toMatchObject({
+      project: 'shop',
+      service: 'web',
+      createdAt: '2026-11-01 10:00:00 +0000 UTC',
+      mounts: ['shop_data', '/srv/shop/conf'],
+      networks: ['shop_default', 'proxy'],
+      workingDir: '/srv/shop',
+      configFiles: ['/srv/shop/compose.yml', '/srv/shop/compose.prod.yml'],
+      dependsOn: ['app', 'cache'],
+      cpuPct: 2.5,
+      memBytes: 60 * 1024 ** 2,
+      memLimitBytes: 16 * 1024 ** 3,
+      netIO: '1.2kB / 648B',
+      pids: 7
+    })
+    expect(r.info).toEqual({ ncpu: 4, memTotalBytes: 17179869184, serverVersion: '27.3.1' })
+    expect(r.images.map((i) => `${i.repository}:${i.tag}`)).toEqual(['nginx:1.27'])
+    expect(r.volumes).toEqual([{ name: 'shop_data', driver: 'local', mountpoint: '/var/lib/docker/volumes/shop_data/_data', scope: 'local', project: 'shop' }])
+    expect(r.networks.map((n) => [n.name, n.project, n.internal])).toEqual([
+      ['shop_default', 'shop', false],
+      ['bridge', null, false]
+    ])
+
+    // Docker cũ / không có quyền gọi `info`: phần đó trống, phần khác vẫn đọc được
+    const partial = parseDockerList([psLine({ ID: ID_WEB, Names: 'web', Status: 'Up 1 minute' }), DOCKER_INFO_MARK, 'Error: x', DOCKER_VOLUMES_MARK].join('\n'))
+    expect(partial.containers).toHaveLength(1)
+    expect(partial.info).toBeNull()
+    expect(partial.volumes).toEqual([])
+    expect(partial.networks).toEqual([])
+  })
+
+  it('dấu ngăn nằm TRONG một dòng JSON (tên container trùng dấu) không cắt nhầm phần', () => {
+    const out = [psLine({ ID: ID_WEB, Names: DOCKER_STATS_MARK, Status: 'Up 1 minute' }), DOCKER_STATS_MARK].join('\n')
+    expect(parseDockerList(out).containers.map((c) => c.name)).toEqual([DOCKER_STATS_MARK])
+  })
+})
+
+describe('parseDockerLabels', () => {
+  it('giá trị có dấu phẩy được nối lại vào khoá trước', () => {
+    const m = parseDockerLabels('a=1,com.docker.compose.project.config_files=/x/a.yml,/x/b.yml,b=2')
+    expect(m.get('a')).toBe('1')
+    expect(m.get('com.docker.compose.project.config_files')).toBe('/x/a.yml,/x/b.yml')
+    expect(m.get('b')).toBe('2')
+  })
+
+  it('chuỗi rỗng / mảnh rác đứng đầu không làm hỏng gì', () => {
+    expect(parseDockerLabels('').size).toBe(0)
+    expect([...parseDockerLabels('junk,k=v')]).toEqual([['k', 'v']])
+  })
+})
+
+describe('parseDockerUptime / stripDockerHealth', () => {
+  it('đọc các câu của Docker', () => {
+    expect(parseDockerUptime('Up 2 weeks')).toBe(2 * 604_800)
+    expect(parseDockerUptime('Up 14 minutes (healthy)')).toBe(14 * 60)
+    expect(parseDockerUptime('Up About an hour')).toBe(3600)
+    expect(parseDockerUptime('Up About a minute')).toBe(60)
+    expect(parseDockerUptime('Up Less than a second')).toBe(0)
+    expect(parseDockerUptime('Up 1 day (Paused)')).toBe(86_400)
+    expect(parseDockerUptime('Up 3 seconds (health: starting)')).toBe(3)
+  })
+
+  it('container không chạy, hoặc câu lạ → null', () => {
+    expect(parseDockerUptime('Exited (0) 2 days ago')).toBeNull()
+    expect(parseDockerUptime('Created')).toBeNull()
+    expect(parseDockerUptime('Up forever')).toBeNull()
+  })
+
+  it('bỏ phần sức khoẻ ở cuối', () => {
+    expect(stripDockerHealth('Up 6 days (healthy)')).toBe('Up 6 days')
+    expect(stripDockerHealth('Up 3 seconds (health: starting)')).toBe('Up 3 seconds')
+    expect(stripDockerHealth('Exited (137) 2 hours ago')).toBe('Exited (137) 2 hours ago')
+  })
+})
+
+describe('parseDockerPorts', () => {
+  it('gộp cặp IPv4/IPv6, giữ cổng chỉ mở cho máy đó, cổng chỉ EXPOSE', () => {
+    const ports = parseDockerPorts('0.0.0.0:8080->80/tcp, :::8080->80/tcp, [::]:8080->80/tcp, 127.0.0.1:8081->80/tcp, 9000/tcp')
+    expect(ports).toEqual([
+      { hostIp: '', hostPort: '8080', target: '80/tcp' },
+      { hostIp: '127.0.0.1', hostPort: '8081', target: '80/tcp' },
+      { hostIp: '', hostPort: null, target: '9000/tcp' }
+    ])
+    expect(ports.map(dockerPortAddr)).toEqual([':8080', '127.0.0.1:8081', ''])
+    expect(parseDockerPorts('')).toEqual([])
+  })
+})
+
+describe('dockerUsage', () => {
+  it('quy ra phần của cả máy theo số lõi và RAM của docker info', () => {
+    const cs = [
+      container({ cpuPct: 4, memBytes: 1024 ** 3, memLimitBytes: 16 * 1024 ** 3 }),
+      container({ id: ID_DB, cpuPct: 2, memBytes: 1024 ** 3, memLimitBytes: 16 * 1024 ** 3 }),
+      container({ id: ID_JOB, state: 'exited' })
+    ]
+    const u = dockerUsage(cs, { ncpu: 4, memTotalBytes: 8 * 1024 ** 3, serverVersion: '' })
+    expect(u).toMatchObject({ cpuSum: 6, cpuPct: 1.5, ncpu: 4, memBytes: 2 * 1024 ** 3, memTotalBytes: 8 * 1024 ** 3, memPct: 25, measured: 2 })
+  })
+
+  it('thiếu docker info: RAM cả máy lấy theo trần của stats, CPU không quy ra % máy được', () => {
+    const u = dockerUsage([container({ cpuPct: 8, memBytes: 1024 ** 3, memLimitBytes: 4 * 1024 ** 3 })], null)
+    expect(u.cpuPct).toBeNull()
+    expect(u.cpuSum).toBe(8)
+    expect(u.memPct).toBe(25)
+  })
+
+  it('không container nào có số đo → null, không phải 0', () => {
+    expect(dockerUsage([container({ state: 'exited' })], null)).toMatchObject({ cpuSum: null, memBytes: null, memPct: null, measured: 0 })
+  })
+})
+
+describe('composeProjects / composeState', () => {
+  it('trạng thái chung', () => {
+    const s = (o: Partial<Record<'problem' | 'running' | 'paused' | 'stopped', number>>) => {
+      const v = { problem: 0, running: 0, paused: 0, stopped: 0, ...o }
+      return { ...v, total: v.problem + v.running + v.paused + v.stopped }
+    }
+    expect(composeState(s({ running: 3 }))).toBe('running')
+    expect(composeState(s({ running: 2, problem: 1 }))).toBe('problem')
+    expect(composeState(s({ running: 2, stopped: 1 }))).toBe('partial')
+    expect(composeState(s({ stopped: 2 }))).toBe('stopped')
+    expect(composeState(s({ paused: 2 }))).toBe('paused')
+  })
+
+  it('gom theo project, cộng tài nguyên, uptime ngắn nhất / dài nhất', () => {
+    const ps = composeProjects([
+      container({ name: 'shop-web-1', project: 'shop', status: 'Up 2 weeks', cpuPct: 1, memBytes: 100, workingDir: '/srv/shop' }),
+      container({ id: ID_DB, name: 'shop-db-1', project: 'shop', status: 'Up 14 minutes', cpuPct: 2, memBytes: 300 }),
+      container({ id: ID_JOB, name: 'cleanup', state: 'exited', status: 'Exited (0) 1 day ago' })
+    ])
+    expect(ps.map((p) => p.project)).toEqual(['shop', null])
+    expect(ps[0]).toMatchObject({ state: 'running', workingDir: '/srv/shop', cpuPct: 3, memBytes: 400, uptimeMin: 14 * 60, uptimeMax: 2 * 604_800 })
+    expect(ps[1]).toMatchObject({ state: 'stopped', uptimeMin: null, cpuPct: null })
+  })
+})
+
+describe('composeLinks', () => {
+  it('cổng mở ra host → service, và depends_on; bỏ trùng và tự trỏ vào mình', () => {
+    const { entries, deps } = composeLinks([
+      container({ name: 'shop-web-1', service: 'web', ports: '0.0.0.0:8081->80/tcp, :::8081->80/tcp', dependsOn: ['app'] }),
+      container({ id: ID_DB, name: 'shop-app-1', service: 'app', ports: '9000/tcp', dependsOn: ['db', 'db', 'app'] })
+    ])
+    expect(entries).toEqual([{ addr: ':8081', target: '80/tcp', service: 'web' }])
+    expect(deps).toEqual([
+      { from: 'web', to: 'app' },
+      { from: 'app', to: 'db' }
+    ])
+  })
+})
+
+describe('ai đang dùng image / volume / network', () => {
+  const image = (over: Partial<DockerImageDto>): DockerImageDto => ({ id: 'abcdef123456', repository: 'nginx', tag: '1.27', sizeBytes: 1, created: '', dangling: false, ...over })
+
+  it('image: theo repo:tag, repo trơn = latest, hoặc ID khi container chạy bằng ID', () => {
+    const cs = [
+      container({ name: 'a', image: 'nginx:1.27' }),
+      container({ name: 'b', image: 'redis' }),
+      container({ name: 'c', image: 'sha256:abcdef1234567890' + '0'.repeat(48) })
+    ]
+    expect(dockerImageUsers(image({}), cs)).toEqual(['a', 'c'])
+    expect(dockerImageUsers(image({ id: '999999999999', repository: 'redis', tag: 'latest' }), cs)).toEqual(['b'])
+    expect(dockerImageUsers(image({ id: '777777777777', repository: '<none>', tag: '<none>', dangling: true }), cs)).toEqual([])
+  })
+
+  it('volume và network theo tên trong Mounts / Networks', () => {
+    const cs = [container({ name: 'a', mounts: ['data'], networks: ['shop_default'] }), container({ name: 'b', mounts: ['/srv/x'], networks: ['bridge'] })]
+    expect(dockerVolumeUsers('data', cs)).toEqual(['a'])
+    expect(dockerNetworkUsers('bridge', cs)).toEqual(['b'])
+    // Bản main cũ không gửi mounts/networks: không vỡ
+    expect(dockerVolumeUsers('data', [{ ...container({}), mounts: undefined as never }])).toEqual([])
+  })
+})
+
+describe('hành động trên nhiều container', () => {
+  it('một lệnh cho nhiều tên; một tên hỏng là từ chối cả lệnh', () => {
+    expect(dockerActionCommand(['a', 'b-1', 'c.2'], 'stop', false)).toBe('docker stop a b-1 c.2')
+    expect(dockerActionCommand(['a', 'b; rm -rf /'], 'stop', false)).toBeNull()
+    expect(dockerActionCommand([], 'stop', false)).toBeNull()
+    expect(dockerActionCommand(Array.from({ length: DOCKER_BULK_MAX + 1 }, (_, i) => `c${i}`), 'restart', false)).toBeNull()
+  })
+})
+
+describe('dockerRunCommand', () => {
+  const spec = (over: Partial<DockerRunSpec>): DockerRunSpec => ({ image: 'nginx:1.27', name: '', ports: [], env: [], volumes: [], restart: 'unless-stopped', network: '', ...over })
+
+  it('dựng lệnh đủ phần, nháy đơn chỗ cần', () => {
+    const r = dockerRunCommand(
+      spec({ name: 'web', ports: ['8080:80', '127.0.0.1:8443:443/tcp'], env: ['TZ=Asia/Ho_Chi_Minh', "GREETING=it's ok"], volumes: ['data:/usr/share/nginx/html:ro'], network: 'shop_default' }),
+      false
+    )
+    expect(r.invalid).toEqual([])
+    expect(r.command).toBe(
+      "docker run -d --name web --restart unless-stopped --network shop_default -p 8080:80 -p 127.0.0.1:8443:443/tcp -e TZ=Asia/Ho_Chi_Minh -e 'GREETING=it'\\''s ok' -v data:/usr/share/nginx/html:ro nginx:1.27"
+    )
+    expect(dockerRunCommand(spec({ restart: 'no' }), true).command).toBe('sudo docker run -d nginx:1.27')
+  })
+
+  it('báo đúng ô sai, không dựng lệnh', () => {
+    expect(dockerRunCommand(spec({ image: 'nginx; id' }), false)).toEqual({ command: null, invalid: ['image'] })
+    expect(dockerRunCommand(spec({ name: 'a b', ports: ['99999:80'], env: ['1BAD=x'], volumes: ['relative'], network: '$(id)' }), false).invalid).toEqual(['name', 'ports', 'env', 'volumes', 'network'])
+    expect(dockerRunCommand(spec({ env: ['A=line\nrm -rf /'] }), false).invalid).toEqual(['env'])
+    expect(dockerRunCommand(spec({ restart: 'sometimes' as never }), false).invalid).toEqual(['restart'])
+  })
+})
+
+describe('dockerComposeCommand', () => {
+  it('cd vào thư mục compose, -p và -f lấy từ nhãn', () => {
+    const p = { project: 'shop', workingDir: '/srv/my shop', configFiles: ['/srv/my shop/compose.yml'] }
+    expect(dockerComposeCommand('logs', p, false)).toBe("cd '/srv/my shop' && docker compose -p shop -f '/srv/my shop/compose.yml' logs -f --tail 200")
+    expect(dockerComposeCommand('up', { ...p, workingDir: null }, true)).toBe(
+      "sudo docker compose -p shop -f '/srv/my shop/compose.yml' pull && sudo docker compose -p shop -f '/srv/my shop/compose.yml' up -d"
+    )
+  })
+
+  it('không dựng được thì null', () => {
+    expect(dockerComposeCommand('logs', { project: null, workingDir: '/srv', configFiles: [] }, false)).toBeNull()
+    expect(dockerComposeCommand('logs', { project: 'Shop;id', workingDir: '/srv', configFiles: [] }, false)).toBeNull()
+    expect(dockerComposeCommand('logs', { project: 'shop', workingDir: null, configFiles: [] }, false)).toBeNull()
+    expect(dockerComposeCommand('logs', { project: 'shop', workingDir: 'relative', configFiles: ['also-relative.yml'] }, false)).toBeNull()
+  })
+})
+
+describe('quét fleet: nhớ host nào có Docker', () => {
+  it('kết quả quét → có / không / không biết', () => {
+    expect(dockerPresence({ ok: true })).toBe(true)
+    expect(dockerPresence({ ok: false, errorCode: 'not-installed' })).toBe(false)
+    expect(dockerPresence({ ok: false, errorCode: 'daemon-down' })).toBe(true)
+    expect(dockerPresence({ ok: false, errorCode: 'permission' })).toBe(true)
+    // sudo chặn trước khi kịp tìm docker; mất kết nối: không kết luận được gì
+    expect(dockerPresence({ ok: false, errorCode: 'sudo-password' })).toBeNull()
+    expect(dockerPresence({ ok: false, errorCode: 'other' })).toBeNull()
+    expect(dockerPresence({ ok: false })).toBeNull()
+  })
+
+  it('ghi nhận không sửa đầu vào; "không biết" giữ nguyên điều đã nhớ', () => {
+    const memo = { a: { docker: true, at: 1 } }
+    expect(rememberDockerPresence(memo, 'a', null, 5)).toBe(memo)
+    const next = rememberDockerPresence(memo, 'b', false, 5)
+    expect(next).toEqual({ a: { docker: true, at: 1 }, b: { docker: false, at: 5 } })
+    expect(memo).toEqual({ a: { docker: true, at: 1 } })
+  })
+
+  it('đọc lại từ localStorage bỏ mục hỏng', () => {
+    expect(normalizeDockerFleetMemo({ a: { docker: true, at: 3 }, b: { docker: 'yes', at: 1 }, c: null, d: { docker: false, at: Number.NaN } })).toEqual({ a: { docker: true, at: 3 } })
+    expect(normalizeDockerFleetMemo(null)).toEqual({})
+    expect(normalizeDockerFleetMemo([1, 2])).toEqual({})
+    expect(normalizeDockerFleetMemo('x')).toEqual({})
   })
 })

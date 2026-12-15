@@ -176,22 +176,25 @@ export function ConfirmModal({
   title,
   message,
   confirmLabel,
+  tone = 'danger',
   onConfirm,
   onCancel
 }: {
   title: string
   message: ReactNode
   confirmLabel?: string
+  /** 'primary' cho việc không mất gì (mở nhiều tab…): hộp hỏi vẫn có, nhưng không tô đỏ như lệnh xoá. */
+  tone?: 'danger' | 'primary'
   onConfirm: () => void
   onCancel: () => void
 }) {
   const t = useT()
   return (
-    <Modal title={title} onClose={onCancel} danger>
+    <Modal title={title} onClose={onCancel} danger={tone === 'danger'}>
       <div className="text-content mb-3 max-w-96 text-sm">{message}</div>
       <div className="flex justify-end gap-2">
         <Button onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button variant="danger" onClick={onConfirm}>
+        <Button variant={tone} onClick={onConfirm}>
           {confirmLabel ?? t('common.delete')}
         </Button>
       </div>

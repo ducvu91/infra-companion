@@ -1795,8 +1795,14 @@ export interface HostFactsDto {
   arch: string | null
   cpuCount: number | null
   memTotalMb: number | null
+  /** MemAvailable của /proc/meminfo (RAM còn dùng được, gồm cả cache nhả ra được). */
+  memAvailMb: number | null
+  /** Load trung bình 1 phút lúc thu. */
+  load1: number | null
   /** % đã dùng của phân vùng gốc `/`. */
   diskRootPct: number | null
+  /** Tổng dung lượng các phân vùng cục bộ (thiết bị /dev/…, mỗi thiết bị một lần). */
+  diskTotalMb: number | null
   uptimeSec: number | null
   ipv4: string[]
   /** Cổng TCP đang lắng nghe (unique, tăng dần). */
@@ -1839,6 +1845,11 @@ export interface ProcessInfoDto {
   /** PID của tiến trình cha — 0 với PID 1 và kthreadd. */
   ppid: number
   user: string
+  /**
+   * Cột STAT của ps: chữ đầu là trạng thái (R chạy, S ngủ, D chờ I/O không ngắt được, T/t dừng,
+   * Z zombie, I luồng nhân nhàn rỗi), phần sau là cờ (s, l, <, N, +).
+   */
+  state: string
   /** %CPU / %MEM từ ps (1 chữ số thập phân). */
   cpuPct: number
   memPct: number
@@ -1854,6 +1865,74 @@ export interface ProcListResultDto {
   processes: ProcessInfoDto[]
   /** Số tiến trình máy thật sự có — lớn hơn `processes.length` nghĩa là đã bị cắt. */
   total: number
+  /** Thông tin máy đọc cùng lượt (OS, uptime, CPU, RAM, đĩa /). */
+  host?: ProcHostInfoDto | null
+  error?: string
+}
+
+/** Thông tin máy cho đầu trang Tiến trình — số tuyệt đối (KB), không phải %. */
+export interface ProcHostInfoDto {
+  os: string | null
+  uptimeSec: number | null
+  load1: number | null
+  cpuCount: number | null
+  /**
+   * Dòng `cpu` của /proc/stat: [tổng jiffies, idle + iowait]. CPU% thật cần HAI lần đo (chênh lệch
+   * giữa hai lượt quét) — một lần đo chỉ cho trung bình từ lúc máy khởi động.
+   */
+  cpuStat: [number, number] | null
+  memTotalKb: number | null
+  memAvailKb: number | null
+  /** Phân vùng `/` (df -P). */
+  diskTotalKb: number | null
+  diskUsedKb: number | null
+}
+
+/** Một luồng của tiến trình (ps -L). Tên luồng Java/Go là tên đặt trong code, rất có ích. */
+export interface ProcThreadDto {
+  tid: number
+  cpuPct: number
+  state: string
+  name: string
+}
+
+/** Một file descriptor đang mở (/proc/PID/fd). */
+export interface ProcFdDto {
+  fd: number
+  target: string
+  kind: 'file' | 'socket' | 'pipe' | 'device' | 'other'
+}
+
+/** Chi tiết MỘT tiến trình, đọc khi người dùng chọn nó. */
+export interface ProcDetailDto {
+  pid: number
+  ppid: number
+  user: string
+  state: string
+  /** Số luồng (nlwp). */
+  threads: number | null
+  /** Nice; "-" với tiến trình thời gian thực. */
+  nice: string | null
+  cpuPct: number
+  memPct: number
+  rssKb: number
+  vszKb: number
+  elapsed: string
+  /** Cả dòng lệnh kèm tham số. */
+  args: string
+  /** Service systemd chứa tiến trình (đọc từ /proc/PID/cgroup), null nếu không thuộc service nào. */
+  unit: string | null
+  threadList: ProcThreadDto[]
+  /** Tổng số file đang mở; null khi không đọc được (thiếu quyền). */
+  fdCount: number | null
+  fds: ProcFdDto[]
+  /** /proc/PID/fd từ chối — tiến trình của user khác, cần đúng user đó hoặc root. */
+  fdDenied: boolean
+}
+
+export interface ProcDetailResultDto {
+  ok: boolean
+  detail?: ProcDetailDto
   error?: string
 }
 
@@ -2691,6 +2770,8 @@ export interface InfraApi {
     listProcesses(hostId: string, sortBy: 'cpu' | 'mem'): Promise<ProcListResultDto>
     /** Gửi signal cho PID (TERM trước, KILL khi cứng đầu). */
     killProcess(hostId: string, pid: number, signal: 'TERM' | 'KILL'): Promise<HostExecResultDto>
+    /** Chi tiết một tiến trình: dòng lệnh đầy đủ, luồng, file đang mở, service systemd chứa nó. Chỉ đọc. */
+    processDetail(hostId: string, pid: number): Promise<ProcDetailResultDto>
     listServices(hostId: string): Promise<ServiceListResultDto>
     /** systemctl start/stop/restart — có thể cần quyền root trên server. */
     serviceAction(hostId: string, unit: string, action: ServiceActionDto): Promise<HostExecResultDto>
@@ -2723,8 +2804,8 @@ export interface InfraApi {
    */
   docker: {
     list(hostId: string, sudo: boolean): Promise<DockerListResultDto>
-    /** start/stop/restart — nơi gọi phải xác nhận trước. */
-    action(hostId: string, ref: string, action: DockerActionDto, sudo: boolean): Promise<HostExecResultDto>
+    /** start/stop/restart một hoặc nhiều container (tối đa `DOCKER_BULK_MAX`) — nơi gọi phải xác nhận trước. */
+    action(hostId: string, ref: string | string[], action: DockerActionDto, sudo: boolean): Promise<HostExecResultDto>
     /** `docker logs --tail <n> --timestamps` (stdout = log, đã gộp stderr). */
     logs(hostId: string, ref: string, tail: number, sudo: boolean): Promise<HostExecResultDto>
     /**

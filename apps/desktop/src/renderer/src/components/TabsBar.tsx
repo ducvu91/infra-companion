@@ -33,6 +33,7 @@ const TOOL_TAB_META: Record<ToolTabKind, { label: string; icon: string }> = {
   notifications: { label: 'Notifications', icon: '🔔' },
   'http-checks': { label: 'URL', icon: '🌐' },
   inventory: { label: 'Inventory', icon: '📇' },
+  workspaces: { label: 'Workspaces', icon: '🪟' },
   runbooks: { label: 'Runbooks', icon: '📖' },
   jobs: { label: 'Scheduled', icon: '🗓️' },
   security: { label: 'Security', icon: '🛡️' },

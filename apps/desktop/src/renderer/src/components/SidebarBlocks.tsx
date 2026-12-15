@@ -130,7 +130,9 @@ export function WorkspacesBlock({ limit = BLOCK_LIMIT }: { readonly limit?: numb
           onClick={() => open(ws.id)}
         >
           <span className="min-w-0 flex-1 truncate">{ws.name}</span>
-          <span className="text-subtle shrink-0 text-[10px]">{ws.tabs.length}</span>
+          <span className="text-subtle shrink-0 text-[10px]" title={t('ws.servers', { n: ws.hostIds.length })}>
+            {ws.hostIds.length}
+          </span>
         </button>
       ))}
     </>

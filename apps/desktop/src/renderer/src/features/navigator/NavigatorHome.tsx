@@ -6,7 +6,7 @@ import { McpPanel } from '../../components/McpPanel'
 import { RemotePanel } from '../../components/RemotePanel'
 import { SnippetsView } from '../../components/SnippetsView'
 import { TunnelsModal } from '../../components/TunnelsModal'
-import { WorkspacesModal } from '../../components/WorkspacesModal'
+import { WorkspacesPage } from '../../components/WorkspacesPage'
 import { useSettingsStore } from '../../stores/settings'
 import { useUiStore } from '../../stores/ui'
 import { DashboardView } from '../dashboard/DashboardView'
@@ -77,7 +77,7 @@ function NavigatorHome({ active }: { active: boolean }) {
       )}
       {section === 'workspaces' && (
         <Section hidden={!active} icon="🪟" title={t('ws.title')}>
-          <WorkspacesModal embedded />
+          <WorkspacesPage active={active} />
         </Section>
       )}
       {section === 'history' && (
@@ -127,7 +127,7 @@ function WorkbenchHome({ active }: { active: boolean }) {
       )}
       {page === 'workspaces' && (
         <Section hidden={!active} icon="🪟" title={t('ws.title')}>
-          <WorkspacesModal embedded />
+          <WorkspacesPage active={active} />
         </Section>
       )}
       {page === 'remote' && (

@@ -10,17 +10,9 @@ export interface HostCluster {
   hostIds: string[]
 }
 
-/** Các hostId (SSH) mà 1 workspace tham chiếu — gom từ pane terminal kind='host' + tab sftp. */
+/** Các hostId (SSH, còn tồn tại) của 1 workspace — danh sách server của nhóm (bản cũ suy từ tab khi đọc). */
 export function workspaceHostIds(ws: Workspace, sshHostIds: Set<string>): string[] {
-  const ids = new Set<string>()
-  for (const tab of ws.tabs) {
-    if (tab.kind === 'terminal') {
-      for (const pane of tab.panes) if (pane.kind === 'host' && sshHostIds.has(pane.hostId)) ids.add(pane.hostId)
-    } else if (tab.kind === 'sftp') {
-      if (sshHostIds.has(tab.hostId)) ids.add(tab.hostId)
-    }
-  }
-  return [...ids]
+  return ws.hostIds.filter((id) => sshHostIds.has(id))
 }
 
 /** Chip chọn nhanh theo NHÓM / WORKSPACE (mỗi cụm có ≥1 host SSH trong `hosts`). Dùng chung

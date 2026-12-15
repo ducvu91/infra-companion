@@ -5,6 +5,45 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.11.1] — 2026-12-15
+
+### Changed
+
+- **Inventory is now a page of server cards.** Six totals sit at the top: servers, Linux/Unix machines inventoried with the most common OS, Windows (RDP) hosts, CPU cores, memory and storage. Each machine gets a card with its address and OS, a drawing coloured by what it runs (app, web, database or cache, guessed from its software), bars for CPU, memory and disk, and the main software it runs, such as Nginx, PHP, Tomcat, MySQL or Redis.
+  - **A status on every card.** Online, Warning (CPU, memory or disk over the limit, or a reboot is required), Offline (Monitoring cannot reach it, or the last collection failed), Collected some time ago, or Not collected.
+  - **Live numbers when Monitoring runs.** While Monitoring measures a host, its card shows Monitoring's CPU, memory and disk. Otherwise it shows the numbers from the last collection, with load per core in place of CPU.
+  - **Filters** by status, OS and group, next to the search you already had. Cards come 12 to a page.
+  - **Click a card for its details:** system, network, every piece of software with its version, and what changed since the previous collection. From there, or from the ⋯ menu on the card, you can collect it again, open a terminal or remove it from inventory.
+  - **Table** keeps the previous table, with changed cells in yellow.
+- **Collection reads a little more:** available memory, load average and the total size of local disks. CSV export gains a `disk_total_mb` column at the end. Machines collected before this version show their storage once you collect them again.
+- **Processes (top) is redesigned, and opens only as a tab.** The top of the page shows the machine: OS, uptime, cores, and cards for CPU, memory and the `/` disk.
+  - **Real CPU usage for the machine.** It is measured between two scans, like `top`, and drawn as a small line. The per-process CPU% still comes from `ps`, which is an average since the process started.
+  - **CPU and memory by user** as two rings, plus a count of processes by state: running, sleeping, stopped, and waiting on I/O or zombie when there are any. Click a state to list only those processes.
+  - **Tabs** for CPU, RAM, By user and Tree, with the filter and auto-refresh every 5 seconds next to them.
+  - **Click a process for its details:** the full command line, parent, state, start time, threads, memory and the systemd service it belongs to. A Threads tab lists the busiest threads with their hex id, to match a Java thread dump. An Open files tab lists files, sockets and pipes, or says that you need to log in as that user or root to see them. The app does not read the process's environment, which often holds passwords.
+  - **Actions:** Terminate (TERM), Kill (-9), and Restart service when the process belongs to a systemd service. Each one asks first.
+  - **Machine trend** for CPU and memory while the page is open, up to one hour.
+- **A workspace is now a group of servers, and Workspaces opens as a tab.** Give a group a name and a description, and pick its servers from your SSH hosts, grouped as in the sidebar. Saving the tabs you have open as the group's layout is optional.
+  - **Each group shows its health:** how many servers are online, in warning or offline, the average CPU, memory and disk, and the first few servers with a status dot. Numbers come from Monitoring when a server is being monitored, otherwise from its last Inventory collection.
+  - **Monitor the group** adds all its servers to Monitoring. Groups that are already being monitored keep running.
+  - **Open** brings back the saved layout. A group without one opens a terminal per server, and asks first when that is more than five tabs.
+  - **The panel on the right** shows the selected group: description, status, layout, average resources and the server list, with a button to open a terminal on each server. Cards or a table, sorted by newest, name or number of servers.
+  - **Workspaces you saved before keep working:** their servers are read from their saved tabs.
+- **Docker is redesigned as a dashboard.** The top of the page counts containers by state (running, needs a look, paused, stopped; click one to filter) and shows how much of the machine Docker uses: CPU as a share of all cores, and memory against the machine's total from `docker info`. It refreshes every 15 seconds while the tab is visible, which you can turn off.
+  - **Containers** are grouped by compose project, each group with its CPU and memory and buttons to start, stop or restart the whole project. Groups fold away. A second view is one sortable table. Tick several containers to start, stop or restart them in one go. Each row shows state, uptime, health, ports, CPU and memory.
+  - **Click a container for its details:** ports and whether they are open to every address or only one, networks, mounts, compose project and folder, processes, and network and disk I/O.
+  - **Compose** draws your projects around the Docker host, each with its services, and the lines show which projects are running, partly running or have a problem. The panel of a project shows its folder and compose file, its containers, and its connections: which host port leads to which service, and which service waits for which (from `depends_on`). Below are charts for Docker's CPU and memory while the page is open, containers by project and containers by state.
+  - **Images, Volumes and Networks** each have a tab that shows which containers use what, and what nothing uses.
+  - **Create container** builds a `docker run` command from a short form (image, name, ports, environment, volumes, restart policy, network), copies it and opens a terminal to the host for you to run. The ⋯ menu of a project copies `docker compose logs -f` or `pull` and `up -d` for it the same way. The app does not run these itself.
+  - **Logs** open in a panel docked at the bottom, so the list stays in view while you read or follow them.
+  - **Whole fleet scans only the hosts you pick**, instead of every host at once. Pick them one by one, by group, by workspace, or with "Hosts with Docker", which selects the hosts where an earlier scan found Docker. The app remembers which hosts have Docker on this computer, including from viewing one host, and dims the hosts that do not.
+  - Listing containers no longer asks Docker to work out each container's disk size, which slowed `docker ps` on hosts with large containers.
+
+### Fixed
+
+- The count of inventoried hosts included hosts you had deleted, so it could read 10/10 while a host had never been collected.
+- The confirmation for killing a process had a button labelled "Delete". It now says which signal it sends.
+
 ## [0.11.0] — 2026-12-14
 
 ### Changed

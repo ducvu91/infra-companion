@@ -74,7 +74,7 @@ export const TOOL_CATEGORIES: ReadonlyArray<{ id: ToolCategory; titleKey: I18nKe
 
 export const TOOLS: readonly ToolEntry[] = [
   // --- Phiên làm việc: dùng hằng ngày, giữ trong menu ---
-  { id: 'workspaces', menuKey: 'menu.workspaces', descKey: 'features.dWorkspaces', category: 'session', modal: 'workspaces', common: true },
+  { id: 'workspaces', menuKey: 'menu.workspaces', descKey: 'features.dWorkspaces', category: 'session', tab: 'workspaces', common: true },
   { id: 'snippets', menuKey: 'menu.snippets', descKey: 'features.dSnippets', category: 'session', tab: 'snippets', common: true },
   // Cùng nhóm "dùng hằng ngày khi đang ở terminal" với Snippets/Tunnels/SFTP, nên `common: true`
   // để ở lại menu ⋯ — menu là đường vào duy nhất khi đang trong tab terminal.
@@ -118,7 +118,7 @@ export const TOOLS: readonly ToolEntry[] = [
   // --- Chẩn đoán ---
   // Sổ tay vận hành ở LẠI menu `⋯`: đây là thứ người ta cần đúng lúc đang ở tab terminal
   { id: 'runbooks', menuKey: 'menu.runbooks', descKey: 'features.dRunbooks', category: 'diagnostics', modal: 'runbooks', common: true },
-  { id: 'processes', menuKey: 'menu.processes', descKey: 'features.dProcesses', category: 'diagnostics', modal: 'processes', common: false },
+  { id: 'processes', menuKey: 'menu.processes', descKey: 'features.dProcesses', category: 'diagnostics', tab: 'processes', common: false },
   // Phòng service vẽ trên ảnh nền rộng + cột phải → chỉ mở TAB, không còn bản popup
   { id: 'services', menuKey: 'menu.services', descKey: 'features.dServices', category: 'diagnostics', tab: 'services', common: false },
   { id: 'disk-usage', menuKey: 'menu.diskUsage', descKey: 'features.dDiskUsage', category: 'diagnostics', modal: 'disk-usage', common: false },

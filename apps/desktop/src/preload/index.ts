@@ -317,6 +317,7 @@ const api: InfraApi = {
   hostTools: {
     listProcesses: (hostId, sortBy) => ipcRenderer.invoke(IPC.HTOOLS_PROCS, hostId, sortBy),
     killProcess: (hostId, pid, signal) => ipcRenderer.invoke(IPC.HTOOLS_KILL, hostId, pid, signal),
+    processDetail: (hostId, pid) => ipcRenderer.invoke(IPC.HTOOLS_PROC_DETAIL, hostId, pid),
     listServices: (hostId) => ipcRenderer.invoke(IPC.HTOOLS_SERVICES, hostId),
     serviceAction: (hostId, unit, action) => ipcRenderer.invoke(IPC.HTOOLS_SERVICE_ACTION, hostId, unit, action),
     serviceLogs: (hostId, unit) => ipcRenderer.invoke(IPC.HTOOLS_SERVICE_LOGS, hostId, unit),

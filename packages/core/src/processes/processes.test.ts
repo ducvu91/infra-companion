@@ -2,15 +2,26 @@ import { describe, expect, it } from 'vitest'
 import {
   PROCESS_MAX,
   buildProcessTree,
+  hostCpuPct,
+  isValidPid,
   kernelThreadRoot,
+  parseCpuStatLine,
+  parseEtime,
+  parseProcessDetail,
+  parseProcessScan,
   parseProcesses,
+  processDetailCommand,
   processListCommand,
+  processScanCommand,
+  processStateCounts,
   sortProcesses,
+  systemdUnitFromCgroup,
+  usageByUser,
   type ProcessInfoDto
 } from '@infra/shared'
 
 function proc(pid: number, ppid: number, command: string, over: Partial<ProcessInfoDto> = {}): ProcessInfoDto {
-  return { pid, ppid, user: 'deploy', cpuPct: 0, memPct: 0, rssKb: 1024, elapsed: '01:00', command, ...over }
+  return { pid, ppid, user: 'deploy', state: 'S', cpuPct: 0, memPct: 0, rssKb: 1024, elapsed: '01:00', command, ...over }
 }
 
 /** `pid(depth)` cho từng dòng — đủ để đọc cả hình dạng cây trong một dòng assert. */
@@ -21,7 +32,7 @@ function shape(rows: ReturnType<typeof buildProcessTree>): string[] {
 describe('processListCommand', () => {
   it('lấy cả máy kèm PID cha, không cắt và không sắp xếp trên server', () => {
     const cmd = processListCommand()
-    expect(cmd).toBe('ps -eo pid=,ppid=,user=,pcpu=,pmem=,rss=,etime=,comm=')
+    expect(cmd).toBe('ps -eo pid=,ppid=,user=,stat=,pcpu=,pmem=,rss=,etime=,comm=')
     // `| head` làm tổng theo user và cây cha–con sai mà không ai biết
     expect(cmd).not.toMatch(/head|--sort/)
     // Chạy qua host có login script: không $(), $? hay heredoc
@@ -34,28 +45,30 @@ describe('processListCommand', () => {
 })
 
 describe('parseProcesses', () => {
-  it('đọc được PID cha và lệnh có khoảng trắng', () => {
+  it('đọc được PID cha, trạng thái và lệnh có khoảng trắng', () => {
     const out = parseProcesses(
       [
-        '      1       0 root      0.0  0.1  11234 12-03:04:05 systemd',
-        '    812       1 deploy   12.5  3.4 204800    02:11:09 node',
-        '   9001     812 www-data  0.3  0.0   2048       00:42 Web Content',
+        '      1       0 root     Ss    0.0  0.1  11234 12-03:04:05 systemd',
+        '    812       1 deploy   Rl+  12.5  3.4 204800    02:11:09 node',
+        '   9001     812 www-data S<    0.3  0.0   2048       00:42 Web Content',
         ''
       ].join('\n')
     )
     expect(out).toEqual([
-      { pid: 1, ppid: 0, user: 'root', cpuPct: 0, memPct: 0.1, rssKb: 11234, elapsed: '12-03:04:05', command: 'systemd' },
-      { pid: 812, ppid: 1, user: 'deploy', cpuPct: 12.5, memPct: 3.4, rssKb: 204800, elapsed: '02:11:09', command: 'node' },
-      { pid: 9001, ppid: 812, user: 'www-data', cpuPct: 0.3, memPct: 0, rssKb: 2048, elapsed: '00:42', command: 'Web Content' }
+      { pid: 1, ppid: 0, user: 'root', state: 'Ss', cpuPct: 0, memPct: 0.1, rssKb: 11234, elapsed: '12-03:04:05', command: 'systemd' },
+      { pid: 812, ppid: 1, user: 'deploy', state: 'Rl+', cpuPct: 12.5, memPct: 3.4, rssKb: 204800, elapsed: '02:11:09', command: 'node' },
+      { pid: 9001, ppid: 812, user: 'www-data', state: 'S<', cpuPct: 0.3, memPct: 0, rssKb: 2048, elapsed: '00:42', command: 'Web Content' }
     ])
   })
 
   it('bỏ qua dòng không đúng dạng (banner của login script, lỗi của ps)', () => {
-    const out = parseProcesses(['Last login: Mon', 'ps: unknown option', '  7   1 root 0.0 0.0 0 00:01 kworker/0:1'].join('\n'))
+    const out = parseProcesses(['Last login: Mon', 'ps: unknown option', '  7   1 root I 0.0 0.0 0 00:01 kworker/0:1'].join('\n'))
     expect(out.map((p) => p.pid)).toEqual([7])
   })
 
-  it('dòng thiếu cột PPID (output kiểu cũ) không được đọc lệch cột', () => {
+  it('dòng thiếu cột (output kiểu cũ) không được đọc lệch cột', () => {
+    // thiếu STAT: nếu parse nhầm thì STAT thành "12.5" và RSS thành thời gian
+    expect(parseProcesses('  812   1 deploy 12.5 3.4 204800 02:11:09 node')).toEqual([])
     // 7 cột thay vì 8: nếu parse nhầm thì user sẽ thành "0.0" và cpu thành rss
     expect(parseProcesses('  812 deploy 12.5 3.4 204800 02:11:09 node')).toEqual([])
   })
@@ -185,5 +198,205 @@ describe('kernelThreadRoot', () => {
     expect(kernelThreadRoot([proc(1, 0, 'node'), proc(2, 1, 'sh')])).toBeNull()
     expect(kernelThreadRoot([proc(1, 0, 'tini'), proc(2, 0, 'nginx')])).toBeNull()
     expect(kernelThreadRoot([])).toBeNull()
+  })
+})
+
+// ───────────────────────── Trang Tiến trình: quét cả máy + chi tiết ─────────────────────────
+
+const SCAN_OUT = [
+  'Last login: Mon Dec 14 08:00:01 2026 from 10.20.30.40',
+  '@@PS',
+  '      1       0 root     Ss    0.0  0.1  11234 12-03:04:05 systemd',
+  '    812       1 deploy   Rl   12.5  3.4 204800    02:11:09 java',
+  '    813       1 deploy   D     0.1  0.2   4096       05:00 rsync',
+  '    900       1 root     Z     0.0  0.0      0       01:00 defunct',
+  '@@OS',
+  'PRETTY_NAME="AlmaLinux 9.3 (Shamrock Pink)"',
+  '@@UP',
+  '3628800.55 7000000.12',
+  '1.52 1.10 0.98 2/345 12345',
+  '@@CPU',
+  '8',
+  '@@STAT',
+  'cpu  4705 356 584 3699176 23060 0 277 0 0 0',
+  '@@MEM',
+  'MemTotal:       16303428 kB',
+  'MemAvailable:    8151714 kB',
+  '@@DISK',
+  '/dev/mapper/almalinux-root 104806400 52403200 52403200 50% /',
+  ''
+].join('\n')
+
+describe('processScanCommand / parseProcessScan', () => {
+  it('một lệnh, chạy được qua login script, ps đứng đầu và giữ stderr', () => {
+    const cmd = processScanCommand()
+    expect(cmd).not.toMatch(/\$\(|\$\?|<</)
+    expect(cmd).not.toMatch(/["']/)
+    expect(cmd.startsWith(`echo @@PS; ${processListCommand()};`)).toBe(true)
+  })
+
+  it('đọc tiến trình và thông tin máy, bỏ banner của login script', () => {
+    const { processes, host } = parseProcessScan(SCAN_OUT)
+    expect(processes.map((p) => `${p.pid}:${p.state}`)).toEqual(['1:Ss', '812:Rl', '813:D', '900:Z'])
+    expect(host).toEqual({
+      os: 'AlmaLinux 9.3 (Shamrock Pink)',
+      uptimeSec: 3628800,
+      load1: 1.52,
+      cpuCount: 8,
+      cpuStat: [4705 + 356 + 584 + 3699176 + 23060 + 0 + 277 + 0, 3699176 + 23060],
+      memTotalKb: 16303428,
+      memAvailKb: 8151714,
+      diskTotalKb: 104806400,
+      diskUsedKb: 52403200
+    })
+  })
+
+  it('server trả kiểu cũ (chỉ có ps) vẫn đọc được tiến trình', () => {
+    const { processes, host } = parseProcessScan('  812   1 deploy Rl 12.5 3.4 204800 02:11:09 java\n')
+    expect(processes.map((p) => p.pid)).toEqual([812])
+    expect(host).toBeNull()
+  })
+
+  it('khúc thiếu (container không có df, /proc/stat lạ) thành null, không làm hỏng cả lượt', () => {
+    const { host } = parseProcessScan('@@PS\n  2   0 root S 0 0 0 01:00 kthreadd\n@@STAT\nintr 123\n@@DISK\n')
+    expect(host).toMatchObject({ cpuStat: null, diskTotalKb: null, diskUsedKb: null, os: null, memTotalKb: null })
+  })
+})
+
+describe('parseCpuStatLine / hostCpuPct', () => {
+  it('CPU% là phần không nhàn giữa hai lần đọc; iowait tính là nhàn', () => {
+    const a = parseCpuStatLine('cpu  100 0 100 700 100 0 0 0 0 0')!
+    const b = parseCpuStatLine('cpu  200 0 200 1300 300 0 0 0 0 0')!
+    expect(a).toEqual([1000, 800])
+    // tổng +1000, nhàn +800 → 20%
+    expect(hostCpuPct(a, b)).toBe(20)
+  })
+
+  it('không đủ hai lần đọc hoặc bộ đếm quay lại thì không đoán', () => {
+    expect(hostCpuPct(null, [10, 5])).toBeNull()
+    expect(hostCpuPct([1000, 800], [500, 400])).toBeNull()
+    expect(hostCpuPct([1000, 800], [1000, 800])).toBeNull()
+    expect(parseCpuStatLine('cpu0 1 2 3 4')).toBeNull()
+  })
+})
+
+describe('processStateCounts / usageByUser', () => {
+  it('đếm theo chữ đầu của STAT; I (luồng nhân nhàn) là đang ngủ', () => {
+    const list = ['R', 'Rl', 'S', 'Ss', 'I<', 'D', 'T', 't', 'Z'].map((state, i) => proc(i + 2, 1, 'x', { state }))
+    expect(processStateCounts(list)).toEqual({ total: 9, running: 2, sleeping: 3, blocked: 1, stopped: 2, zombie: 1 })
+  })
+
+  it('cộng CPU / RAM / RSS theo user, xếp theo cột đang chọn', () => {
+    const list = [
+      proc(10, 1, 'java', { user: 'deploy', cpuPct: 4.1, memPct: 30, rssKb: 3_000_000 }),
+      proc(11, 1, 'java', { user: 'deploy', cpuPct: 0.7, memPct: 5.4, rssKb: 500_000 }),
+      proc(12, 1, 'sshd', { user: 'root', cpuPct: 9.7, memPct: 1, rssKb: 10_000 })
+    ]
+    expect(usageByUser(list, 'cpu')).toEqual([
+      { user: 'root', count: 1, cpuPct: 9.7, memPct: 1, rssKb: 10_000 },
+      { user: 'deploy', count: 2, cpuPct: 4.8, memPct: 35.4, rssKb: 3_500_000 }
+    ])
+    expect(usageByUser(list, 'mem').map((u) => u.user)).toEqual(['deploy', 'root'])
+  })
+})
+
+describe('parseEtime / isValidPid', () => {
+  it('etime của ps ra giây', () => {
+    expect(parseEtime('00:42')).toBe(42)
+    expect(parseEtime('02:11:09')).toBe(2 * 3600 + 11 * 60 + 9)
+    expect(parseEtime('12-03:04:05')).toBe(12 * 86400 + 3 * 3600 + 4 * 60 + 5)
+    expect(parseEtime('abc')).toBeNull()
+  })
+
+  it('PID đi thẳng vào dòng lệnh nên chỉ nhận số nguyên hợp lệ', () => {
+    expect(isValidPid(812)).toBe(true)
+    for (const bad of [0, 1, -5, 1.5, Number.NaN, '812', '812; rm -rf /', 5_000_000]) expect(isValidPid(bad)).toBe(false)
+    expect(processDetailCommand(1)).toBeNull()
+    expect(processDetailCommand('812; reboot' as unknown as number)).toBeNull()
+  })
+})
+
+describe('processDetailCommand / parseProcessDetail', () => {
+  it('chỉ đọc, chạy được qua login script, không đọc biến môi trường', () => {
+    const cmd = processDetailCommand(812)!
+    expect(cmd).not.toMatch(/\$\(|\$\?|<</)
+    expect(cmd).not.toMatch(/["']/)
+    expect(cmd).not.toMatch(/environ/)
+    expect(cmd).not.toMatch(/\bkill\b|\brm\b/)
+    expect(cmd).toContain('-p 812')
+  })
+
+  const DETAIL = [
+    '@@INFO',
+    '  812     1 deploy   Sl    48   0  4.8 35.4 1468000 9800000 26:55 /usr/bin/java -Xmx4g -jar /opt/app/app.jar --port 8080',
+    '@@CG',
+    '11:cpuset:/',
+    '1:name=systemd:/system.slice/app.service',
+    '@@THR',
+    '  812  0.0 Sl   java',
+    '  830  3.9 Rl   http-nio-8080-e',
+    '  831  0.4 Sl   GC Thread#0',
+    '@@FDN',
+    '57',
+    '@@FD',
+    'total 0',
+    'lr-x------ 1 deploy deploy 64 Dec 14 08:00 0 -> /dev/null',
+    'l-wx------ 1 deploy deploy 64 Dec 14 08:00 1 -> /var/log/app/out.log',
+    'lrwx------ 1 deploy deploy 64 Dec 14 08:00 5 -> socket:[123456]',
+    'lr-x------ 1 deploy deploy 64 Dec 14 08:00 6 -> pipe:[777]',
+    'lrwx------ 1 deploy deploy 64 Dec 14 08:00 7 -> anon_inode:[eventpoll]',
+    ''
+  ].join('\n')
+
+  it('đọc thông tin, dòng lệnh đầy đủ, service, luồng nặng nhất trước và file đang mở', () => {
+    const d = parseProcessDetail(DETAIL)!
+    expect(d).toMatchObject({
+      pid: 812,
+      ppid: 1,
+      user: 'deploy',
+      state: 'Sl',
+      threads: 48,
+      nice: '0',
+      cpuPct: 4.8,
+      memPct: 35.4,
+      rssKb: 1468000,
+      vszKb: 9800000,
+      elapsed: '26:55',
+      args: '/usr/bin/java -Xmx4g -jar /opt/app/app.jar --port 8080',
+      unit: 'app.service',
+      fdCount: 57,
+      fdDenied: false
+    })
+    expect(d.threadList.map((x) => x.name)).toEqual(['http-nio-8080-e', 'GC Thread#0', 'java'])
+    expect(d.fds.map((f) => `${f.fd}:${f.kind}`)).toEqual(['0:device', '1:file', '5:socket', '6:pipe', '7:other'])
+  })
+
+  it('thiếu quyền đọc /proc/PID/fd thì báo thiếu quyền, không phải "0 file"', () => {
+    const d = parseProcessDetail(
+      ['@@INFO', '  900  1 admin S 1 0 0.0 0.1 2048 9000 01:00 sleep 100', '@@FDN', '0', '@@FD', "ls: cannot open directory '/proc/900/fd': Permission denied"].join('\n')
+    )!
+    expect(d.fdDenied).toBe(true)
+    expect(d.fdCount).toBeNull()
+    expect(d.fds).toEqual([])
+    expect(d.unit).toBeNull()
+  })
+
+  it('tiến trình đã thoát (ps không in gì) thì null', () => {
+    expect(parseProcessDetail('@@INFO\n@@CG\n@@THR\n@@FDN\n0\n@@FD\n')).toBeNull()
+  })
+})
+
+describe('systemdUnitFromCgroup', () => {
+  it('cgroup v1 và v2', () => {
+    expect(systemdUnitFromCgroup('12:memory:/system.slice/nginx.service\n1:name=systemd:/system.slice/nginx.service')).toBe('nginx.service')
+    expect(systemdUnitFromCgroup('0::/system.slice/php-fpm.service')).toBe('php-fpm.service')
+  })
+
+  it('phiên đăng nhập, container hay không có systemd thì không có service để khởi động lại', () => {
+    expect(systemdUnitFromCgroup('0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.service')).toBeNull()
+    expect(systemdUnitFromCgroup('1:name=systemd:/user.slice/user-1000.slice/session-3.scope')).toBeNull()
+    expect(systemdUnitFromCgroup('0::/system.slice/docker-0123abcd.scope')).toBeNull()
+    expect(systemdUnitFromCgroup('0::/')).toBeNull()
+    expect(systemdUnitFromCgroup('')).toBeNull()
   })
 })

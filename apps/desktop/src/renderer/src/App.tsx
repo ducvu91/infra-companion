@@ -22,7 +22,6 @@ import { BottomPanel } from './components/workbench/BottomPanel'
 import { NotificationsModal } from './components/NotificationsModal'
 import { HttpChecksModal } from './components/HttpChecksModal'
 import { ClientImportModal } from './components/ClientImportModal'
-import { InventoryModal } from './components/InventoryModal'
 import { RunbooksModal } from './components/RunbooksModal'
 import { JobsModal } from './components/JobsModal'
 import { SecurityAuditModal } from './components/SecurityAuditModal'
@@ -53,7 +52,6 @@ import { ReloadGuardModal } from './components/ReloadGuardModal'
 import { RecordingsModal } from './components/RecordingsModal'
 import { SettingsModal } from './components/SettingsModal'
 import { HelpModal, type HelpTab } from './components/HelpModal'
-import { WorkspacesModal } from './components/WorkspacesModal'
 import { PluginsModal } from './components/PluginsModal'
 import { PluginPanelModal } from './components/PluginPanelModal'
 import { AiExplainPanel } from './components/AiExplainPanel'
@@ -83,7 +81,6 @@ import { useFontsStore } from './stores/fonts'
 import { useWatcherStore } from './stores/watcher'
 import { useReplicationStore } from './stores/replication'
 import { useVaultStore } from './stores/vault'
-import { ProcessesModal } from './components/ProcessesModal'
 import { ReplicationModal } from './components/ReplicationModal'
 import { CompareModal } from './components/CompareModal'
 import { HostMapModal } from './components/HostMapModal'
@@ -475,7 +472,7 @@ export default function App() {
           run: () => goToSection(item.id)
         }))
       : []),
-    { id: 'open-workspaces', label: t('menu.workspaces'), run: () => setModal('workspaces') },
+    { id: 'open-workspaces', label: t('menu.workspaces'), run: () => useTabsStore.getState().openToolTab('workspaces') },
     { id: 'open-bulk', label: t('menu.bulk'), run: () => useTabsStore.getState().openToolTab('bulk') },
     { id: 'open-monitor', label: t('menu.monitor'), run: () => setModal('monitor') },
     { id: 'open-notifications', label: t('menu.notifications'), run: () => setModal('notifications') },
@@ -503,12 +500,7 @@ export default function App() {
     { id: 'open-security', label: t('menu.security'), run: () => setModal('security') },
     { id: 'open-folder-sync', label: t('menu.folderSync'), run: () => useTabsStore.getState().openToolTab('folder-sync') },
     { id: 'open-monitor-tab', label: `📊 ${t('monitor.openInTab')}`, run: () => useTabsStore.getState().openMonitorTab() },
-    { id: 'open-processes', label: t('menu.processes'), run: () => setModal('processes') },
-    {
-      id: 'open-processes-tab',
-      label: `📋 ${t('procs.title')} — ${t('tabs.openInTab')}`,
-      run: () => useTabsStore.getState().openToolTab('processes')
-    },
+    { id: 'open-processes', label: t('menu.processes'), run: () => useTabsStore.getState().openToolTab('processes') },
     { id: 'open-services', label: t('menu.services'), run: () => useTabsStore.getState().openToolTab('services') },
     { id: 'open-compare', label: t('menu.compare'), run: () => setModal('compare') },
     { id: 'open-compare-tab', label: `🔍 ${t('compare.openInTab')}`, run: () => useTabsStore.getState().openCompareTab() },
@@ -717,7 +709,6 @@ export default function App() {
       {modal === 'notifications' && <NotificationsModal onClose={() => setModal(null)} />}
       {modal === 'http-checks' && <HttpChecksModal onClose={() => setModal(null)} />}
       {modal === 'client-import' && <ClientImportModal onClose={() => setModal(null)} />}
-      {modal === 'inventory' && <InventoryModal onClose={() => setModal(null)} />}
       {modal === 'runbooks' && <RunbooksModal onClose={() => setModal(null)} />}
       {modal === 'jobs' && <JobsModal onClose={() => setModal(null)} />}
       {modal === 'security' && <SecurityAuditModal onClose={() => setModal(null)} />}
@@ -743,9 +734,7 @@ export default function App() {
       {modal === 'pkg-updates' && <PackageUpdatesModal onClose={() => setModal(null)} />}
       {modal === 'recordings' && <RecordingsModal onClose={() => setModal(null)} />}
       {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} />}
-      {modal === 'workspaces' && <WorkspacesModal onClose={() => setModal(null)} />}
       {modal === 'plugins' && <PluginsModal onClose={() => setModal(null)} />}
-      {modal === 'processes' && <ProcessesModal onClose={() => setModal(null)} />}
       {modal === 'replication' && <ReplicationModal onClose={() => setModal(null)} />}
       {modal === 'compare' && <CompareModal onClose={() => setModal(null)} />}
       {modal === 'hostmap' && <HostMapModal onClose={() => setModal(null)} />}

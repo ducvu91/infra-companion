@@ -155,6 +155,7 @@ export const IPC = {
   INFRAMAP_SAVE_CONFIG: 'infra-map:save-config',
   INFRAMAP_EXPORT_SVG: 'infra-map:export-svg',
   HTOOLS_KILL: 'htools:kill',
+  HTOOLS_PROC_DETAIL: 'htools:proc-detail',
   HTOOLS_SERVICES: 'htools:services',
   HTOOLS_SERVICE_ACTION: 'htools:service-action',
   HTOOLS_SERVICE_LOGS: 'htools:service-logs',

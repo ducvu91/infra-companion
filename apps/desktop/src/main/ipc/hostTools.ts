@@ -4,15 +4,19 @@ import {
   IPC,
   PROCESS_MAX,
   countServiceTones,
-  parseProcesses,
+  isValidPid,
+  parseProcessDetail,
+  parseProcessScan,
   parseServiceScan,
-  processListCommand,
+  processDetailCommand,
+  processScanCommand,
   serviceActionCommand,
   serviceLogsCommand,
   serviceScanCommand,
   sortProcesses,
   trendPointFrom,
   type HostExecResultDto,
+  type ProcDetailResultDto,
   type ProcListResultDto,
   type ServiceActionDto,
   type ServiceListResultDto
@@ -57,12 +61,13 @@ function toExecDto(res: ExecOnceResult): HostExecResultDto {
 export function registerHostToolsIpc(): void {
   ipcMain.handle(IPC.HTOOLS_PROCS, async (event, hostId: string, sortBy: 'cpu' | 'mem'): Promise<ProcListResultDto> => {
     // Lấy CẢ MÁY (kèm PID cha): cây cha–con và tổng theo user chỉ đúng khi có đủ. Sắp xếp và cắt
-    // làm bằng hàm thuần ở `@infra/shared` thay vì `--sort | head` trên server.
-    const res = await runOnHost(event, hostId, processListCommand())
+    // làm bằng hàm thuần ở `@infra/shared` thay vì `--sort | head` trên server. Cùng lượt đọc luôn
+    // OS / uptime / /proc/stat / RAM / đĩa cho đầu trang (processScanCommand).
+    const res = await runOnHost(event, hostId, processScanCommand())
     if (res.status === 'error') return { ok: false, processes: [], total: 0, error: res.error }
-    const all = parseProcesses(res.stdout)
+    const { processes: all, host } = parseProcessScan(res.stdout)
     if (all.length === 0 && res.stderr.trim()) return { ok: false, processes: [], total: 0, error: res.stderr.trim() }
-    return { ok: true, processes: sortProcesses(all, sortBy === 'mem' ? 'mem' : 'cpu').slice(0, PROCESS_MAX), total: all.length }
+    return { ok: true, processes: sortProcesses(all, sortBy === 'mem' ? 'mem' : 'cpu').slice(0, PROCESS_MAX), total: all.length, host }
   })
 
   ipcMain.handle(
@@ -73,6 +78,17 @@ export function registerHostToolsIpc(): void {
       return toExecDto(await runOnHost(event, hostId, `kill -${sig} ${pid}`))
     }
   )
+
+  ipcMain.handle(IPC.HTOOLS_PROC_DETAIL, async (event, hostId: string, pid: number): Promise<ProcDetailResultDto> => {
+    // Chỉ đọc; PID kiểm ở đây (đi thẳng vào dòng lệnh) — processDetailCommand trả null nếu sai.
+    const cmd = isValidPid(pid) ? processDetailCommand(pid) : null
+    if (!cmd) return { ok: false, error: 'PID không hợp lệ' }
+    const res = await runOnHost(event, hostId, cmd)
+    if (res.status === 'error') return { ok: false, error: res.error }
+    const detail = parseProcessDetail(res.stdout)
+    if (!detail) return { ok: false, error: res.stderr.trim() || 'Tiến trình không còn chạy' }
+    return { ok: true, detail }
+  })
 
   ipcMain.handle(IPC.HTOOLS_SERVICES, async (event, hostId: string): Promise<ServiceListResultDto> => {
     // Một lệnh lấy cả service lẫn OS / uptime / load / RAM / ổ đĩa (xem serviceScanCommand).

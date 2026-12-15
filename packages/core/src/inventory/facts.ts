@@ -17,8 +17,12 @@ const SECTIONS: Array<[key: string, cmd: string]> = [
   ['kernel', 'uname -r 2>/dev/null'],
   ['arch', 'uname -m 2>/dev/null'],
   ['cpu', 'nproc 2>/dev/null'],
-  ['mem', 'grep MemTotal /proc/meminfo 2>/dev/null'],
+  // Không quote, không '|' trong mẫu grep: mỗi hop login-script bọc thêm một lớp quote (CLAUDE.md §4)
+  ['mem', 'grep Mem /proc/meminfo 2>/dev/null'],
+  ['load', 'cat /proc/loadavg 2>/dev/null'],
   ['disk', 'df -P / 2>/dev/null'],
+  // Mọi phân vùng cục bộ: tổng dung lượng cho ô "Tổng lưu trữ" (parser chỉ giữ thiết bị /dev/…)
+  ['disks', 'df -P -l 2>/dev/null'],
   ['uptime', 'cat /proc/uptime 2>/dev/null'],
   ['ip', 'hostname -I 2>/dev/null'],
   ['ports', 'ss -tlnH 2>/dev/null || netstat -tln 2>/dev/null'],
@@ -68,6 +72,25 @@ function pickVersion(s: string | null): string | null {
   return m ? m[0] : null
 }
 
+/**
+ * Tổng dung lượng các phân vùng cục bộ từ `df -P -l` (cột 2 = số khối 1024 byte). Chỉ giữ thiết bị
+ * `/dev/…` (bỏ tmpfs, devtmpfs, overlay của Docker) trừ `/dev/loop*` (snap gắn squashfs), và đếm mỗi
+ * thiết bị MỘT lần: bind mount lặp lại cùng thiết bị ở nhiều chỗ.
+ */
+function sumLocalDisks(out: string | undefined): number | null {
+  const seen = new Set<string>()
+  let kb = 0
+  for (const line of (out ?? '').split('\n').slice(1)) {
+    const cols = line.trim().split(/\s+/)
+    const dev = cols[0] ?? ''
+    const blocks = Number(cols[1])
+    if (!dev.startsWith('/dev/') || dev.startsWith('/dev/loop') || !Number.isFinite(blocks) || seen.has(dev)) continue
+    seen.add(dev)
+    kb += blocks
+  }
+  return seen.size > 0 ? Math.round(kb / 1024) : null
+}
+
 export function parseFacts(stdout: string): HostFactsDto {
   const sec = splitSections(stdout)
   const facts = emptyFacts()
@@ -89,12 +112,18 @@ export function parseFacts(stdout: string): HostFactsDto {
 
   const mem = (sec['mem'] ?? '').match(/MemTotal:\s+(\d+)\s*kB/i)
   facts.memTotalMb = mem ? Math.round(Number(mem[1]) / 1024) : null
+  const avail = (sec['mem'] ?? '').match(/MemAvailable:\s+(\d+)\s*kB/i)
+  facts.memAvailMb = avail ? Math.round(Number(avail[1]) / 1024) : null
+
+  const load = Number((sec['load'] ?? '').trim().split(/\s+/)[0])
+  facts.load1 = (sec['load'] ?? '').trim() !== '' && Number.isFinite(load) && load >= 0 ? load : null
 
   // df -P: dòng 2, cột 5 là "45%"
   const dfLine = (sec['disk'] ?? '').split('\n').slice(1).find((l) => l.trim().length > 0)
   const dfCols = dfLine?.trim().split(/\s+/) ?? []
   const pct = dfCols.find((c) => /^\d+%$/.test(c))
   facts.diskRootPct = pct ? Number(pct.slice(0, -1)) : null
+  facts.diskTotalMb = sumLocalDisks(sec['disks'])
 
   const up = Number((sec['uptime'] ?? '').trim().split(/\s+/)[0])
   facts.uptimeSec = Number.isFinite(up) && up > 0 ? Math.floor(up) : null
@@ -174,7 +203,9 @@ export function factsToCsv(rows: ReadonlyArray<{ label: string; hostId: string; 
     'virt',
     'reboot_required',
     ...VERSION_KEYS,
-    'collected_at'
+    'collected_at',
+    // Cột thêm sau: để CUỐI cho script đọc theo vị trí cột cũ không lệch
+    'disk_total_mb'
   ]
   const lines = [header.join(',')]
   for (const r of rows) {
@@ -195,7 +226,8 @@ export function factsToCsv(rows: ReadonlyArray<{ label: string; hostId: string; 
         f.virt,
         f.rebootRequired ? 'yes' : 'no',
         ...VERSION_KEYS.map((k) => f.versions[k] ?? ''),
-        new Date(r.collectedAt).toISOString()
+        new Date(r.collectedAt).toISOString(),
+        f.diskTotalMb
       ]
         .map(csvCell)
         .join(',')

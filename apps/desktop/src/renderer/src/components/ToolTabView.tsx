@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { AiModal } from './AiModal'
 import { HelpModal } from './HelpModal'
-import { ProcessesModal } from './ProcessesModal'
+import { ProcessesPage } from './ProcessesPage'
 import { ReplicationModal } from './ReplicationModal'
 import { ServicesPage } from './ServicesPage'
 import { TunnelsModal } from './TunnelsModal'
@@ -13,7 +13,8 @@ import { PackageUpdatesModal } from './PackageUpdatesModal'
 import { KnownHostsModal } from './KnownHostsModal'
 import { NotificationsModal } from './NotificationsModal'
 import { HttpChecksModal } from './HttpChecksModal'
-import { InventoryModal } from './InventoryModal'
+import { InventoryPage } from './InventoryPage'
+import { WorkspacesPage } from './WorkspacesPage'
 import { RunbooksModal } from './RunbooksModal'
 import { JobsModal } from './JobsModal'
 import { SecurityAuditModal } from './SecurityAuditModal'
@@ -22,7 +23,7 @@ import { CodexPanel } from './CodexPanel'
 import { McpPanel } from './McpPanel'
 import { SetupView } from './setup/SetupView'
 import { RemotePanel } from './RemotePanel'
-import { DockerPanel } from './DockerPanel'
+import { DockerPage } from './DockerPage'
 import { DbLocksPanel } from './DbLocksPanel'
 import { InfraMapPanel } from './infraMap/InfraMapPanel'
 import { OfficePanel } from './OfficePanel'
@@ -42,7 +43,7 @@ import type { ToolTabKind } from '../stores/tabs'
  */
 const TOOLS: Partial<Record<ToolTabKind, { icon: string; titleKey: I18nKey; render: (active: boolean) => ReactNode }>> = {
   tunnels: { icon: '🔀', titleKey: 'tunnel.title', render: () => <TunnelsModal embedded /> },
-  processes: { icon: '📃', titleKey: 'procs.title', render: () => <ProcessesModal embedded /> },
+  processes: { icon: '📃', titleKey: 'procs.title', render: (active) => <ProcessesPage active={active} /> },
   services: { icon: '🧰', titleKey: 'svc.title', render: (active) => <ServicesPage active={active} /> },
   ai: { icon: '✨', titleKey: 'ai.title', render: () => <AiModal embedded /> },
   replication: { icon: '🔁', titleKey: 'repl.title', render: () => <ReplicationModal embedded /> },
@@ -55,7 +56,8 @@ const TOOLS: Partial<Record<ToolTabKind, { icon: string; titleKey: I18nKey; rend
   'known-hosts': { icon: '🔏', titleKey: 'knownHosts.title', render: () => <KnownHostsModal embedded /> },
   notifications: { icon: '🔔', titleKey: 'events.title', render: () => <NotificationsModal embedded /> },
   'http-checks': { icon: '🌐', titleKey: 'http.title', render: () => <HttpChecksModal embedded /> },
-  inventory: { icon: '📇', titleKey: 'inv.title', render: () => <InventoryModal embedded /> },
+  inventory: { icon: '📇', titleKey: 'inv.title', render: (active) => <InventoryPage active={active} /> },
+  workspaces: { icon: '🪟', titleKey: 'ws.title', render: (active) => <WorkspacesPage active={active} /> },
   runbooks: { icon: '📖', titleKey: 'runbooks.title', render: () => <RunbooksModal embedded /> },
   jobs: { icon: '🗓️', titleKey: 'jobs.title', render: () => <JobsModal embedded /> },
   security: { icon: '🛡️', titleKey: 'sec.title', render: () => <SecurityAuditModal embedded /> },
@@ -65,7 +67,7 @@ const TOOLS: Partial<Record<ToolTabKind, { icon: string; titleKey: I18nKey; rend
   // Cần biết tab có đang hiện không: "giám sát 100%" — rời tab là lệnh kế tiếp đứng chờ
   setup: { icon: '🛠️', titleKey: 'setup.title', render: (active) => <SetupView active={active} /> },
   remote: { icon: '📱', titleKey: 'remote.title', render: () => <RemotePanel /> },
-  docker: { icon: '🐳', titleKey: 'docker.title', render: () => <DockerPanel /> },
+  docker: { icon: '🐳', titleKey: 'docker.title', render: (active) => <DockerPage active={active} /> },
   'db-locks': { icon: '🚦', titleKey: 'dbl.title', render: () => <DbLocksPanel /> },
   // Cần biết tab có đang hiện không: ẩn thì ngừng tính trạng thái + ngừng tự quét (docs/infra-map.md mục 5)
   'infra-map': { icon: '🗺️', titleKey: 'imap.title', render: (active) => <InfraMapPanel active={active} /> },

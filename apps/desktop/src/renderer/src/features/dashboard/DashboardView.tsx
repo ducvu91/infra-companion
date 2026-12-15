@@ -80,12 +80,13 @@ function isToday(ts: number): boolean {
   return ts >= new Date().setHours(0, 0, 0, 0)
 }
 
-/** Tóm tắt workspace "n tab · n pane" — cùng cách tính với WorkspacesModal. */
-function summarize(tabs: WorkspaceTab[], t: ReturnType<typeof useT>): string {
-  const panes = tabs.reduce((n, tab) => n + (tab.kind === 'terminal' ? tab.panes.length : 0), 0)
-  const sftp = tabs.filter((tab) => tab.kind === 'sftp').length
-  const parts = [t('ws.summaryTabs', { n: tabs.length }), t('ws.summaryPanes', { n: panes })]
-  if (sftp > 0) parts.push(t('ws.summarySftp', { n: sftp }))
+/** Tóm tắt workspace "n server · n tab · n pane" — nhóm máy chủ + bố cục đã lưu (nếu có). */
+function summarize(ws: { hostIds: string[]; tabs: WorkspaceTab[] }, t: ReturnType<typeof useT>): string {
+  const parts = [t('ws.servers', { n: ws.hostIds.length })]
+  if (ws.tabs.length > 0) {
+    const panes = ws.tabs.reduce((n, tab) => n + (tab.kind === 'terminal' ? tab.panes.length : 0), 0)
+    parts.push(t('ws.summaryTabs', { n: ws.tabs.length }), t('ws.summaryPanes', { n: panes }))
+  }
   return parts.join(' · ')
 }
 
@@ -223,8 +224,11 @@ export function DashboardView({ active }: { active: boolean }) {
     setQuick('')
   }
 
-  const manageLink = (modal: 'workspaces' | 'tunnels'): ReactNode => (
-    <button className="text-accent flex items-center gap-1 text-[11px] hover:underline" onClick={() => setModal(modal)}>
+  const manageLink = (target: 'workspaces' | 'tunnels'): ReactNode => (
+    <button
+      className="text-accent flex items-center gap-1 text-[11px] hover:underline"
+      onClick={() => (target === 'workspaces' ? openToolTab('workspaces') : setModal(target))}
+    >
       {t('dashboard.manage')} <span aria-hidden>→</span>
     </button>
   )
@@ -476,7 +480,7 @@ export function DashboardView({ active }: { active: boolean }) {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="text-content block truncate text-xs font-medium">{ws.name}</span>
-                    <span className="text-subtle mt-0.5 block truncate text-[11px]">{summarize(ws.tabs, t)}</span>
+                    <span className="text-subtle mt-0.5 block truncate text-[11px]">{summarize(ws, t)}</span>
                   </span>
                   <span className="text-subtle group-hover:text-content shrink-0 text-sm" aria-hidden>
                     ›

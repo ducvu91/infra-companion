@@ -51,20 +51,22 @@ export function registerDockerIpc(): void {
     // `docker stats --no-stream` lấy mẫu ~2 giây rồi mới in, nên trần thời gian rộng hơn F33/F34
     const res = await runOnHost(event, hostId, dockerListCommand(sudo === true), 45_000)
     if (res.status === 'error') return { ok: false, containers: [], error: res.error, errorCode: 'other' }
-    const { containers, message } = parseDockerList(res.stdout)
-    if (containers.length > 0) return { ok: true, containers }
+    const { containers, message, info, images, volumes, networks } = parseDockerList(res.stdout)
+    if (containers.length > 0) return { ok: true, containers, info, images, volumes, networks }
     // Không có container nào: phân biệt "máy trống" (docker trả lời, không có dòng nào) với
     // "docker không chạy được" (có thông báo lỗi). Để lẫn hai ca là báo "0 container" cho một
     // máy mà mình không hề đọc được.
     const detail = (message || res.stderr).trim()
-    if (!detail) return { ok: true, containers: [] }
+    if (!detail) return { ok: true, containers: [], info, images, volumes, networks }
     return { ok: false, containers: [], error: detail.slice(0, 500), errorCode: classifyDockerError(detail) }
   })
 
   ipcMain.handle(
     IPC.DOCKER_ACTION,
-    async (event, hostId: string, ref: string, action: DockerActionDto, sudo: boolean): Promise<HostExecResultDto> => {
-      const command = dockerActionCommand(String(ref ?? ''), action, sudo === true)
+    async (event, hostId: string, ref: string | string[], action: DockerActionDto, sudo: boolean): Promise<HostExecResultDto> => {
+      // Nhiều container (cả compose project / các dòng đã tích) đi chung MỘT lệnh: Docker tự làm song song
+      const refs = Array.isArray(ref) ? ref.map((r) => String(r ?? '')) : String(ref ?? '')
+      const command = dockerActionCommand(refs, action, sudo === true)
       if (!command) return refused('Invalid container name or action')
       // `docker stop` chờ tới 10 giây rồi mới kill; restart là stop + start
       return toExecDto(await runOnHost(event, hostId, command, 90_000))
