@@ -102,3 +102,28 @@ export function writeAuthorizedKeysCommand(content: string): string {
 export function authKeysWriteSucceeded(stdout: string): boolean {
   return stdout.includes(AUTHKEYS_OK_MARKER)
 }
+
+/**
+ * Sao lưu `authorized_keys` trước khi xoay key: chép nguyên file (giữ quyền) ra
+ * `~/.ssh/authorized_keys.infra-bak-<stamp>`. Có bản này thì lỡ ghi hỏng vẫn khôi phục được bằng
+ * một lệnh `cp`, kể cả khi người gỡ không phải app.
+ *
+ * `stamp` chỉ nhận đúng dạng `YYYYMMDD-HHMMSS` (`rotateBackupStamp`) — nó nằm trong tên file trên
+ * dòng lệnh, nên không cho lọt ký tự nào khác. Không `$(date ...)`: lệnh đi qua host có login script
+ * (CLAUDE.md §4). Thành công nhận biết bằng marker như lệnh ghi.
+ */
+export const AUTHKEYS_BACKUP_MARKER = 'IC_AUTHKEYS_BAK_OK'
+
+export function authorizedKeysBackupPath(stamp: string): string {
+  if (!/^\d{8}-\d{6}$/.test(stamp)) throw new Error(`Nhãn sao lưu không hợp lệ: ${stamp}`)
+  return `~/.ssh/authorized_keys.infra-bak-${stamp}`
+}
+
+export function backupAuthorizedKeysCommand(stamp: string): string {
+  const path = authorizedKeysBackupPath(stamp)
+  return `cp -p ~/.ssh/authorized_keys ${path} && chmod 600 ${path} && echo ${AUTHKEYS_BACKUP_MARKER}`
+}
+
+export function authKeysBackupSucceeded(stdout: string): boolean {
+  return stdout.includes(AUTHKEYS_BACKUP_MARKER)
+}

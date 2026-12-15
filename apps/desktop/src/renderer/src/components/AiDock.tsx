@@ -179,7 +179,7 @@ function AiDockShell({
   }
 
   return (
-    <div className="border-edge bg-panel relative flex shrink-0 flex-col border-l select-none" style={{ width }}>
+    <div data-picker-bound className="border-edge bg-panel relative flex shrink-0 flex-col border-l select-none" style={{ width }}>
       {/* Tay kéo đổi bề rộng — đè lên mép trái 6px, sáng lên khi hover/kéo */}
       <div
         role="separator"

@@ -1,5 +1,8 @@
 import { existsSync } from 'node:fs'
-import { generateKeyPairSync, randomUUID } from 'node:crypto'
+import { generateKeyPair, generateKeyPairSync, randomUUID } from 'node:crypto'
+import { promisify } from 'node:util'
+import { normalizeKeyLabel, SSH_RSA_GENERATE_BITS } from '@infra/shared'
+import { publicKeyInfo } from './keyInfo'
 import type { DatabaseSync } from 'node:sqlite'
 import { utils as sshUtils } from 'ssh2'
 import type {
@@ -63,6 +66,9 @@ export interface KnownHostRecord {
 export interface KnownHostEntry extends KnownHostRecord {
   firstSeen: number
   lastSeen: number
+  /** Lần cuối fingerprint đổi (v22) — null khi chưa đổi từ lúc ghi nhận. */
+  changedAt: number | null
+  prevFingerprint: string | null
 }
 
 /** Ảnh chụp vault để sync — secret đã giải mã (chỉ tồn tại trong main, sẽ mã hoá bằng sync key). */
@@ -655,6 +661,39 @@ export class VaultService {
     return this.insertKey(label, parsed.type, publicLine, encryptField(dek, openssh), null, 'generated')
   }
 
+  /**
+   * Sinh RSA 4096 (cho server cũ không nhận ed25519). Bất đồng bộ: sinh RSA 4096 mất cỡ giây,
+   * làm đồng bộ là treo cả main process (mọi cửa sổ đứng hình). Private key lưu dạng PEM PKCS#1 —
+   * ssh2 đọc được trực tiếp, và giống file `id_rsa` kiểu cũ.
+   */
+  async generateRsaKey(label: string): Promise<SshKeyDto> {
+    this.requireDek()
+    const { privateKey } = await promisify(generateKeyPair)('rsa', {
+      modulusLength: SSH_RSA_GENERATE_BITS,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs1', format: 'pem' }
+    })
+    // Vault có thể bị khoá trong lúc chờ sinh khoá → lấy DEK SAU khi sinh xong
+    const dek = this.requireDek()
+    const parsed = sshUtils.parseKey(privateKey)
+    if (parsed instanceof Error) throw new Error(`Sinh khoá thất bại: ${parsed.message}`)
+    const publicLine = `${parsed.type} ${parsed.getPublicSSH().toString('base64')} ${label}`
+    return this.insertKey(label, parsed.type, publicLine, encryptField(dek, privateKey), null, 'generated')
+  }
+
+  /** Đổi tên hiển thị. Ghi chú trong dòng public key giữ nguyên (đã nằm trong authorized_keys trên server). */
+  renameKey(id: string, rawLabel: string): SshKeyDto {
+    const label = normalizeKeyLabel(rawLabel)
+    if (!label) throw new Error('Tên key không hợp lệ')
+    const db = this.ensureDb()
+    const res = db.prepare('UPDATE keys SET label = ?, updated_at = ? WHERE id = ?').run(label, Date.now(), id)
+    if (Number(res.changes) === 0) throw new Error('Key không tồn tại')
+    const row = db
+      .prepare('SELECT id, label, key_type, public_key, passphrase_enc, source, created_at FROM keys WHERE id = ?')
+      .get(id) as unknown as KeyRow
+    return toKeyDto(row)
+  }
+
   /** Import private key (OpenSSH/PEM/PPK). Validate + lấy public key bằng ssh2 trước khi lưu. */
   importKey(input: KeyImportInput): SshKeyDto {
     const dek = this.requireDek()
@@ -675,6 +714,20 @@ export class VaultService {
       input.passphrase ? encryptField(dek, input.passphrase) : null,
       'imported'
     )
+  }
+
+  /**
+   * Đổi key đăng nhập của MỘT host (sau khi xoay vòng key). Chỉ đụng `key_id` + `updated_at` —
+   * không đi qua `saveHost` vì nó ghi lại mọi cột từ input, dựng input từ DTO mà sót một trường là
+   * âm thầm xoá cấu hình của host. `updated_at` đổi để sync coi đây là bản mới hơn.
+   */
+  setHostKey(hostId: string, keyId: string): HostDto {
+    this.requireDek()
+    const db = this.ensureDb()
+    if (!db.prepare('SELECT id FROM keys WHERE id = ?').get(keyId)) throw new Error('Key không tồn tại')
+    const res = db.prepare('UPDATE hosts SET key_id = ?, updated_at = ? WHERE id = ?').run(keyId, Date.now(), hostId)
+    if (Number(res.changes) === 0) throw new Error('Host không tồn tại')
+    return this.getHost(hostId)!
   }
 
   deleteKey(id: string): void {
@@ -712,7 +765,7 @@ export class VaultService {
          VALUES (?,?,?,?,?,?,?,?,?)`
       )
       .run(id, label, keyType, publicKey, privateKeyEnc, passphraseEnc, source, now, now)
-    return { id, label, keyType, publicKey, hasPassphrase: passphraseEnc !== null, source, createdAt: now }
+    return { id, label, keyType, publicKey, hasPassphrase: passphraseEnc !== null, source, createdAt: now, ...publicKeyInfo(publicKey) }
   }
 
   // -------------------------------------------------------------------------
@@ -1071,7 +1124,14 @@ export class VaultService {
         `INSERT INTO known_hosts (id, host_pattern, key_type, fingerprint_sha256, first_seen, last_seen)
          VALUES (?,?,?,?,?,?)
          ON CONFLICT (host_pattern, key_type)
-         DO UPDATE SET fingerprint_sha256 = excluded.fingerprint_sha256, last_seen = excluded.last_seen`
+         DO UPDATE SET
+           -- Vế phải của SET đọc giá trị CŨ của dòng, nên so được fingerprint cũ với mới
+           prev_fingerprint = CASE WHEN known_hosts.fingerprint_sha256 <> excluded.fingerprint_sha256
+                                   THEN known_hosts.fingerprint_sha256 ELSE known_hosts.prev_fingerprint END,
+           changed_at = CASE WHEN known_hosts.fingerprint_sha256 <> excluded.fingerprint_sha256
+                             THEN excluded.last_seen ELSE known_hosts.changed_at END,
+           fingerprint_sha256 = excluded.fingerprint_sha256,
+           last_seen = excluded.last_seen`
       )
       .run(randomUUID(), hostPattern(host, port), keyType, fingerprint, now, now)
   }
@@ -1086,7 +1146,7 @@ export class VaultService {
   listKnownHosts(): KnownHostEntry[] {
     const rows = this.ensureDb()
       .prepare(
-        `SELECT id, host_pattern, key_type, fingerprint_sha256, first_seen, last_seen
+        `SELECT id, host_pattern, key_type, fingerprint_sha256, first_seen, last_seen, changed_at, prev_fingerprint
          FROM known_hosts ORDER BY last_seen DESC`
       )
       .all() as unknown as Array<{
@@ -1096,6 +1156,8 @@ export class VaultService {
       fingerprint_sha256: string
       first_seen: number
       last_seen: number
+      changed_at: number | null
+      prev_fingerprint: string | null
     }>
     return rows.map((r) => ({
       id: r.id,
@@ -1103,7 +1165,9 @@ export class VaultService {
       keyType: r.key_type,
       fingerprintSha256: r.fingerprint_sha256,
       firstSeen: r.first_seen,
-      lastSeen: r.last_seen
+      lastSeen: r.last_seen,
+      changedAt: r.changed_at ?? null,
+      prevFingerprint: r.prev_fingerprint ?? null
     }))
   }
 
@@ -1117,6 +1181,19 @@ export class VaultService {
   deleteKnownHost(id: string): void {
     this.ensureDb().prepare('DELETE FROM known_hosts WHERE id = ?').run(id)
     this.tombstone(id, 'known_hosts')
+  }
+
+  /** Quên nhiều mục trong MỘT transaction: hoặc quên hết, hoặc không mục nào (không bỏ dở giữa chừng). */
+  deleteKnownHosts(ids: readonly string[]): void {
+    const db = this.ensureDb()
+    db.exec('BEGIN')
+    try {
+      for (const id of ids) this.deleteKnownHost(id)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1914,8 +1991,11 @@ export class VaultService {
         ])
       }
       for (const kh of remote.knownHosts) {
+        // Snapshot từ máy bản cũ (trước v22) không có 2 cột đổi-key: chỉ ghi cột snapshot CÓ, để
+        // đồng bộ với máy cũ không xoá mất dấu vết đổi key đã ghi ở máy này.
+        const khExtra = ['changed_at', 'prev_fingerprint'].filter((c) => c in kh)
         upsertRow('known_hosts', 'id', 'last_seen', kh, [
-          'id', 'host_pattern', 'key_type', 'fingerprint_sha256', 'first_seen', 'last_seen'
+          'id', 'host_pattern', 'key_type', 'fingerprint_sha256', 'first_seen', 'last_seen', ...khExtra
         ])
       }
 
@@ -2116,7 +2196,8 @@ function toKeyDto(row: KeyRow): SshKeyDto {
     publicKey: row.public_key,
     hasPassphrase: row.passphrase_enc !== null,
     source: row.source === 'generated' ? 'generated' : 'imported',
-    createdAt: row.created_at
+    createdAt: row.created_at,
+    ...publicKeyInfo(row.public_key)
   }
 }
 

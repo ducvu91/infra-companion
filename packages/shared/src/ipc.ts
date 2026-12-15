@@ -20,6 +20,7 @@ export const IPC = {
   KEYS_GENERATE: 'keys:generate',
   KEYS_IMPORT: 'keys:import',
   KEYS_DELETE: 'keys:delete',
+  KEYS_RENAME: 'keys:rename',
 
   HISTORY_LIST: 'history:list',
 
@@ -292,6 +293,7 @@ export const IPC = {
   KEY_COPY_ID: 'key:copy-id',
   /** F42 — xoay vòng key trên MỘT host (đẩy mới → xác minh → mới gỡ cũ). */
   KEY_ROTATE: 'key:rotate',
+  KEY_ROTATE_PROGRESS: 'key:rotate-progress',
   /** F30 — theo dõi file log qua kênh exec chạy dài (không chiếm tab terminal). */
   LOG_TAIL_START: 'log-tail:start',
   LOG_TAIL_STOP: 'log-tail:stop',
@@ -306,6 +308,8 @@ export const IPC = {
   /** F44 — xem / quên fingerprint đã TOFU. */
   KNOWN_HOSTS_LIST: 'known-hosts:list',
   KNOWN_HOSTS_DELETE: 'known-hosts:delete',
+  KNOWN_HOSTS_DELETE_MANY: 'known-hosts:delete-many',
+  KNOWN_HOSTS_ADD: 'known-hosts:add',
   SECRET_REVEAL: 'secret:reveal',
   /** Chép bí mật thẳng vào clipboard TỪ MAIN — giá trị không hề đi qua renderer. */
   SECRET_COPY: 'secret:copy',
@@ -458,6 +462,8 @@ export const IPC = {
   HTTP_CHECKS_RUN_NOW: 'http-checks:run-now',
   HTTP_CHECKS_RESULTS: 'http-checks:results',
   HTTP_CHECKS_SUMMARIES: 'http-checks:summaries',
+  HTTP_CHECKS_RANGE: 'http-checks:range',
+  HTTP_CHECKS_DETAIL: 'http-checks:detail',
   /** main → renderer: một kết quả đo vừa có. */
   HTTP_CHECKS_RESULT_EVENT: 'http-checks:result',
   /** main → renderer: tóm tắt của check vừa đo (uptime, fail liên tiếp, đang cảnh báo). */

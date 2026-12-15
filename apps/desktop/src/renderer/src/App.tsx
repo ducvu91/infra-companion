@@ -20,7 +20,6 @@ import { MonitorModal } from './components/MonitorModal'
 import { MonitorDock } from './components/MonitorDock'
 import { BottomPanel } from './components/workbench/BottomPanel'
 import { NotificationsModal } from './components/NotificationsModal'
-import { HttpChecksModal } from './components/HttpChecksModal'
 import { ClientImportModal } from './components/ClientImportModal'
 import { RunbooksModal } from './components/RunbooksModal'
 import { JobsModal } from './components/JobsModal'
@@ -45,7 +44,6 @@ import { KnownHostsModal } from './components/KnownHostsModal'
 import { DiskUsageModal } from './components/DiskUsageModal'
 import { LogTailModal } from './components/LogTailModal'
 import { CronModal } from './components/CronModal'
-import { KeyRotateModal } from './components/KeyRotateModal'
 import { PackageUpdatesModal } from './components/PackageUpdatesModal'
 import { AiDockHost } from './components/AiDock'
 import { ReloadGuardModal } from './components/ReloadGuardModal'
@@ -476,7 +474,7 @@ export default function App() {
     { id: 'open-bulk', label: t('menu.bulk'), run: () => useTabsStore.getState().openToolTab('bulk') },
     { id: 'open-monitor', label: t('menu.monitor'), run: () => setModal('monitor') },
     { id: 'open-notifications', label: t('menu.notifications'), run: () => setModal('notifications') },
-    { id: 'open-http-checks', label: t('menu.httpChecks'), run: () => setModal('http-checks') },
+    { id: 'open-http-checks', label: t('menu.httpChecks'), run: () => useTabsStore.getState().openToolTab('http-checks') },
     {
       id: 'open-client-import',
       label: t('menu.clientImport'),
@@ -551,7 +549,7 @@ export default function App() {
     { id: 'disk-usage', label: t('menu.diskUsage'), run: () => setModal('disk-usage') },
     { id: 'log-tail', label: t('menu.logTail'), run: () => setModal('log-tail') },
     { id: 'cron', label: t('menu.cron'), run: () => setModal('cron') },
-    { id: 'key-rotate', label: t('menu.keyRotate'), run: () => setModal('key-rotate') },
+    { id: 'key-rotate', label: t('menu.keyRotate'), run: () => useTabsStore.getState().openToolTab('key-rotate') },
     { id: 'pkg-updates', label: t('menu.pkgUpdates'), run: () => setModal('pkg-updates') },
     {
       id: 'cmd-history',
@@ -707,7 +705,6 @@ export default function App() {
       {modal === 'tunnels' && <TunnelsModal consumeIntent onClose={() => setModal(null)} />}
       {modal === 'keys' && <KeysModal onClose={() => setModal(null)} />}
       {modal === 'notifications' && <NotificationsModal onClose={() => setModal(null)} />}
-      {modal === 'http-checks' && <HttpChecksModal onClose={() => setModal(null)} />}
       {modal === 'client-import' && <ClientImportModal onClose={() => setModal(null)} />}
       {modal === 'runbooks' && <RunbooksModal onClose={() => setModal(null)} />}
       {modal === 'jobs' && <JobsModal onClose={() => setModal(null)} />}
@@ -730,7 +727,6 @@ export default function App() {
       {modal === 'disk-usage' && <DiskUsageModal host={null} onClose={() => setModal(null)} />}
       {modal === 'log-tail' && <LogTailModal onClose={() => setModal(null)} />}
       {modal === 'cron' && <CronModal onClose={() => setModal(null)} />}
-      {modal === 'key-rotate' && <KeyRotateModal onClose={() => setModal(null)} />}
       {modal === 'pkg-updates' && <PackageUpdatesModal onClose={() => setModal(null)} />}
       {modal === 'recordings' && <RecordingsModal onClose={() => setModal(null)} />}
       {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} />}

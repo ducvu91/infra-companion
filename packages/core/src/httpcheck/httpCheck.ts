@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { HttpCheckDto, HttpCheckInput, HttpCheckMethod, HttpCheckResultDto, HttpCheckSummaryDto } from '@infra/shared'
+import { HTTP_SLOW_LIMITS, type HttpCheckDto, type HttpCheckInput, type HttpCheckMethod, type HttpCheckResultDto, type HttpCheckSummaryDto } from '@infra/shared'
 import { isSafeIpLiteral } from '../hostmap/hostMap'
 
 /**
@@ -155,8 +155,18 @@ export function sanitizeHttpCheck(raw: Partial<HttpCheckInput> & { createdAt?: n
     enabled: raw.enabled !== false,
     failsBeforeAlert: clampInt(raw.failsBeforeAlert, HTTP_CHECK_LIMITS.failsBeforeAlert),
     hostId: typeof raw.hostId === 'string' && raw.hostId ? raw.hostId : null,
+    // File cũ (trước v0.11.4) không có 2 trường này → chưa phân nhóm, không có ngưỡng chậm
+    group: String(raw.group ?? '').trim().slice(0, 40),
+    slowMs: sanitizeSlowMs(raw.slowMs),
     createdAt: typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : now
   }
+}
+
+/** Ngưỡng chậm: 0 / rỗng / không phải số = tắt; còn lại kẹp vào khoảng hợp lệ. */
+export function sanitizeSlowMs(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  return Math.min(HTTP_SLOW_LIMITS.max, Math.max(HTTP_SLOW_LIMITS.min, Math.round(n)))
 }
 
 /** Nhãn mặc định = host của URL (+ path nếu không phải `/`). */

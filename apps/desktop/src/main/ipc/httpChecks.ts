@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, Notification } from 'electron'
+import { httpCheckDetail } from '@infra/shared'
 import {
   HttpCheckStore,
   buildWebhookRequestFor,
@@ -197,6 +198,21 @@ export function registerHttpChecksIpc(): () => void {
   ipcMain.handle(IPC.HTTP_CHECKS_RESULTS, (_e, id: string, sinceTs: number) => getStore().recent(String(id), Number(sinceTs) || 0))
 
   ipcMain.handle(IPC.HTTP_CHECKS_SUMMARIES, () => loadChecks().map(summaryOf))
+
+  ipcMain.handle(IPC.HTTP_CHECKS_RANGE, (_e, sinceTs: number) => {
+    const since = Number(sinceTs) || 0
+    return loadChecks().map((c) => getStore().range(c.id, since))
+  })
+
+  ipcMain.handle(IPC.HTTP_CHECKS_DETAIL, (_e, id: string, sinceTs: number, buckets: number) => {
+    const check = loadChecks().find((c) => c.id === String(id))
+    if (!check) return null
+    const to = Date.now()
+    const from = Math.min(to - 60_000, Number(sinceTs) || 0)
+    // 30 ngày đo mỗi 30 giây = 86 nghìn dòng: vẫn kéo hết (chỉ MỘT check) rồi gộp ở đây, chỉ gửi ô + sự kiện sang renderer
+    const rows = getStore().recent(check.id, from, 100_000)
+    return httpCheckDetail(check.id, rows, { from, to, buckets: Math.min(400, Math.max(10, Number(buckets) || 96)), slowMs: check.slowMs, ...getStore().bounds(check.id) })
+  })
 
   return () => {
     for (const id of [...timers.keys()]) unschedule(id)

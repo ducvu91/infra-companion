@@ -97,7 +97,7 @@ export const TOOLS: readonly ToolEntry[] = [
   { id: 'bulk', menuKey: 'menu.bulk', descKey: 'features.dBulk', category: 'fleet', tab: 'bulk', common: true },
   { id: 'monitor', menuKey: 'menu.monitor', descKey: 'features.dMonitor', category: 'fleet', modal: 'monitor', common: true },
   { id: 'notifications', menuKey: 'menu.notifications', descKey: 'features.dNotifications', category: 'fleet', modal: 'notifications', common: false },
-  { id: 'http-checks', menuKey: 'menu.httpChecks', descKey: 'features.dHttpChecks', category: 'fleet', modal: 'http-checks', common: false },
+  { id: 'http-checks', menuKey: 'menu.httpChecks', descKey: 'features.dHttpChecks', category: 'fleet', tab: 'http-checks', common: false },
   // Bảng kiểm kê rộng → mở dạng TAB ngay từ đầu (như SFTP), không phải popup
   { id: 'inventory', menuKey: 'menu.inventory', descKey: 'features.dInventory', category: 'fleet', tab: 'inventory', common: false },
   // Canvas kéo/zoom cả fleet + panel chi tiết → TAB ngay từ đầu. Còn ẩn ở bản phát hành (lib/features.ts).
@@ -105,7 +105,7 @@ export const TOOLS: readonly ToolEntry[] = [
     ? [{ id: 'infra-map', menuKey: 'menu.infraMap', descKey: 'features.dInfraMap', category: 'fleet', tab: 'infra-map', common: false } satisfies ToolEntry]
     : []),
   { id: 'pkg-updates', menuKey: 'menu.pkgUpdates', descKey: 'features.dPkgUpdates', category: 'fleet', modal: 'pkg-updates', common: false },
-  { id: 'key-rotate', menuKey: 'menu.keyRotate', descKey: 'features.dKeyRotate', category: 'fleet', modal: 'key-rotate', common: false },
+  { id: 'key-rotate', menuKey: 'menu.keyRotate', descKey: 'features.dKeyRotate', category: 'fleet', tab: 'key-rotate', common: false },
   { id: 'jobs', menuKey: 'menu.jobs', descKey: 'features.dJobs', category: 'fleet', modal: 'jobs', common: false },
   { id: 'mcp', menuKey: 'menu.mcp', descKey: 'features.dMcp', category: 'fleet', tab: 'mcp', common: false },
   { id: 'setup', menuKey: 'menu.setup', descKey: 'features.dSetup', category: 'fleet', tab: 'setup', common: false },

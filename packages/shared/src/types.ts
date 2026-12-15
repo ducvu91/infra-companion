@@ -157,6 +157,12 @@ export interface SshKeyDto {
   hasPassphrase: boolean
   source: 'generated' | 'imported'
   createdAt: number
+  /** `SHA256:…` như `ssh-keygen -lf` — tính từ public key ở main; null khi dòng public key hỏng. */
+  fingerprint: string | null
+  /** Độ dài theo bit (RSA 4096, ed25519 256…) — null khi không đọc được. */
+  bits: number | null
+  /** Ghi chú trong dòng public key (lúc sinh/nhập là tên key; đổi tên key không đổi ghi chú). */
+  comment: string
 }
 
 export interface KeyImportInput {
@@ -1324,6 +1330,18 @@ export interface KnownHostDto {
   fingerprintSha256: string
   firstSeen: number
   lastSeen: number
+  /** Lần cuối fingerprint ĐỔI (user chấp nhận key mới hoặc thêm tay đè lên). null = chưa đổi từ khi ghi nhận (vault v22+). */
+  changedAt: number | null
+  /** Fingerprint trước lần đổi đó — để đối chiếu "đổi từ cái gì sang cái gì". */
+  prevFingerprint: string | null
+}
+
+/** Thêm tay một fingerprint đã đối chiếu ngoài luồng (`ssh-keygen -lf` trên console server). */
+export interface KnownHostAddInput {
+  host: string
+  port: number
+  keyType: string
+  fingerprint: string
 }
 
 /** F43 — đẩy public key lên authorized_keys của một host. */
@@ -1345,6 +1363,21 @@ export interface RotateRequest {
   newKeyId: string
   /** null = chỉ đẩy key mới, không gỡ gì. */
   oldKeyId: string | null
+  /** Chép `authorized_keys` ra `authorized_keys.infra-bak-<thời gian>` trước khi ghi. Thiếu = không chép (main cũ). */
+  backup?: boolean
+  /** Sau khi key mới đăng nhập được: đổi host đã lưu sang dùng key mới (xem `rotateHostKeyAction`). */
+  updateHost?: boolean
+  /** Nhãn thời gian file sao lưu (`rotateBackupStamp`) — chốt một lần cho cả lượt, mọi máy cùng tên file. */
+  backupStamp?: string
+}
+
+/** Các bước xoay key trên một máy, theo thứ tự. */
+export type RotateStep = 'connect' | 'backup' | 'install' | 'verify' | 'remove'
+
+/** Main báo máy đang ở bước nào (sự kiện `key:rotate-progress`). */
+export interface RotateProgress {
+  hostId: string
+  step: RotateStep
 }
 
 export interface RotateResult {
@@ -1357,6 +1390,12 @@ export interface RotateResult {
    */
   stage: 'rotated' | 'installed' | 'not-verified' | 'error'
   message: string
+  /** Bước bị hỏng (với `error`, và `remove` khi gỡ key cũ thất bại). Thiếu ở main cũ. */
+  failedStep?: RotateStep
+  /** Đường dẫn file sao lưu trên máy (vd `~/.ssh/authorized_keys.infra-bak-20261215-201500`). */
+  backupPath?: string | null
+  /** Host đã lưu đã được đổi sang đăng nhập bằng key mới. */
+  hostUpdated?: boolean
 }
 
 /** Loại bí mật xem lại được. TOTP seed CỐ Ý không có mặt — nó không rời main process. */
@@ -1717,6 +1756,14 @@ export interface HttpCheckDto {
   failsBeforeAlert: number
   /** Gắn với host nào (tuỳ chọn) để alert/marker của host hiện lên biểu đồ của nó. */
   hostId: string | null
+  /** Nhóm hiển thị (vd "Website", "API") — '' = chưa phân nhóm. Chỉ để gom trên trang, không đổi cách đo. */
+  group: string
+  /**
+   * Ngưỡng "chậm" (ms): lần đo ok mà lâu hơn ngưỡng này thì URL ở trạng thái Cảnh báo (vàng) và có
+   * sự kiện "phản hồi chậm". 0 = tắt. KHÔNG gửi thông báo — chậm không phải sập, báo cả chậm thì
+   * người ta tắt luôn thông báo.
+   */
+  slowMs: number
   createdAt: number
 }
 
@@ -1746,6 +1793,54 @@ export interface HttpCheckSummaryDto {
   consecutiveFails: number
   /** Đang trong trạng thái cảnh báo (đã fail ≥ failsBeforeAlert và chưa hồi). */
   alerting: boolean
+}
+
+/** Tổng hợp của MỘT check trong một khoảng thời gian (SQL đếm ở main — 30 ngày đo mỗi phút là 43 nghìn dòng). */
+export interface HttpCheckRangeDto {
+  checkId: string
+  total: number
+  okCount: number
+  uptimePct: number | null
+  avgLatencyMs: number | null
+}
+
+/** Một sự kiện chuyển trạng thái, rút ra từ chuỗi kết quả (không lưu riêng). */
+export type HttpCheckEventKind = 'down' | 'recover' | 'slow' | 'normal'
+
+export interface HttpCheckEventDto {
+  ts: number
+  kind: HttpCheckEventKind
+  status: number | null
+  latencyMs: number | null
+  error: string | null
+}
+
+export interface HttpCheckBucketDto {
+  from: number
+  to: number
+  total: number
+  fails: number
+  avgMs: number | null
+  maxMs: number | null
+}
+
+/** Chi tiết một check trong khoảng đã chọn: biểu đồ theo ô, sự kiện, mốc lỗi gần nhất. */
+export interface HttpCheckDetailDto {
+  checkId: string
+  from: number
+  to: number
+  total: number
+  okCount: number
+  uptimePct: number | null
+  avgLatencyMs: number | null
+  p95LatencyMs: number | null
+  buckets: HttpCheckBucketDto[]
+  /** Mới nhất trước. */
+  events: HttpCheckEventDto[]
+  /** Lần fail gần nhất trong TOÀN BỘ lịch sử còn giữ (30 ngày), không chỉ trong khoảng. */
+  lastFailTs: number | null
+  /** Lần đo đầu tiên còn giữ — chưa từng fail thì "liên tục" tính từ đây. */
+  firstTs: number | null
 }
 
 // ---------------------------------------------------------------------------
@@ -2424,6 +2519,10 @@ export interface InfraApi {
     /** Kết quả của một check từ mốc `sinceTs`, cũ → mới. */
     results(id: string, sinceTs: number): Promise<HttpCheckResultDto[]>
     summaries(): Promise<HttpCheckSummaryDto[]>
+    /** Tổng hợp mọi check từ mốc `sinceTs` (ô số + phần trăm trên danh sách). */
+    range(sinceTs: number): Promise<HttpCheckRangeDto[]>
+    /** Chi tiết một check từ mốc `sinceTs`, chia `buckets` ô cho biểu đồ. */
+    detail(id: string, sinceTs: number, buckets: number): Promise<HttpCheckDetailDto | null>
     onResult(cb: (result: HttpCheckResultDto) => void): () => void
     onSummary(cb: (summary: HttpCheckSummaryDto) => void): () => void
   }
@@ -2515,7 +2614,10 @@ export interface InfraApi {
     saveHost(input: HostInput): Promise<HostDto>
     deleteHost(id: string): Promise<void>
     listKeys(): Promise<SshKeyDto[]>
-    generateKey(label: string): Promise<SshKeyDto>
+    /** `algorithm` mặc định ed25519; 'rsa' = RSA 4096 cho server cũ. */
+    generateKey(label: string, algorithm?: import('./sshKeyInfo').SshKeyAlgorithm): Promise<SshKeyDto>
+    /** Đổi tên hiển thị của key (không đụng private key, không đổi ghi chú trong public key). */
+    renameKey(id: string, label: string): Promise<SshKeyDto>
     importKey(input: KeyImportInput): Promise<SshKeyDto>
     deleteKey(id: string): Promise<void>
     listHistory(limit?: number): Promise<HistoryEntry[]>
@@ -2669,6 +2771,8 @@ export interface InfraApi {
     copyId(request: CopyIdRequest): Promise<CopyIdResult>
     /** Xoay vòng key trên một host. KHÔNG BAO GIỜ gỡ key cũ khi key mới chưa đăng nhập được. */
     rotate(request: RotateRequest): Promise<RotateResult>
+    /** Bước đang chạy của lượt `rotate` hiện tại — để màn xoay key hiện đúng máy đang ở đâu. */
+    onRotateProgress(cb: (progress: RotateProgress) => void): () => void
   }
   logTail: {
     /** Mở phiên `tail -F` trên host. Dòng về qua `onEvent`. */
@@ -2696,6 +2800,10 @@ export interface InfraApi {
     list(): Promise<KnownHostDto[]>
     /** Quên một fingerprint — lần nối sau host đó hỏi lại như máy lạ. Trả danh sách còn lại. */
     forget(id: string): Promise<KnownHostDto[]>
+    /** Quên nhiều mục một lượt (một transaction). Trả danh sách còn lại. */
+    forgetMany(ids: string[]): Promise<KnownHostDto[]>
+    /** Thêm tay (main kiểm lại bằng `validateKnownHostInput`). Đè lên mục cùng host + loại key = tính là ĐỔI key. */
+    add(input: KnownHostAddInput): Promise<KnownHostDto[]>
   }
   secrets: {
     /** Hiện bí mật đã lưu lên màn hình. Giá trị VÀO renderer — nơi gọi phải che + tự ẩn. */

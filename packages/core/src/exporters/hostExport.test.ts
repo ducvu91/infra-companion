@@ -49,7 +49,10 @@ const KEY: SshKeyDto = {
   publicKey: 'ssh-ed25519 AAAA deploy',
   hasPassphrase: false,
   source: 'generated',
-  createdAt: 0
+  createdAt: 0,
+  fingerprint: null,
+  bits: null,
+  comment: 'deploy'
 }
 
 describe('sshAlias', () => {

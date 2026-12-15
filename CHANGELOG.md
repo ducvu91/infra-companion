@@ -5,6 +5,38 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.11.3] — 2026-12-15
+
+### Changed
+
+- **URL checks is now a monitoring page.** It opens as a tab, with six totals at the top for the last 24 hours, 7 days or 30 days: URLs monitored, up, warning, down, average response time and availability. Click up, warning or down to filter the list.
+  - **The list is grouped** (Website, API, Internal or any name you choose, set in a new Group field), with a search and a status filter. Each URL shows its availability for the chosen period and its last response time, and a ⋯ menu to check now, edit, pause or resume, copy the URL or delete it.
+  - **The selected URL has five tabs.** Overview shows an availability ring, the last response time compared with the average, the status code, the number of checks and how long it has been up, a response-time chart (hover for the numbers; red marks where checks failed) and the recent events. History lists every check, newest first, with a "failures only" switch. Check shows the last result and how the URL is checked. Alerts explains when you are notified and lists every event in the period. Settings is the edit form.
+  - **A new warning state.** A URL turns amber when its last check failed but not yet enough times in a row to alert, when its certificate has less than 30 days left, or when it answers slower than a new optional slow threshold. Being slow never sends a notification.
+  - The method and the linked server are now chosen with buttons and the server picker instead of drop-down lists.
+- **SSH key rotation is now a full page in four steps**: choose servers, choose or generate the key, configure, run.
+  - **Servers** are picked by group chip or search, in a list, card or matrix view. A server that logs in with the key about to be removed is marked "old key".
+  - **The key** can be one you already have, with its type, bits and fingerprint shown, or a new one generated as ed25519 or RSA 4096. By default the newest key is picked, not the first in the list, which was often the old key itself.
+  - **Each server shows live progress** through connect, back up, push the new key, test login with it, and remove the old key. `~/.ssh/authorized_keys` is copied to a dated backup before anything is written, and a server whose backup fails is left untouched.
+  - **Saved hosts switch to the new key** once it has logged in. A host that used the removed key always switches, so the app never locks itself out. The old key is still never removed before the new one has logged in, servers still run one at a time with "Stop after this server", and you confirm before it starts.
+- **Trusted fingerprints (TOFU) is redesigned.**
+  - **Six totals** at the top (all, trusted, to review, key changed, and more). Click one to filter the list. Search, group, status and time filters sit above a table that matches each fingerprint to its saved server and group.
+  - **A details panel** shows the algorithm and key length, the hosts sharing the same key, and the `ssh-keygen -lf` command to compare against the server's console.
+  - **Key changes are remembered.** When you accept a new host key, the app now keeps the previous fingerprint and when it changed, listed in a Changes tab. Before, the old fingerprint was overwritten without a trace.
+  - **Add a fingerprint by hand**: paste a line from `ssh-keygen -lf` and the algorithm and fingerprint fill in. Replacing an existing one shows old and new side by side to confirm.
+  - Forget several at once (with a confirmation), and copy the list, the filtered rows or the selected rows as CSV.
+- **SSH Keys is redesigned.**
+  - **Each key is a card** with its type, whether it was generated or imported, when, how many hosts use it and its fingerprint. Buttons copy the public key, rename it, show its passphrase (after the master password) or delete it.
+  - **Below the cards**, the selected key's type, length in bits, full SHA256 fingerprint (the same as `ssh-keygen -lf`), comment and the hosts that use it.
+  - **Keys can be renamed.** Generate key offers RSA 4096 for older servers next to ed25519, and a key file can be dropped onto the import box.
+
+### Fixed
+
+- **Adding a server to an AI chat is readable again.** The + button next to "Working on" opened Windows' own drop-down list, with pale text on a white background. It now opens a server picker in the app's colours, in every theme.
+  - **Find a server:** All, Recent and Favorites tabs, a search that matches name, address, user and group, and the groups with how many servers match in each, shown as a row of chips since the picker fits the width of the chat panel.
+  - **Each row** shows whether the server is reachable (when background checks are on), its address, its group, and a ☆ to pin it to Favorites, shared with the sidebar. Servers already in the chat stay in the list, marked Working on or Added.
+  - **Choose** with a click and Add to chat, a double-click, or ↑ ↓ and Enter. Tick "Also open a terminal to it" to connect at the same time.
+
 ## [0.11.2] — 2026-12-15
 
 ### Added

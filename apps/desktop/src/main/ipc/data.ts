@@ -54,9 +54,14 @@ export function registerDataIpc(): void {
     touchActivity()
     return getVault().listKeys()
   })
-  ipcMain.handle(IPC.KEYS_GENERATE, (_e, label: string) => {
+  ipcMain.handle(IPC.KEYS_GENERATE, (_e, label: string, algorithm?: unknown) => {
     touchActivity()
-    return getVault().generateKey(label)
+    // Chỉ nhận đúng 2 giá trị — kênh IPC không tin dữ liệu từ renderer
+    return algorithm === 'rsa' ? getVault().generateRsaKey(String(label)) : getVault().generateKey(String(label))
+  })
+  ipcMain.handle(IPC.KEYS_RENAME, (_e, id: string, label: string) => {
+    touchActivity()
+    return getVault().renameKey(String(id), String(label))
   })
   ipcMain.handle(IPC.KEYS_IMPORT, (_e, input: KeyImportInput) => {
     touchActivity()

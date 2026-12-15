@@ -8,6 +8,7 @@ import type {
   KeyImportInput,
   SnippetDto,
   SnippetInput,
+  SshKeyAlgorithm,
   SshKeyDto,
   TunnelRuleDto,
   TunnelRuleInput,
@@ -32,7 +33,8 @@ interface DataState {
   saveGroup: (input: GroupInput) => Promise<GroupDto | null>
   deleteGroup: (id: string) => Promise<boolean>
   /** Trả về key vừa tạo (để caller auto-chọn), null nếu thất bại. */
-  generateKey: (label: string) => Promise<SshKeyDto | null>
+  generateKey: (label: string, algorithm?: SshKeyAlgorithm) => Promise<SshKeyDto | null>
+  renameKey: (id: string, label: string) => Promise<SshKeyDto | null>
   importKey: (input: KeyImportInput) => Promise<SshKeyDto | null>
   deleteKey: (id: string) => Promise<void>
   saveSnippet: (input: SnippetInput) => Promise<boolean>
@@ -145,9 +147,9 @@ export const useDataStore = create<DataState>((set, get) => ({
     }
   },
 
-  generateKey: async (label) => {
+  generateKey: async (label, algorithm) => {
     try {
-      const key = await window.infra.data.generateKey(label)
+      const key = await window.infra.data.generateKey(label, algorithm)
       set({ keys: await window.infra.data.listKeys() })
       return key
     } catch (error) {
@@ -173,6 +175,17 @@ export const useDataStore = create<DataState>((set, get) => ({
       set({ keys: get().keys.filter((k) => k.id !== id) })
     } catch (error) {
       toast(error)
+    }
+  },
+
+  renameKey: async (id, label) => {
+    try {
+      const key = await window.infra.data.renameKey(id, label)
+      set({ keys: get().keys.map((k) => (k.id === id ? key : k)).sort((a, b) => a.label.localeCompare(b.label)) })
+      return key
+    } catch (error) {
+      toast(error)
+      return null
     }
   },
 

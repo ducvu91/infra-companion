@@ -364,6 +364,15 @@ const MIGRATIONS: string[] = [
   ALTER TABLE snippets ADD COLUMN category TEXT;
   ALTER TABLE snippets ADD COLUMN tags TEXT;
   ALTER TABLE snippets ADD COLUMN description TEXT;
+  `,
+  // v22 — Hộp "Fingerprint đã tin": nhớ lần ĐỔI key gần nhất (lúc nào, từ fingerprint nào).
+  //
+  // Trước đây chấp nhận key mới là ghi đè im lặng — không còn dấu vết server nào vừa đổi host key,
+  // mà đó chính là thứ cần rà lại (dựng lại server thì đúng, còn không thì có thể là MITM).
+  // Fingerprint không phải bí mật (ai nối tới cũng thấy) nên để trần như `fingerprint_sha256`.
+  `
+  ALTER TABLE known_hosts ADD COLUMN prev_fingerprint TEXT;
+  ALTER TABLE known_hosts ADD COLUMN changed_at INTEGER;
   `
 ]
 

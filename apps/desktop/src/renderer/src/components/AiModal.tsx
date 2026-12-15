@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AI_DEFAULT_MODEL,
   effectiveAiModel,
@@ -16,9 +16,11 @@ import { type CodeInsert } from '../lib/miniMarkdown'
 import { ChatHistory, ChatMessages, ChatSidebar } from './AiChatParts'
 import { currentTerminalHost, useAiChatStore } from '../stores/aiChat'
 import { useDataStore } from '../stores/data'
+import { useRdpStore } from '../stores/rdp'
 import { terminalTargetPane, useTabsStore } from '../stores/tabs'
 import { errorMessage, useToastsStore } from '../stores/toasts'
 import type { AiDockPaneSpec } from './AiDock'
+import { HostPickerPopover } from './HostPickerPopover'
 import { OpenInTabButton } from './OpenInTabButton'
 import { Button, Field, Modal, Select, TextInput } from './ui'
 
@@ -386,7 +388,12 @@ function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`
   }, [input])
 
-  const addable = hosts.filter((h) => !scope.includes(h.id))
+  const [picking, setPicking] = useState(false)
+  const addRef = useRef<HTMLButtonElement | null>(null)
+  const closePicker = useCallback(() => setPicking(false), [])
+  // Máy đã nằm trong cuộc trò chuyện vẫn hiện trong hộp chọn (để thấy vì sao không chọn được),
+  // chỉ khoá lại kèm nhãn
+  const marks = new Map(scope.map((id) => [id, id === currentHostId ? t('hostpick.working') : t('hostpick.inChat')]))
   const current = currentHostId ? hosts.find((h) => h.id === currentHostId) : undefined
   const others = scope.filter((id) => id !== currentHostId)
   const model = config ? effectiveAiModel(config.provider, config.model) : null
@@ -420,21 +427,38 @@ function Composer({
             </span>
           )
         })}
-        {addable.length > 0 && (
-          <select
-            value=""
-            onChange={(e) => e.target.value && useAiChatStore.getState().pinHost(e.target.value)}
-            title={t('aichat.scopeAdd')}
-            aria-label={t('aichat.scopeAdd')}
-            className="border-edge-strong text-muted hover:bg-hover hover:text-content h-[26px] w-7 cursor-pointer appearance-none rounded-lg border border-dashed bg-transparent text-center outline-none"
-          >
-            <option value="">＋</option>
-            {addable.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.label}
-              </option>
-            ))}
-          </select>
+        <button
+          ref={addRef}
+          type="button"
+          onClick={() => setPicking((v) => !v)}
+          title={t('aichat.scopeAdd')}
+          aria-label={t('aichat.scopeAdd')}
+          aria-haspopup="dialog"
+          aria-expanded={picking}
+          className={`hp-add border-edge-strong text-muted hover:bg-hover hover:text-content inline-flex h-[26px] w-7 items-center justify-center rounded-lg border border-dashed text-sm leading-none ${picking ? 'border-accent text-content' : ''}`}
+        >
+          ＋
+        </button>
+        {picking && (
+          <HostPickerPopover
+            anchorRef={addRef}
+            title={t('hostpick.title')}
+            subtitle={t('hostpick.subtitleChat')}
+            marks={marks}
+            confirmLabel={t('hostpick.add')}
+            confirmOpenLabel={t('hostpick.addOpen')}
+            openTerminalOption
+            onClose={closePicker}
+            onPick={(host, openTerminal) => {
+              useAiChatStore.getState().pinHost(host.id)
+              setPicking(false)
+              if (!openTerminal) return
+              // Như bấm host ở sidebar: VNC/RDP mở đúng loại phiên của nó
+              if (host.protocol === 'vnc') void useTabsStore.getState().openVnc(host.id)
+              else if (host.protocol === 'rdp') void useRdpStore.getState().open(host.id)
+              else void useTabsStore.getState().openSsh(host.id)
+            }}
+          />
         )}
         {!current && scope.length === 0 && <span className="text-subtle italic">{t('aichat.scopeNone')}</span>}
       </div>

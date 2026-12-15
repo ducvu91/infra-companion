@@ -76,7 +76,8 @@ const api: InfraApi = {
     saveHost: (input: HostInput) => ipcRenderer.invoke(IPC.HOSTS_SAVE, input),
     deleteHost: (id) => ipcRenderer.invoke(IPC.HOSTS_DELETE, id),
     listKeys: () => ipcRenderer.invoke(IPC.KEYS_LIST),
-    generateKey: (label) => ipcRenderer.invoke(IPC.KEYS_GENERATE, label),
+    generateKey: (label, algorithm) => ipcRenderer.invoke(IPC.KEYS_GENERATE, label, algorithm),
+    renameKey: (id, label) => ipcRenderer.invoke(IPC.KEYS_RENAME, id, label),
     importKey: (input: KeyImportInput) => ipcRenderer.invoke(IPC.KEYS_IMPORT, input),
     deleteKey: (id) => ipcRenderer.invoke(IPC.KEYS_DELETE, id),
     listHistory: (limit) => ipcRenderer.invoke(IPC.HISTORY_LIST, limit),
@@ -127,6 +128,8 @@ const api: InfraApi = {
     runNow: (id) => ipcRenderer.invoke(IPC.HTTP_CHECKS_RUN_NOW, id),
     results: (id, sinceTs) => ipcRenderer.invoke(IPC.HTTP_CHECKS_RESULTS, id, sinceTs),
     summaries: () => ipcRenderer.invoke(IPC.HTTP_CHECKS_SUMMARIES),
+    range: (sinceTs) => ipcRenderer.invoke(IPC.HTTP_CHECKS_RANGE, sinceTs),
+    detail: (id, sinceTs, buckets) => ipcRenderer.invoke(IPC.HTTP_CHECKS_DETAIL, id, sinceTs, buckets),
     onResult: (cb) => subscribe<HttpCheckResultDto>(IPC.HTTP_CHECKS_RESULT_EVENT, cb),
     onSummary: (cb) => subscribe<HttpCheckSummaryDto>(IPC.HTTP_CHECKS_SUMMARY_EVENT, cb)
   },
@@ -254,7 +257,8 @@ const api: InfraApi = {
   },
   keys: {
     copyId: (request) => ipcRenderer.invoke(IPC.KEY_COPY_ID, request),
-    rotate: (request) => ipcRenderer.invoke(IPC.KEY_ROTATE, request)
+    rotate: (request) => ipcRenderer.invoke(IPC.KEY_ROTATE, request),
+    onRotateProgress: (cb) => subscribe<import('@infra/shared').RotateProgress>(IPC.KEY_ROTATE_PROGRESS, cb)
   },
   logTail: {
     start: (hostId, path) => ipcRenderer.invoke(IPC.LOG_TAIL_START, hostId, path),
@@ -270,7 +274,9 @@ const api: InfraApi = {
   },
   knownHosts: {
     list: () => ipcRenderer.invoke(IPC.KNOWN_HOSTS_LIST),
-    forget: (id) => ipcRenderer.invoke(IPC.KNOWN_HOSTS_DELETE, id)
+    forget: (id) => ipcRenderer.invoke(IPC.KNOWN_HOSTS_DELETE, id),
+    forgetMany: (ids) => ipcRenderer.invoke(IPC.KNOWN_HOSTS_DELETE_MANY, ids),
+    add: (input) => ipcRenderer.invoke(IPC.KNOWN_HOSTS_ADD, input)
   },
   secrets: {
     reveal: (request) => ipcRenderer.invoke(IPC.SECRET_REVEAL, request),

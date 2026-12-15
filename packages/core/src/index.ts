@@ -545,6 +545,10 @@ export { PosixAdapter, createPlatformAdapter } from './localdev/platform/PosixAd
 // F43 — đẩy public key lên authorized_keys (phần quyết định; phần chạy lệnh ở main).
 export {
   AUTHKEYS_OK_MARKER,
+  AUTHKEYS_BACKUP_MARKER,
+  authKeysBackupSucceeded,
+  authorizedKeysBackupPath,
+  backupAuthorizedKeysCommand,
   appendAuthorizedKeyCommand,
   authKeysWriteSucceeded,
   authorizedKeysHas,

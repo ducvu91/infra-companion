@@ -2337,3 +2337,1047 @@ button.dk-chip:hover {
   border-color: color-mix(in srgb, var(--c-accent) 70%, var(--c-edge));
   background: color-mix(in srgb, var(--c-accent) 14%, var(--c-input));
 }
+
+/* ── Hộp "Chọn server" (HostPickerPopover) — thay cho <select> gốc, popup của nó do Windows vẽ nền
+   trắng còn chữ ăn màu app nên chìm mất. Bộ chung dùng biến theme (Tối/Sáng), Neon thêm quầng sáng. */
+.hp-box {
+  animation: hp-in 0.14s ease-out;
+}
+.hp-box[data-below] {
+  animation-name: hp-in-below;
+}
+@keyframes hp-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes hp-in-below {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+/* Mũi nhọn chỉ vào nút đã mở hộp */
+.hp-tail {
+  position: absolute;
+  bottom: -7px;
+  width: 13px;
+  height: 13px;
+  margin-left: -6.5px;
+  transform: rotate(45deg);
+  background: var(--c-elevated);
+  border-right: 1px solid var(--c-edge-strong);
+  border-bottom: 1px solid var(--c-edge-strong);
+  pointer-events: none;
+}
+.hp-box[data-below] .hp-tail {
+  top: -7px;
+  bottom: auto;
+  border: 0;
+  border-left: 1px solid var(--c-edge-strong);
+  border-top: 1px solid var(--c-edge-strong);
+}
+.hp-head-icon {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+}
+.hp-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.hp-tab {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--c-edge);
+  border-radius: 8px;
+  color: var(--c-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+.hp-tab:hover {
+  background: var(--c-hover);
+  color: var(--c-content);
+}
+.hp-tab[aria-selected='true'] {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+  color: #fff;
+}
+.hp-tab .hp-count {
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.hp-count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.hp-group {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--c-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.hp-group + .hp-group {
+  margin-top: 1px;
+}
+.hp-group:hover {
+  background: var(--c-hover);
+  color: var(--c-content);
+}
+.hp-group[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--c-accent) 18%, var(--c-elevated));
+  color: var(--c-content);
+  font-weight: 600;
+}
+.hp-group[data-empty] {
+  opacity: 0.45;
+}
+.hp-group .hp-count {
+  color: var(--c-subtle);
+}
+.hp-group[aria-pressed='true'] .hp-count {
+  color: inherit;
+}
+.hp-group-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--c-edge-strong);
+}
+.hp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.hp-row + .hp-row {
+  margin-top: 2px;
+}
+.hp-row:hover {
+  background: var(--c-hover);
+}
+.hp-row[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--c-accent) 70%, transparent);
+  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+}
+.hp-row[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.55;
+}
+.hp-row[aria-disabled='true']:hover {
+  background: transparent;
+}
+.hp-icon {
+  display: inline-flex;
+  width: 28px;
+  flex-shrink: 0;
+  justify-content: center;
+}
+.hp-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--c-edge-strong);
+}
+.hp-dot[data-state='up'] {
+  background: var(--c-success);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--c-success) 70%, transparent);
+}
+.hp-dot[data-state='down'] {
+  background: var(--c-danger);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--c-danger) 70%, transparent);
+}
+.hp-chip {
+  display: inline-flex;
+  max-width: 140px;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 9999px;
+  color: var(--c-muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.hp-chip-prod {
+  border-color: color-mix(in srgb, var(--c-danger) 60%, transparent);
+  color: var(--c-danger);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.hp-chip-mark {
+  flex-shrink: 0;
+  border-color: color-mix(in srgb, var(--c-success) 55%, transparent);
+  color: var(--c-success);
+}
+.hp-star {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--c-subtle);
+}
+.hp-star path {
+  fill: none;
+  stroke: currentColor;
+}
+.hp-star:hover {
+  background: var(--c-hover);
+  color: var(--c-warning);
+}
+.hp-star[data-on] {
+  color: var(--c-warning);
+}
+.hp-star[data-on] path {
+  fill: currentColor;
+}
+:root[data-theme='neon'] .hp-tail {
+  border-color: color-mix(in srgb, var(--c-accent) 50%, transparent);
+}
+:root[data-theme='neon'] .hp-box[data-below] .hp-tail {
+  background: color-mix(in srgb, var(--c-elevated) 88%, var(--c-accent));
+}
+:root[data-theme='neon'] .hp-head-icon {
+  background: none;
+}
+:root[data-theme='neon'] .hp-tab {
+  border-color: color-mix(in srgb, var(--c-accent) 26%, var(--c-edge));
+  background: color-mix(in srgb, var(--c-input) 80%, transparent);
+}
+:root[data-theme='neon'] .hp-tab[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--c-accent) 80%, white);
+  background: linear-gradient(135deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 55%, var(--tone-blue)));
+  box-shadow: 0 0 16px -3px color-mix(in srgb, var(--c-accent) 70%, transparent);
+}
+:root[data-theme='neon'] .hp-group[aria-pressed='true'] {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c-accent) 75%, transparent), color-mix(in srgb, var(--c-accent) 35%, transparent));
+  color: #fff;
+  box-shadow: 0 0 14px -4px color-mix(in srgb, var(--c-accent) 75%, transparent);
+}
+:root[data-theme='neon'] .hp-row[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--c-accent) 85%, white);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--c-accent) 22%, transparent), color-mix(in srgb, var(--c-accent) 6%, transparent));
+  box-shadow: 0 0 18px -4px color-mix(in srgb, var(--c-accent) 75%, transparent);
+}
+:root[data-theme='neon'] .hp-chip {
+  border-color: color-mix(in srgb, var(--tone, var(--c-accent)) 40%, var(--c-edge));
+  background: color-mix(in srgb, var(--c-input) 70%, transparent);
+}
+:root[data-theme='neon'] .hp-chip-prod {
+  border-color: color-mix(in srgb, var(--c-danger) 60%, transparent);
+}
+:root[data-theme='neon'] .hp-chip-mark {
+  border-color: color-mix(in srgb, var(--c-success) 55%, transparent);
+}
+:root[data-theme='neon'] .hp-star[data-on] {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--c-warning) 70%, transparent));
+}
+:root[data-theme='neon'] .hp-add[aria-expanded='true'] {
+  border-style: solid;
+  box-shadow: 0 0 14px -3px color-mix(in srgb, var(--c-accent) 80%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hp-box {
+    animation: none;
+  }
+}
+/* Hàng chip nhóm của hộp chọn server khi hẹp (dock chat) */
+.hp-gchip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--c-edge);
+  border-radius: 9999px;
+  color: var(--c-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hp-gchip:hover {
+  background: var(--c-hover);
+  color: var(--c-content);
+}
+.hp-gchip[aria-pressed='true'] {
+  border-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 18%, var(--c-elevated));
+  color: var(--c-content);
+  font-weight: 600;
+}
+.hp-gchip[data-empty] {
+  opacity: 0.45;
+}
+.hp-gchip .hp-count {
+  color: var(--c-subtle);
+}
+:root[data-theme='neon'] .hp-gchip {
+  border-color: color-mix(in srgb, var(--c-accent) 26%, var(--c-edge));
+}
+:root[data-theme='neon'] .hp-gchip[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--c-accent) 80%, white);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c-accent) 75%, transparent), color-mix(in srgb, var(--c-accent) 35%, transparent));
+  color: #fff;
+  box-shadow: 0 0 12px -4px color-mix(in srgb, var(--c-accent) 75%, transparent);
+}
+:root[data-theme='neon'] .hp-gchip[aria-pressed='true'] .hp-count {
+  color: inherit;
+}
+
+/* ── Hộp SSH Keys (KeysModal). Màu theo thuật toán qua --tone (ed25519 = màu nhấn, RSA xanh, khác lục lam);
+   Neon thêm quầng sáng, hai theme kia giữ phẳng. */
+.sk-hero {
+  color: var(--c-accent-fg);
+  background: color-mix(in srgb, var(--c-accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 40%, transparent);
+}
+:root[data-theme='neon'] .sk-hero {
+  box-shadow: 0 0 18px -4px color-mix(in srgb, var(--c-accent) 70%, transparent);
+}
+.sk-tabs {
+  border: 1px solid var(--c-edge);
+  border-radius: 0.75rem;
+  background: var(--c-input);
+}
+.sk-tab {
+  border-radius: 0.5rem;
+  color: var(--c-muted);
+}
+.sk-tab:hover {
+  background: var(--c-hover);
+  color: var(--c-content);
+}
+.sk-tab[aria-selected='true'] {
+  background: var(--c-accent);
+  color: #fff;
+}
+:root[data-theme='neon'] .sk-tab[aria-selected='true'] {
+  background: linear-gradient(135deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 55%, var(--tone-pink)));
+  box-shadow: 0 0 14px -3px color-mix(in srgb, var(--c-accent) 75%, transparent);
+}
+.sk-card {
+  border: 1px solid var(--c-edge);
+  background: var(--c-panel);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.sk-card:hover {
+  border-color: var(--c-edge-strong);
+}
+.sk-card[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--tone) 70%, var(--c-edge));
+  background: color-mix(in srgb, var(--tone) 9%, var(--c-panel));
+}
+:root[data-theme='neon'] .sk-card[aria-selected='true'] {
+  box-shadow: 0 0 20px -6px color-mix(in srgb, var(--tone) 70%, transparent);
+}
+.sk-card-icon {
+  color: color-mix(in srgb, var(--tone) 75%, var(--c-content));
+  background: color-mix(in srgb, var(--tone) 15%, var(--c-input));
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
+}
+.sk-chip {
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: color-mix(in srgb, var(--tone) 60%, var(--c-content));
+}
+.sk-chip-plain {
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 0.375rem;
+  color: var(--c-muted);
+}
+.sk-meta + .sk-meta {
+  border-left: 1px solid var(--c-edge);
+}
+.sk-meta-icon {
+  color: color-mix(in srgb, var(--tone, var(--c-accent)) 70%, var(--c-muted));
+}
+.sk-btn {
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 0.5rem;
+  color: var(--c-muted);
+  white-space: nowrap;
+}
+.sk-btn:hover {
+  border-color: var(--c-accent);
+  background: var(--c-hover);
+  color: var(--c-content);
+}
+.sk-btn-danger {
+  border-color: color-mix(in srgb, var(--c-danger) 55%, transparent);
+  background: color-mix(in srgb, var(--c-danger) 16%, transparent);
+  color: var(--c-danger);
+}
+.sk-btn-danger:hover {
+  border-color: var(--c-danger);
+  background: var(--c-danger);
+  color: #fff;
+}
+.sk-detail {
+  border: 1.5px dashed color-mix(in srgb, var(--tone) 40%, var(--c-edge-strong));
+  background: color-mix(in srgb, var(--c-input) 50%, transparent);
+}
+.sk-watermark {
+  color: color-mix(in srgb, var(--tone) 22%, transparent);
+}
+.sk-empty {
+  border: 1.5px dashed var(--c-edge-strong);
+}
+.sk-choice {
+  border: 1px solid var(--c-edge);
+  background: var(--c-panel);
+}
+.sk-choice:hover {
+  border-color: var(--c-edge-strong);
+}
+.sk-choice[aria-checked='true'] {
+  border-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 10%, var(--c-panel));
+}
+.sk-radio {
+  border: 1.5px solid var(--c-edge-strong);
+}
+.sk-choice[aria-checked='true'] .sk-radio {
+  border: 4px solid var(--c-accent);
+}
+.sk-split-caret {
+  border-left: 1px solid color-mix(in srgb, white 25%, transparent);
+}
+
+/* ── Trang Theo dõi URL (urlMonitor/*). Màu trạng thái đi qua --tone (biến theme --c-success/warning/
+   danger), nên 3 theme tự đổi; Neon thêm quầng sáng như các trang khác. */
+.um-hero-icon,
+.um-globe {
+  color: var(--tone, var(--c-accent-fg));
+  background: color-mix(in srgb, var(--tone, var(--c-accent)) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone, var(--c-accent)) 40%, transparent);
+}
+.um-seg {
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 0.5rem;
+  background: var(--c-input);
+}
+.um-seg-btn {
+  border-radius: 0.375rem;
+  color: var(--c-muted);
+  white-space: nowrap;
+}
+.um-seg-btn:hover {
+  color: var(--c-content);
+}
+.um-seg-btn[aria-checked='true'] {
+  background: var(--c-accent);
+  color: #fff;
+}
+:root[data-theme='neon'] .um-seg-btn[aria-checked='true'] {
+  background: linear-gradient(135deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 55%, var(--tone-blue)));
+  box-shadow: 0 0 12px -3px color-mix(in srgb, var(--c-accent) 70%, transparent);
+}
+.um-icon-btn {
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 0.375rem;
+  color: var(--c-muted);
+}
+.um-icon-btn:hover,
+.um-icon-btn.um-on,
+.um-icon-btn[aria-pressed='true'] {
+  border-color: var(--c-accent);
+  color: var(--c-content);
+  background: var(--c-hover);
+}
+.um-stat {
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+button.um-stat:hover {
+  border-color: color-mix(in srgb, var(--tone) 55%, var(--c-edge));
+}
+:root .ui-card.um-stat[aria-pressed='true'] {
+  border-color: var(--tone);
+  box-shadow: 0 0 0 1px var(--tone);
+}
+:root .ui-card.um-stat[data-alert] {
+  border-color: color-mix(in srgb, var(--c-danger) 60%, var(--c-edge));
+}
+.um-stat-icon {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--tone) 55%, transparent);
+}
+.um-count {
+  min-width: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 9999px;
+  background: var(--c-hover);
+  color: var(--c-muted);
+  font-size: 10px;
+  line-height: 1rem;
+  text-align: center;
+}
+.um-group-head:hover {
+  background: var(--c-hover);
+}
+.um-row {
+  border: 1px solid transparent;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.um-row:hover {
+  background: var(--c-hover);
+}
+.um-row[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--c-accent) 70%, var(--c-edge));
+  background: color-mix(in srgb, var(--c-accent) 13%, var(--c-panel));
+}
+:root[data-theme='neon'] .um-row[aria-selected='true'] {
+  box-shadow: 0 0 14px -4px color-mix(in srgb, var(--c-accent) 65%, transparent);
+}
+.um-row-icon {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, var(--c-input));
+}
+.um-row-dot {
+  background: var(--tone);
+  box-shadow: 0 0 0 2px var(--c-panel);
+}
+.um-pill,
+.um-badge {
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: color-mix(in srgb, var(--tone) 70%, var(--c-content));
+}
+.um-tabs {
+  border-bottom: 1px solid var(--c-edge);
+}
+.um-tab {
+  color: var(--c-muted);
+}
+.um-tab:hover {
+  color: var(--c-content);
+}
+.um-tab[aria-selected='true'] {
+  box-shadow: inset 0 -2px 0 var(--c-accent);
+  color: var(--c-content);
+  font-weight: 500;
+}
+:root[data-theme='neon'] .um-tab[aria-selected='true'] {
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--c-accent) 70%, white);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--c-accent) 70%, transparent);
+}
+.um-panel,
+.um-kpi {
+  border: 1px solid var(--c-edge);
+  background: color-mix(in srgb, var(--c-input) 55%, var(--c-panel));
+}
+.um-kpi-icon {
+  color: var(--c-accent-fg);
+  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+}
+.um-ring {
+  transition: stroke-dasharray 0.5s ease-out;
+}
+:root[data-theme='neon'] .um-ring,
+:root[data-theme='neon'] .um-line {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--c-accent) 60%, transparent));
+}
+.um-axis {
+  fill: var(--c-subtle);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.um-tip {
+  border: 1px solid var(--c-edge-strong);
+  background: var(--c-elevated);
+  box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.5);
+}
+.um-ev-icon {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 15%, transparent);
+}
+.um-chip {
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 9999px;
+  color: var(--c-muted);
+}
+.um-chip:hover {
+  border-color: var(--c-accent);
+  color: var(--c-content);
+}
+
+/* ===== Fingerprint đã tin (TOFU) — KnownHostsModal, prefix kh- ===== */
+.kh-hero {
+  color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 35%, transparent);
+}
+.kh-tabs {
+  border: 1px solid var(--c-edge);
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--c-panel) 70%, transparent);
+}
+.kh-tab {
+  color: var(--c-muted);
+}
+.kh-tab:hover {
+  color: var(--c-content);
+  background: var(--c-hover);
+}
+.kh-tab[aria-selected='true'] {
+  color: var(--c-content);
+  background: color-mix(in srgb, var(--c-accent) 18%, var(--c-panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 45%, transparent);
+}
+.kh-badge {
+  min-width: 1.15rem;
+  border-radius: 9999px;
+  padding: 0 0.35rem;
+  background: var(--c-warning);
+  color: #1a1300;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.15rem;
+  text-align: center;
+}
+.kh-tile {
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+button.kh-tile:hover {
+  border-color: color-mix(in srgb, var(--tone) 55%, var(--c-edge));
+}
+.kh-tile[aria-pressed='true'] {
+  border-color: var(--tone);
+  box-shadow: inset 0 0 0 1px var(--tone);
+}
+.kh-tile-icon {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 15%, transparent);
+}
+.kh-info {
+  border: 1px solid color-mix(in srgb, var(--tone-blue) 35%, transparent);
+  background: color-mix(in srgb, var(--tone-blue) 9%, transparent);
+  color: var(--c-muted);
+}
+.kh-info strong {
+  color: var(--c-content);
+}
+.kh-ctl {
+  border: 1px solid var(--c-edge-strong);
+  background: var(--c-input);
+  color: var(--c-content);
+}
+.kh-ctl:hover,
+.kh-ctl:focus-within {
+  border-color: var(--c-accent);
+}
+.kh-ctl[aria-pressed='true'],
+.kh-ctl[aria-expanded='true'] {
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 1px var(--c-accent);
+}
+.kh-ctl input {
+  background: transparent;
+  outline: none;
+}
+.kh-ibtn {
+  border: 1px solid var(--c-edge);
+  color: var(--c-muted);
+}
+.kh-ibtn:hover {
+  border-color: var(--c-accent);
+  color: var(--c-content);
+  background: var(--c-hover);
+}
+.kh-ibtn-danger:hover {
+  border-color: var(--c-danger);
+  color: var(--c-danger);
+  background: color-mix(in srgb, var(--c-danger) 10%, transparent);
+}
+.kh-danger {
+  border: 1px solid color-mix(in srgb, var(--c-danger) 55%, transparent);
+  background: color-mix(in srgb, var(--c-danger) 12%, transparent);
+  color: color-mix(in srgb, var(--c-danger) 80%, var(--c-content));
+}
+.kh-danger:not(:disabled):hover {
+  background: color-mix(in srgb, var(--c-danger) 22%, transparent);
+}
+.kh-thead,
+.kh-row {
+  grid-template-columns:
+    1.25rem minmax(8rem, 1.3fr) minmax(4.5rem, 0.6fr) minmax(8rem, 1.4fr) 6.25rem 5.5rem 5.5rem
+    4.25rem;
+}
+.kh-thead {
+  border-bottom: 1px solid var(--c-edge);
+  background: color-mix(in srgb, var(--c-panel) 60%, transparent);
+}
+.kh-row {
+  border-bottom: 1px solid color-mix(in srgb, var(--c-edge) 70%, transparent);
+  box-shadow: inset 3px 0 0 transparent;
+}
+.kh-row:last-child {
+  border-bottom: 0;
+}
+.kh-row:hover {
+  background: var(--c-hover);
+}
+.kh-row[data-status='changed'] {
+  box-shadow: inset 3px 0 0 var(--c-warning);
+}
+.kh-row[aria-selected='true'] {
+  background: color-mix(in srgb, var(--c-accent) 13%, var(--c-panel));
+  box-shadow: inset 3px 0 0 var(--c-accent);
+}
+@container (max-width: 1000px) {
+  .kh-thead,
+  .kh-row {
+    grid-template-columns: 1.25rem minmax(9rem, 1.3fr) minmax(4.5rem, 0.6fr) minmax(8rem, 1.3fr) 6.25rem 5.5rem 4.25rem;
+  }
+  .kh-col-first {
+    display: none;
+  }
+}
+@container (max-width: 760px) {
+  .kh-thead,
+  .kh-row {
+    grid-template-columns: 1.25rem minmax(8rem, 1.2fr) minmax(4.5rem, 0.6fr) minmax(8rem, 1.4fr) 6.5rem 4.25rem;
+  }
+  .kh-col-date {
+    display: none;
+  }
+}
+@container (max-width: 600px) {
+  .kh-thead,
+  .kh-row {
+    grid-template-columns: 1.25rem minmax(7rem, 1fr) minmax(7rem, 1.2fr) 6rem 4.25rem;
+  }
+  .kh-col-group {
+    display: none;
+  }
+}
+.kh-fp {
+  border: 1px solid var(--c-edge);
+  background: color-mix(in srgb, var(--c-input) 80%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  color: var(--c-content);
+}
+.kh-group {
+  display: inline-block;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--tone-violet) 40%, transparent);
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--tone-violet) 12%, transparent);
+  color: color-mix(in srgb, var(--tone-violet) 70%, var(--c-content));
+}
+.kh-hosticon {
+  color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 13%, transparent);
+}
+.kh-status {
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: color-mix(in srgb, var(--tone) 75%, var(--c-content));
+}
+.kh-panel {
+  border: 1px solid var(--c-edge);
+  background: color-mix(in srgb, var(--c-panel) 75%, transparent);
+}
+.kh-seg {
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 0.5rem;
+  background: var(--c-input);
+  gap: 2px;
+}
+.kh-seg-btn {
+  border-radius: 0.375rem;
+  color: var(--c-muted);
+}
+.kh-seg-btn:hover {
+  color: var(--c-content);
+  background: var(--c-hover);
+}
+.kh-seg-btn[aria-checked='true'] {
+  background: var(--c-accent);
+  color: #fff;
+}
+.kh-diff-old,
+.kh-diff-new {
+  border-radius: 0.25rem;
+  font-weight: 700;
+}
+.kh-diff-old {
+  background: color-mix(in srgb, var(--c-danger) 18%, transparent);
+  color: var(--c-danger);
+}
+.kh-diff-new {
+  background: color-mix(in srgb, var(--c-success) 18%, transparent);
+  color: var(--c-success);
+}
+:root[data-theme='neon'] .kh-hero,
+:root[data-theme='neon'] .kh-tile-icon {
+  box-shadow: 0 0 16px -4px color-mix(in srgb, var(--tone, var(--c-accent)) 70%, transparent);
+}
+:root[data-theme='neon'] .kh-tab[aria-selected='true'] {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c-accent) 40%, transparent), color-mix(in srgb, var(--tone-blue) 22%, transparent));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 70%, transparent),
+    0 0 14px -4px var(--c-accent);
+}
+:root[data-theme='neon'] .kh-status {
+  box-shadow: 0 0 8px -2px color-mix(in srgb, var(--tone) 60%, transparent);
+}
+:root[data-theme='neon'] .kh-row[aria-selected='true'] {
+  box-shadow:
+    inset 3px 0 0 var(--c-accent),
+    inset 0 0 18px -10px var(--c-accent);
+}
+
+/* ── Trang Xoay vòng SSH key (keyRotate/*). Trạng thái từng bước đi qua data-state, màu theo biến
+   theme (--c-success/danger/accent) nên 3 theme tự đổi; Neon thêm quầng sáng. */
+.kr-hero,
+.kr-tile-icon,
+.kr-sum-icon {
+  color: var(--c-accent-fg);
+  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 40%, transparent);
+}
+:root[data-theme='neon'] .kr-hero {
+  box-shadow: 0 0 18px -4px color-mix(in srgb, var(--c-accent) 70%, transparent);
+}
+.kr-step {
+  border: 1px solid var(--c-edge);
+  background: var(--c-input);
+  color: var(--c-subtle);
+}
+.kr-step-num {
+  border: 1.5px solid currentColor;
+}
+.kr-step[data-state='done'] {
+  color: var(--c-success);
+  border-color: color-mix(in srgb, var(--c-success) 40%, var(--c-edge));
+}
+.kr-step[data-state='done'] .kr-step-num {
+  background: color-mix(in srgb, var(--c-success) 18%, transparent);
+}
+.kr-step[data-state='current'] {
+  color: var(--c-content);
+  border-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 16%, var(--c-panel));
+}
+.kr-step[data-state='current'] .kr-step-num {
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+  color: #fff;
+}
+:root[data-theme='neon'] .kr-step[data-state='current'] {
+  box-shadow: 0 0 14px -4px color-mix(in srgb, var(--c-accent) 70%, transparent);
+}
+.kr-arrow {
+  color: var(--c-subtle);
+}
+.kr-seg {
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 0.5rem;
+  background: var(--c-input);
+}
+.kr-seg-btn {
+  border-radius: 0.375rem;
+  color: var(--c-muted);
+  white-space: nowrap;
+}
+.kr-seg-btn:hover:not(:disabled) {
+  color: var(--c-content);
+}
+.kr-seg-btn[aria-checked='true'] {
+  background: var(--c-accent);
+  color: #fff;
+}
+:root[data-theme='neon'] .kr-seg-btn[aria-checked='true'] {
+  background: linear-gradient(135deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 55%, var(--tone-blue)));
+  box-shadow: 0 0 12px -3px color-mix(in srgb, var(--c-accent) 70%, transparent);
+}
+.kr-type,
+.kr-gchip {
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 0.3rem;
+  background: var(--c-hover);
+  color: var(--c-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.kr-gchip {
+  font-family: inherit;
+  color: var(--c-content);
+}
+.kr-opt:hover,
+.kr-opt[aria-selected='true'] {
+  background: var(--c-hover);
+}
+.kr-opt[aria-selected='true'] {
+  box-shadow: inset 2px 0 0 var(--c-accent);
+}
+.kr-chip {
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 9999px;
+  color: var(--c-muted);
+  white-space: nowrap;
+}
+.kr-chip:hover {
+  color: var(--c-content);
+  border-color: var(--c-accent);
+}
+.kr-chip[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--c-accent) 18%, transparent);
+  border-color: var(--c-accent);
+  color: var(--c-content);
+}
+.kr-thead {
+  background: var(--c-input);
+}
+.kr-row {
+  border: 1px solid transparent;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.kr-row:hover {
+  background: var(--c-hover);
+}
+.kr-row[data-on] {
+  border-color: color-mix(in srgb, var(--c-accent) 45%, var(--c-edge));
+  background: color-mix(in srgb, var(--c-accent) 8%, transparent);
+}
+.kr-row + .kr-row {
+  margin-top: 2px;
+}
+.kr-host-icon {
+  color: var(--c-accent-fg);
+}
+.kr-card,
+.kr-mcell {
+  border: 1px solid var(--c-edge);
+  background: var(--c-input);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.kr-card:hover,
+.kr-mcell:hover:not(:disabled) {
+  border-color: var(--c-edge-strong);
+}
+.kr-card[data-on],
+.kr-mcell[data-on] {
+  border-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 9%, var(--c-input));
+}
+:root[data-theme='neon'] .kr-card[data-on],
+:root[data-theme='neon'] .kr-mcell[data-on] {
+  box-shadow: 0 0 14px -5px color-mix(in srgb, var(--c-accent) 70%, transparent);
+}
+.kr-dot {
+  background: var(--tone);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone) 25%, transparent);
+}
+/* Nút của đường 5 bước */
+.kr-node,
+.kr-cell {
+  border: 1.5px solid var(--c-edge-strong);
+  background: var(--c-panel);
+  color: var(--c-subtle);
+}
+.kr-node[data-state='ok'],
+.kr-cell[data-state='ok'] {
+  border-color: var(--c-success);
+  background: var(--c-success);
+  color: #fff;
+}
+.kr-node[data-state='fail'],
+.kr-cell[data-state='fail'] {
+  border-color: var(--c-danger);
+  background: var(--c-danger);
+  color: #fff;
+}
+.kr-node[data-state='skipped'],
+.kr-cell[data-state='skipped'] {
+  border-style: dashed;
+  opacity: 0.6;
+}
+.kr-node[data-state='running'],
+.kr-cell[data-state='running'] {
+  border-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 25%, var(--c-panel));
+  animation: kr-pulse 1.1s ease-in-out infinite;
+}
+@keyframes kr-pulse {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-accent) 30%, transparent);
+  }
+}
+:root[data-theme='neon'] .kr-node[data-state='ok'] {
+  box-shadow: 0 0 8px -1px color-mix(in srgb, var(--c-success) 70%, transparent);
+}
+:root[data-theme='neon'] .kr-node[data-state='fail'] {
+  box-shadow: 0 0 8px -1px color-mix(in srgb, var(--c-danger) 70%, transparent);
+}
+.kr-link {
+  background: var(--c-edge-strong);
+}
+.kr-link[data-on] {
+  background: var(--c-success);
+}
+.kr-badge {
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: color-mix(in srgb, var(--tone) 70%, var(--c-content));
+}
+.kr-radio {
+  border: 1px solid var(--c-edge);
+}
+.kr-radio:hover:not(:disabled) {
+  border-color: var(--c-edge-strong);
+}
+.kr-radio[aria-checked='true'] {
+  border-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 10%, transparent);
+}
+.kr-radio-dot {
+  border: 1.5px solid var(--c-edge-strong);
+}
+.kr-radio[aria-checked='true'] .kr-radio-dot {
+  border-color: var(--c-accent);
+  background: radial-gradient(circle, var(--c-accent) 0 40%, transparent 45%);
+}
+@container (min-width: 48rem) {
+  .kr-sums > * + * {
+    border-left: 1px solid var(--c-edge);
+  }
+}
+:root[data-theme='neon'] .kr-run:not(:disabled) {
+  background: linear-gradient(135deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 50%, var(--tone-blue)));
+  box-shadow: 0 0 18px -4px color-mix(in srgb, var(--c-accent) 80%, transparent);
+}

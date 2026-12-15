@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { HttpCheckResultDto } from '@infra/shared'
+import { uptimePercent, type HttpCheckRangeDto, type HttpCheckResultDto } from '@infra/shared'
 
 /**
  * Kết quả đo URL trong SQLite riêng (`checks.db`, userData, không mã hoá). Mỗi lần đo một dòng;
@@ -79,6 +79,29 @@ export class HttpCheckStore {
       .prepare('SELECT * FROM results WHERE check_id = ? AND ts >= ? ORDER BY ts DESC LIMIT ?')
       .all(checkId, sinceTs, Math.max(1, limit)) as unknown as Row[]
     return rows.reverse().map(toDto)
+  }
+
+  /**
+   * Tổng hợp từ `sinceTs` bằng SQL (đếm, tỉ lệ ok, latency trung bình của lần ok) — không kéo cả
+   * chục nghìn dòng sang JS chỉ để ra 4 con số.
+   */
+  range(checkId: string, sinceTs: number): HttpCheckRangeDto {
+    const row = this.ensureDb()
+      .prepare(
+        'SELECT COUNT(*) AS total, COALESCE(SUM(ok), 0) AS ok_count, AVG(CASE WHEN ok = 1 THEN latency_ms END) AS avg_ms FROM results WHERE check_id = ? AND ts >= ?'
+      )
+      .get(checkId, sinceTs) as { total: number; ok_count: number; avg_ms: number | null }
+    const total = Number(row.total)
+    const okCount = Number(row.ok_count)
+    return { checkId, total, okCount, uptimePct: uptimePercent(okCount, total), avgLatencyMs: row.avg_ms === null ? null : Math.round(Number(row.avg_ms)) }
+  }
+
+  /** Lần fail gần nhất và lần đo đầu tiên còn giữ (cho "hoạt động liên tục"). */
+  bounds(checkId: string): { lastFailTs: number | null; firstTs: number | null } {
+    const db = this.ensureDb()
+    const fail = db.prepare('SELECT MAX(ts) AS ts FROM results WHERE check_id = ? AND ok = 0').get(checkId) as { ts: number | null }
+    const first = db.prepare('SELECT MIN(ts) AS ts FROM results WHERE check_id = ?').get(checkId) as { ts: number | null }
+    return { lastFailTs: fail.ts === null ? null : Number(fail.ts), firstTs: first.ts === null ? null : Number(first.ts) }
   }
 
   latest(checkId: string): HttpCheckResultDto | null {
