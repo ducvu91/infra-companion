@@ -552,6 +552,10 @@ describe('logReportBrief', () => {
 const forceAwk = process.env.INFRA_TEST_AWK === '1'
 const hasAwk = (process.platform !== 'win32' || forceAwk) && spawnSync('awk', ['BEGIN { exit 0 }']).status === 0
 const hasGzip = hasAwk && spawnSync('gzip', ['--version']).status === 0
+// ls without --time-style (BSD ls of macOS CI, busybox): the program takes its names-only fallback, so
+// no file is skipped as old by mtime and no size is known (progress bytes are 0)
+// (asked through awk's own shell, the way the program calls ls)
+const timedLs = hasAwk && spawnSync('awk', ['BEGIN { exit (system("ls -lLd --time-style=+%Y%m%d%H%M%S -- . >/dev/null 2>&1") != 0) }']).status === 0
 
 describe.skipIf(!hasAwk)('awk programs on real files', () => {
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -615,7 +619,7 @@ describe.skipIf(!hasAwk)('awk programs on real files', () => {
       expect(r.uniqueIps).toBe(3)
       expect(r.topIps[0]).toMatchObject({ ip: '203.0.113.10', count: 100, c5: 10 })
       expect(r.topPaths[0]).toMatchObject({ src: 0, path: '/search', count: 100 })
-      expect(r.sources[0]).toMatchObject({ total: 102, c5: 10, found: hasGzip ? 3 : 2, old: 1 })
+      expect(r.sources[0]).toMatchObject({ total: 102, c5: 10, found: hasGzip ? 3 : 2, old: timedLs ? 1 : 0 })
       expect(r.secretExposed).toBe(1)
       expect(r.loginIps[0]).toMatchObject({ ip: '192.0.2.77', count: 1, fail: 1 })
       if (hasGzip) expect(r.prev.total).toBe(1)
@@ -731,12 +735,12 @@ describe.skipIf(!hasAwk)('awk programs on real files', () => {
       mkdirSync(`${dir}/tomcat9`)
       for (const f of ['access_log', 'error_log', ...(hasGzip ? ['access_log-20261215.gz'] : [])]) touch(`${dir}/${f}`)
       const accessFiles = ['access_log', ...(hasGzip ? ['access_log-20261215.gz'] : [])]
-      const bytes = accessFiles.reduce((n, f) => n + statSync(`${dir}/${f}`).size, 0)
-      const errBytes = statSync(`${dir}/error_log`).size
+      const bytes = timedLs ? accessFiles.reduce((n, f) => n + statSync(`${dir}/${f}`).size, 0) : 0
+      const errBytes = timedLs ? statSync(`${dir}/error_log`).size : 0
 
       const out = runWithStderr(LOG_AWK_ACCESS, [`${dir}/access_log`, `${dir}/tomcat*`].join('|'), `${dir}/error_log`)
       const evs = out.stderr.split('\n').map(parseProgressEvent).filter((e) => e !== null)
-      expect(evs.find((e) => e.t === 'plan')).toEqual({ t: 'plan', files: accessFiles.length, bytes, otherFiles: 1, otherBytes: errBytes })
+      expect(evs.find((e) => e.t === 'plan')).toEqual({ t: 'plan', files: accessFiles.length, bytes, otherFiles: timedLs ? 1 : 0, otherBytes: errBytes })
       const files = evs.filter((e) => e.t === 'file')
       expect(files.map((e) => e.index)).toEqual(accessFiles.map((_, i) => i + 1).concat(accessFiles.length + 1))
       expect(files.at(-1)).toMatchObject({ done: bytes, name: '' })
@@ -749,7 +753,7 @@ describe.skipIf(!hasAwk)('awk programs on real files', () => {
       // What the waiting screen shows after the access part: all access files read, the error log still to come
       let p = newRunProgress(['access', 'error'])
       for (const e of evs) p = applyProgressEvent(p, 'access', e, NOW)
-      expect(logProgressView(p, NOW + 5000)).toMatchObject({ stage: 'read', fileNo: accessFiles.length, fileTotal: accessFiles.length + 1, bytesTotal: bytes + errBytes })
+      expect(logProgressView(p, NOW + 5000)).toMatchObject({ stage: 'read', fileNo: accessFiles.length, fileTotal: accessFiles.length + (timedLs ? 1 : 0), bytesTotal: bytes + errBytes })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

@@ -5,6 +5,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.12.1] — 2026-12-16
+
+### Fixed
+
+- **The macOS download is back.** 0.12.0 shipped for Windows and Linux only: two checks of the log analysis tests assumed the GNU `ls` of Linux servers and failed on the macOS build machine, so its build stopped. The tests now also cover the names-only way the program lists files when `ls` cannot print times. Nothing changes in the app itself.
+
+---
+
 ## [0.12.0] — 2026-12-16
 
 ### Added
