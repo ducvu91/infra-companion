@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { AiModal } from './AiModal'
 import { HelpModal } from './HelpModal'
 import { ProcessesPage } from './ProcessesPage'
-import { ReplicationModal } from './ReplicationModal'
+import { ReplicationPage } from './replication/ReplicationPage'
 import { ServicesPage } from './ServicesPage'
 import { TunnelsModal } from './TunnelsModal'
 import { LogTailModal } from './LogTailModal'
@@ -46,7 +46,7 @@ const TOOLS: Partial<Record<ToolTabKind, { icon: string; titleKey: I18nKey; rend
   processes: { icon: '📃', titleKey: 'procs.title', render: (active) => <ProcessesPage active={active} /> },
   services: { icon: '🧰', titleKey: 'svc.title', render: (active) => <ServicesPage active={active} /> },
   ai: { icon: '✨', titleKey: 'ai.title', render: () => <AiModal embedded /> },
-  replication: { icon: '🔁', titleKey: 'repl.title', render: () => <ReplicationModal embedded /> },
+  replication: { icon: '🔁', titleKey: 'repl.title', render: (active) => <ReplicationPage active={active} /> },
   help: { icon: '❓', titleKey: 'help.title', render: () => <HelpModal embedded /> },
   'log-tail': { icon: '🪵', titleKey: 'tail.title', render: () => <LogTailModal embedded /> },
   cron: { icon: '⏰', titleKey: 'cron.title', render: () => <CronModal embedded /> },

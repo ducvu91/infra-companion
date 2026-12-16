@@ -36,7 +36,6 @@ export type AppModal =
   | 'recordings'
   | 'settings'
   | 'plugins'
-  | 'replication'
   | 'compare'
   | 'hostmap'
   | 'localdev-settings'

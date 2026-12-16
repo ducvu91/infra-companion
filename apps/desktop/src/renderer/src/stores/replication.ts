@@ -1,14 +1,14 @@
 import { create } from 'zustand'
-import type { ReplPairDto, ReplPairInput, ReplSnapshotDto } from '@infra/shared'
+import { appendBinlogMark, type BinlogMark, type ReplPairDto, type ReplPairInput, type ReplSnapshotDto } from '@infra/shared'
 
-/** Số điểm lag giữ lại để vẽ sparkline trong panel. */
-const LAG_HISTORY = 60
+/** Số lần đo giữ lại để vẽ biểu đồ trễ / tốc độ ghi binlog (chỉ trong bộ nhớ, mất khi tắt app). */
+const LAG_HISTORY = 120
 
 /** Kết quả đo mới nhất của MỘT slave. */
 export interface ReplicaRuntime {
   snapshot: ReplSnapshotDto
   /** Lịch sử trễ (giây) — null cho điểm không đo được, để đường gãy chứ không nối bừa. */
-  lagHistory: (number | null)[]
+  lagHistory: { ts: number; lag: number | null }[]
 }
 
 export interface PairRuntime {
@@ -18,6 +18,8 @@ export interface PairRuntime {
   busy: boolean
   /** Đang theo dõi định kỳ ở main. */
   watching: boolean
+  /** Vị trí binlog của master qua các chu kỳ đo — để tính tốc độ master ghi binlog. */
+  binlog: BinlogMark[]
 }
 
 interface ReplicationState {
@@ -35,7 +37,7 @@ interface ReplicationState {
   setError: (error: string | null) => void
 }
 
-const emptyRuntime = (): PairRuntime => ({ replicas: {}, busy: false, watching: false })
+const emptyRuntime = (): PairRuntime => ({ replicas: {}, busy: false, watching: false, binlog: [] })
 
 const errText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -116,15 +118,18 @@ export const useReplicationStore = create<ReplicationState>((set, get) => {
         const pair = prev.runtime[pairId] ?? emptyRuntime()
         const cur = pair.replicas[replicaId]
         const lag = snapshot.sample.drift?.effectiveLagSec ?? null
+        const m = snapshot.sample.master
+        const mark = m?.file && m.position !== null ? { ts: snapshot.sample.ts, file: m.file, pos: m.position } : null
         return {
           runtime: {
             ...prev.runtime,
             [pairId]: {
               ...pair,
               busy: false,
+              binlog: appendBinlogMark(pair.binlog ?? [], mark, LAG_HISTORY),
               replicas: {
                 ...pair.replicas,
-                [replicaId]: { snapshot, lagHistory: [...(cur?.lagHistory ?? []), lag].slice(-LAG_HISTORY) }
+                [replicaId]: { snapshot, lagHistory: [...(cur?.lagHistory ?? []), { ts: snapshot.sample.ts, lag }].slice(-LAG_HISTORY) }
               }
             }
           }

@@ -79,7 +79,6 @@ import { useFontsStore } from './stores/fonts'
 import { useWatcherStore } from './stores/watcher'
 import { useReplicationStore } from './stores/replication'
 import { useVaultStore } from './stores/vault'
-import { ReplicationModal } from './components/ReplicationModal'
 import { CompareModal } from './components/CompareModal'
 import { HostMapModal } from './components/HostMapModal'
 import { ToolTabView } from './components/ToolTabView'
@@ -534,12 +533,7 @@ export default function App() {
       : []),
     { id: 'open-net', label: t('menu.net'), run: () => setModal('net') },
     { id: 'open-ai', label: t('menu.ai'), run: () => setModal('ai') },
-    { id: 'open-replication', label: `🔁 ${t('repl.title')}`, run: () => setModal('replication') },
-    {
-      id: 'open-replication-tab',
-      label: `🔁 ${t('repl.title')} — ${t('tabs.openInTab')}`,
-      run: () => useTabsStore.getState().openToolTab('replication')
-    },
+    { id: 'open-replication', label: `🔁 ${t('repl.title')}`, run: () => useTabsStore.getState().openToolTab('replication') },
     { id: 'open-recordings', label: t('menu.recordings'), run: () => setModal('recordings') },
     { id: 'open-features', label: t('menu.features'), run: () => useTabsStore.getState().openToolTab('features') },
     { id: 'open-sync', label: t('menu.sync'), run: () => setModal('sync') },
@@ -731,7 +725,6 @@ export default function App() {
       {modal === 'recordings' && <RecordingsModal onClose={() => setModal(null)} />}
       {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} />}
       {modal === 'plugins' && <PluginsModal onClose={() => setModal(null)} />}
-      {modal === 'replication' && <ReplicationModal onClose={() => setModal(null)} />}
       {modal === 'compare' && <CompareModal onClose={() => setModal(null)} />}
       {modal === 'hostmap' && <HostMapModal onClose={() => setModal(null)} />}
       {modal === 'localdev-settings' && <LocaldevSettingsModal onClose={() => setModal(null)} />}

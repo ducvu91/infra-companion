@@ -124,7 +124,7 @@ export const TOOLS: readonly ToolEntry[] = [
   { id: 'disk-usage', menuKey: 'menu.diskUsage', descKey: 'features.dDiskUsage', category: 'diagnostics', modal: 'disk-usage', common: false },
   { id: 'log-tail', menuKey: 'menu.logTail', descKey: 'features.dLogTail', category: 'diagnostics', modal: 'log-tail', common: false },
   { id: 'cron', menuKey: 'menu.cron', descKey: 'features.dCron', category: 'diagnostics', modal: 'cron', common: false },
-  { id: 'replication', menuKey: 'menu.replication', descKey: 'features.dReplication', category: 'diagnostics', modal: 'replication', common: false },
+  { id: 'replication', menuKey: 'menu.replication', descKey: 'features.dReplication', category: 'diagnostics', tab: 'replication', common: false },
   // Chuỗi chặn + bảng kết nối rộng → TAB ngay từ đầu
   { id: 'db-locks', menuKey: 'menu.dbLocks', descKey: 'features.dDbLocks', category: 'diagnostics', tab: 'db-locks', common: false },
   { id: 'compare', menuKey: 'menu.compare', descKey: 'features.dCompare', category: 'diagnostics', modal: 'compare', common: false },

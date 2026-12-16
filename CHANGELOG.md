@@ -5,6 +5,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.11.4] — 2026-12-16
+
+### Changed
+
+- **Replication is now a monitoring page.** It opens as a tab instead of a window. The cluster picker sits at the top, with Status, Data drift and History tabs. A large **Measure now** button sits at the top right and pulses until the first reading. The Actions menu next to it adds, edits, tests, sets alert thresholds or deletes a cluster.
+  - **Six totals** at the top: replicas, how many run both threads, the worst lag, how fast the master writes its binlog, bytes fetched but not yet applied, and the overall health.
+  - **A diagram** shows the master and each replica, with its lag on the line. Click a replica to jump to its row. Beside it, a summary of the threads, reading the master, background watch and the latest data drift run.
+  - **The master's details** in one strip: host, server ID, binlog position, binlog format, GTID, version and read_only.
+  - **Two charts** of the readings since the app started: lag per replica (the five that lag most, with the threshold drawn as a line) and the master's binlog write rate. The rate comes from the binlog position between two readings, so it shows how much the master writes, not network speed.
+  - **The replica list** has In sync, Warning and Error filters and a search. Each row shows both threads, lag, both binlog gaps and both positions; click it for the diagnosis and the commands to copy. A replica with an error opens by itself.
+  - **Amber now follows your lag threshold** from Alert thresholds, so the page and the notifications agree. Before, the page always used 60 seconds.
+- **Data drift is easier to read.** Pick the replica at the top. Six totals sum up the scan, the table list shows only the tables that differ by default, and column and index differences sit side by side, saying what differs: missing, type, length, NULL, default, attribute, unique or the columns in an index. Click a table to see only its differences.
+- **A table is no longer called "Match" when its row counts differ.** The quick scan compares InnoDB row estimates, which can differ a little between two servers with the same data, so a small difference is not flagged as a problem. Before, such a table still said "Match" right next to a difference like -14. It now says "Small difference" and counts under "Worth counting". A new **Tick tables that differ** button selects these tables so you can press Exact count straight away.
+- The app still only reads. Fix commands are shown for you to copy, never run, and destructive ones ask first.
+
+---
+
 ## [0.11.3] — 2026-12-15
 
 ### Changed

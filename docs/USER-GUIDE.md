@@ -622,7 +622,7 @@ The app reads **every process on the machine** (up to 5,000; it says so if the l
 
 ## 11C. MySQL/MariaDB replication — `⋯` → 🔁 Replication master/slave
 
-Answers the 2 a.m. question: **is the slave behind, by how much, why, and what do I type now?** Also has **⊞ Open in tab**.
+Answers the 2 a.m. question: **is the slave behind, by how much, why, and what do I type now?** It opens as a tab. The cluster picker sits at the top left, the **Status**, **Data drift** and **History** tabs at the top right, and in the header a large **Measure now** button (it pulses until the cluster has been read once) next to **Actions** (add, edit, test connection, alert thresholds, delete).
 
 ### Setting up a pair
 
@@ -651,9 +651,17 @@ Leave *MySQL user* and *password* empty — both at cluster level and per endpoi
 
 > The monitoring user needs **`REPLICATION CLIENT`** (MariaDB / MySQL 5.7) or `REPLICATION CLIENT` + `REPLICATION_SLAVE_ADMIN` (MySQL 8). A SELECT-only user cannot read `SHOW SLAVE STATUS`. MySQL 8.4 removed that statement entirely — the app detects the version and uses `SHOW REPLICA STATUS` there.
 
-### Reading the status panel
+### Reading the Status tab
 
-The master's position sits in a strip at the top — read once for the whole cluster — and below it one card per slave. Each card shows thread state, lag and both binlog gaps at a glance; click it to expand that slave's own diagnoses and runbook. A slave that hasn't reported yet says so instead of pretending to be healthy.
+From top to bottom:
+
+- **Six totals**: replicas, how many run both threads, the worst lag, how fast the master writes its binlog, bytes fetched but not yet applied, and the overall health.
+- **The replication diagram**: the master on the left, each replica on the right, its lag written on the line. Green is in sync, amber is past your lag threshold, red is broken. Click a replica to jump to its row. Beside it, a summary of the IO and SQL threads, reading the master and background watch, and the latest data drift run.
+- **The master strip**: host, server ID, current binlog position, binlog format, GTID, version and read_only, read once per cycle for the whole cluster.
+- **Two charts** of the readings taken since the app started: lag per replica (the five that lag most, with your threshold drawn as a line) and the master's **binlog write rate**. That rate is worked out from the binlog position between two readings, so it shows how much the master writes, not network speed, and the line breaks when the master moves to a new binlog file.
+- **The replica list**, with In sync / Warning / Error filters and a search. Each row shows both threads, lag, both binlog gaps and the fetched and applied positions; click it to expand that slave's own diagnoses and runbook. A replica with an error opens by itself, and one that hasn't reported yet says so instead of pretending to be healthy.
+
+Amber, the threshold line and "warning at Ns" all use the **lag threshold from Alert thresholds** (the cluster's own value if it has one), so the page and the notifications agree. With the lag alert turned off, the page falls back to 60 seconds.
 
 `Seconds_Behind_Master` **lies**, in both directions, so the panel never shows it alone:
 
@@ -698,7 +706,7 @@ Every problem found is listed worst-first, and each one expands into **checks (r
 
 ### Background alerts
 
-Tick **Watch in background** per cluster. **⚙** sets the thresholds (shared by every watched cluster): lag in seconds, not-applied bytes, and on/off switches for *threads stopped*, *error code*, *slave accepts writes*, *cannot read status*. An alert fires after **2 consecutive polls** past the threshold and repeats every 15 minutes while it lasts, with a dead-band so a value hovering at the line doesn't flap. Delivery is toast + OS notification + webhook (Slack / Google Chat / Discord / Telegram — same field as monitoring).
+Tick **Watch in background** per cluster. **Actions → Alert thresholds** sets the thresholds (shared by every watched cluster): lag in seconds, not-applied bytes, and on/off switches for *threads stopped*, *error code*, *slave accepts writes*, *cannot read status*. An alert fires after **2 consecutive polls** past the threshold and repeats every 15 minutes while it lasts, with a dead-band so a value hovering at the line doesn't flap. Delivery is toast + OS notification + webhook (Slack / Google Chat / Discord / Telegram — same field as monitoring).
 
 Thresholds are set per cluster but the **state machine is per slave**, so each one breaches and recovers on its own. Alerts are labelled `<cluster> · <slave>`, and the webhook payload carries `replicaId` / `replica` as separate fields so downstream automation doesn't have to parse the label.
 
@@ -708,12 +716,12 @@ Thresholds live **outside the vault**, and connections stay open once watching s
 
 Replication can report `Yes / Yes / 0s` while the data has quietly diverged — someone wrote directly to the slave, an old skipped event left a hole, or `binlog_format=STATEMENT` made `NOW()`/`RAND()` produce different values on each side. Two deliberate steps:
 
-Data drift runs against **one slave at a time** — pick which one at the top when the cluster has several.
+Data drift runs against **one slave at a time** — pick which one at the top when the cluster has several. Six totals sum up the scan (tables, matching, worth counting, only on one side, structure differs, scan time). The table list shows only the tables that differ until you untick **Only tables that differ**. Column and index differences sit side by side and name what differs: missing on one side, type, length, NULL, default, attribute, unique, or the columns in an index. Click ☰ on a table to see only its differences.
 
 1. **Quick scan** — **runs by itself when you open the tab** (and again when you switch cluster or slave; the button re-runs it on demand). It reads `information_schema` on both sides: missing tables, engine/collation differences, column and index differences, and the configuration variables that matter (`server_id`, `read_only`, `binlog_format`, `log_bin`, binlog retention, version). Variables that are *supposed* to differ (`server_id` must, `read_only` should) are marked **expected** so they don't look like faults. Takes seconds, and reads no table data.
 2. **Tick the suspicious tables → Exact count / CHECKSUM tables** — `COUNT(*)` compares row counts exactly; `CHECKSUM TABLE` compares the contents too, which is the only thing that catches "right number of rows, wrong values". Both scan the full table **on both servers**, so this is a deliberate action and never automatic, capped at 50 tables per run. The results are followed by a line spelling this step out, and both buttons explain on hover what they run — while nothing is ticked, they say a table has to be selected first.
 
-> Row counts in the quick scan are InnoDB **estimates** — several percent off is normal. Use them to narrow down, never to conclude. If the pair has replication filters, out-of-scope tables are dimmed: a difference there is intentional.
+> Row counts in the quick scan are InnoDB **estimates** — several percent off is normal. Use them to narrow down, never to conclude. A table is only called **Match** when its structure and estimated row count are both identical. A large difference (30% and at least 100 rows) says **Worth counting**; a smaller one says **Small difference**, which can be statistical noise or a real gap. **Tick tables that differ** selects every table with a difference (up to 50), ready for **Exact count**. If the pair has replication filters, out-of-scope tables are dimmed: a difference there is intentional.
 
 ### Drift history (the *History* tab)
 
@@ -1636,7 +1644,7 @@ pixiv's VRoid Project gives away a [seven-animation pack](https://vroid.booth.pm
 - **AI Assistant** runs **read-only** commands only: commands that change a server are refused, unusual ones ask you first. To apply a fix you insert it into the terminal and run it yourself. The model must support tool calls.
 - **Local dev stack** is **Windows-only** for now; `.test` domains and local HTTPS aren't wired up yet, there's no WordPress downloader, and no local↔server deploy or share link — see §16C-E. phpMyAdmin 5.2 needs PHP ≤ 8.3 (install 8.3 alongside 8.4 and the app picks it automatically).
 - **Point a domain at a server** needs a **Chromium** browser and does nothing behind a system proxy; it covers browsers only, not Postman or database clients — see §16D.
-- **Replication monitoring** covers **MySQL/MariaDB position-based replication**. GTID sets aren't compared yet (only binlog file/position), PostgreSQL streaming replication isn't supported, and there's no lag history chart or detached window yet. Per-pair alert thresholds exist in the backend but the UI only exposes the global defaults. Tunnel mode needs a **local-forward (L)** tunnel — SOCKS (D) and remote (R) tunnels have no local end to attach to — and requires a MySQL user/password. See §11C.
+- **Replication monitoring** covers **MySQL/MariaDB position-based replication**. GTID sets aren't compared yet (only binlog file/position), PostgreSQL streaming replication isn't supported, and the lag chart only covers readings since the app started (nothing is stored), with no detached window yet. Per-pair alert thresholds exist in the backend but the UI only exposes the global defaults. Tunnel mode needs a **local-forward (L)** tunnel — SOCKS (D) and remote (R) tunnels have no local end to attach to — and requires a MySQL user/password. See §11C.
 - **Tool tabs aren't saved in a workspace** (Monitoring, Compare, Local dev, Tunnels, Processes, Services, AI Assistant, Replication) — they carry no session, so they're one click to reopen; only terminal and SFTP tabs are restored. The **detached** Monitoring/Tunnels windows also don't remember their size and position between runs yet.
 - **URL checks** do not follow redirects, send no cookies or authentication, and read at most 64 KB of the body for the keyword; they probe from this machine only.
 - **Fleet inventory** is Linux-only (it reads `/proc`, `df`, `ss`/`netstat`) and version columns only cover PHP, nginx, Apache, MySQL/MariaDB, Node, Docker and Python.
