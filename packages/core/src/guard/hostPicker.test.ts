@@ -5,8 +5,11 @@ import {
   hostPickerView,
   pickerHighlight,
   pickerStep,
+  hostTreeDefaultOpen,
+  hostTreeSections,
   HOST_PICKER_RECENT_MAX,
-  HOST_PICKER_UNGROUPED
+  HOST_PICKER_UNGROUPED,
+  HOST_TREE_FAVORITES
 } from '@infra/shared'
 
 /** Logic hộp "Chọn server" — thực thi ở `packages/shared` (renderer không import được core). */
@@ -141,5 +144,56 @@ describe('pickerHighlight / pickerStep', () => {
     expect(pickerStep(ids, off, 3, -1)).toBe(1)
     expect(pickerStep(ids, off, 1, -1)).toBe(1)
     expect(pickerStep(ids, off, -1, 1)).toBe(1)
+  })
+})
+
+describe('hostTreeSections (bộ chọn dạng cây)', () => {
+  const tree = (over: Partial<Parameters<typeof hostTreeSections>[0]> = {}) =>
+    hostTreeSections({ hosts, groups, favoriteIds: [], query: '', ...over })
+  const shape = (secs: ReturnType<typeof tree>) => secs.map((x) => `${x.kind}:${x.path.join(' / ')}:${labels(x.hosts).join(',')}`)
+
+  test('mỗi nhóm một mục theo thứ tự cây, nhóm con mang cả chuỗi tên, chưa phân nhóm xếp cuối', () => {
+    expect(shape(tree())).toEqual([
+      'group:Production:app-02,app-10',
+      'group:Production / Web tier:web-01',
+      'group:Staging:app-01',
+      'ungrouped::gate-01'
+    ])
+  })
+
+  test('★ Yêu thích đứng đầu khi không tìm, và máy vẫn nằm ở nhóm của nó', () => {
+    const secs = tree({ favoriteIds: ['w1', 'x'] })
+    expect(secs[0]).toMatchObject({ key: HOST_TREE_FAVORITES, kind: 'favorite' })
+    expect(labels(secs[0]!.hosts)).toEqual(['gate-01', 'web-01'])
+    expect(secs.some((x) => x.kind === 'group' && x.hosts.some((y) => y.id === 'w1'))).toBe(true)
+  })
+
+  test('đang tìm thì bỏ mục ★ để một máy không hiện hai lần', () => {
+    const secs = tree({ favoriteIds: ['w1'], query: 'web' })
+    expect(secs.some((x) => x.kind === 'favorite')).toBe(false)
+    expect(shape(secs)).toEqual(['group:Production / Web tier:web-01'])
+  })
+
+  test('gõ tên nhóm ra cả nhóm (kể cả nhóm con); mục không còn máy thì không hiện', () => {
+    expect(shape(tree({ query: 'production' }))).toEqual(['group:Production:app-02,app-10', 'group:Production / Web tier:web-01'])
+    expect(tree({ query: 'khong-co-may-nao' })).toEqual([])
+  })
+
+  test('nhóm có id cha không tồn tại hoặc host trỏ vào nhóm đã xoá: không mất máy', () => {
+    const secs = hostTreeSections({ hosts: [h('o', 'app-09', 'da-xoa')], groups, favoriteIds: [], query: '' })
+    expect(shape(secs)).toEqual(['ungrouped::app-09'])
+  })
+})
+
+describe('hostTreeDefaultOpen', () => {
+  test('ít máy thì mở hết', () => {
+    const secs = hostTreeSections({ hosts, groups, favoriteIds: [], query: '' })
+    expect(hostTreeDefaultOpen(secs, null).size).toBe(secs.length)
+  })
+
+  test('nhiều máy thì chỉ mở ★ và nhóm chứa máy đang chọn', () => {
+    const secs = hostTreeSections({ hosts, groups, favoriteIds: ['x'], query: '' })
+    expect([...hostTreeDefaultOpen(secs, 'w1', 2)].sort()).toEqual([HOST_TREE_FAVORITES, 'web'].sort())
+    expect([...hostTreeDefaultOpen(secs, null, 2)]).toEqual([HOST_TREE_FAVORITES])
   })
 })

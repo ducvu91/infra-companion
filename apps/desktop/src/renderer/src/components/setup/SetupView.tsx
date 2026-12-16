@@ -22,6 +22,8 @@ import { useToastsStore } from '../../stores/toasts'
 import { ipcErrorText } from '../../lib/mcpView'
 import { HeaderWave } from '../HeaderWave'
 import { MonGlyph } from '../MonitorGlyphs'
+import { HostTreeSelect } from '../HostTreeSelect'
+import { PickMenu } from '../replication/ReplParts'
 import { Button, Select, TextArea, TextInput } from '../ui'
 import { SetupSessionPanel } from './SetupSessionPanel'
 import { Card, formatClock } from './setupUi'
@@ -241,19 +243,29 @@ export function SetupView({ active }: { active: boolean }) {
           <span className={`size-1.5 rounded-full bg-current ${mcpRunning ? 'animate-pulse' : ''}`} />
           {mcpRunning ? t('setup.mcpOn', { url: mcp?.status.url ?? '' }) : t('setup.mcpOff')}
         </span>
-        <label className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${agentOnline ? 'border-success/60 text-success' : 'border-edge-strong text-muted'}`}>
-          <span className={`size-1.5 rounded-full bg-current ${agentOnline ? 'animate-pulse' : ''}`} />
-          <span>{agentOnline ? t('setup.agentOnline', { name: session?.agentClient ?? '' }) : t('setup.agentLabel')}</span>
-          <select
-            className="text-content cursor-pointer bg-transparent text-[11px] outline-none"
-            value={agent}
-            onChange={(e) => setAgent(e.target.value === 'external' ? 'external' : 'codex')}
-            aria-label={t('setup.agentLabel')}
-          >
-            <option value="codex">{t('setup.agent.codex')}</option>
-            <option value="external">{t('setup.agent.external')}</option>
-          </select>
-        </label>
+        {/* Không dùng <select> gốc: ô này nền trong suốt nên popup của Windows ra nền trắng, chữ màu app không đọc được */}
+        <PickMenu
+          className={`hover:border-accent/60 inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${agentOnline ? 'border-success/60 text-success' : 'border-edge-strong text-muted'}`}
+          title={t('setup.agentLabel')}
+          align="right"
+          width={280}
+          value={agent}
+          items={[
+            { id: 'codex', label: t('setup.agent.codex'), icon: 'terminal' },
+            { id: 'external', label: t('setup.agent.external'), icon: 'open' }
+          ]}
+          onPick={(id) => setAgent(id === 'external' ? 'external' : 'codex')}
+          button={
+            <>
+              <span className={`size-1.5 rounded-full bg-current ${agentOnline ? 'animate-pulse' : ''}`} />
+              <span>{agentOnline ? t('setup.agentOnline', { name: session?.agentClient ?? '' }) : t('setup.agentLabel')}</span>
+              <span className="text-content">{agent === 'external' ? t('setup.agent.external') : t('setup.agent.codex')}</span>
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="text-content" aria-hidden>
+                <path d="M3 4.5 6 7.5 9 4.5" />
+              </svg>
+            </>
+          }
+        />
         <Button type="button" className="shrink-0 !px-2 !py-1" title={t('setup.mcpSettings')} onClick={() => useTabsStore.getState().openToolTab('mcp')}>
           <MonGlyph id="webhook" size={14} />
         </Button>
@@ -301,18 +313,17 @@ export function SetupView({ active }: { active: boolean }) {
 
           <Card icon="term" title={t('setup.card.request')}>
             <div className="space-y-2 px-3 py-2.5">
-              <label className="block text-xs">
+              <div className="text-xs">
                 <span className="text-muted mb-1 block">{t('setup.host')}</span>
-                <Select className="w-full" value={shownHostId} disabled={live} onChange={(e) => setHostId(e.target.value)}>
-                  {live && session && !sshHosts.some((item) => item.id === session.hostId) && <option value={session.hostId}>{session.hostLabel}</option>}
-                  {sshHosts.length === 0 && <option value="">{t('setup.noSshHosts')}</option>}
-                  {sshHosts.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
+                <HostTreeSelect
+                  hosts={sshHosts}
+                  value={shownHostId}
+                  disabled={live}
+                  onChange={setHostId}
+                  fallbackLabel={live && session ? session.hostLabel : undefined}
+                  emptyLabel={t('setup.noSshHosts')}
+                />
+              </div>
               <div className="relative">
                 <TextArea
                   className="w-full resize-y !font-sans !text-xs"

@@ -5,6 +5,16 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.12.2] — 2026-12-16
+
+### Changed
+
+- **MCP Installer has an easier server picker.** The Server field shows the chosen server with its group and address. It opens a list with a search box, ★ Favorites at the top and your groups below, each with its number of servers and folding open or shut. Each server shows whether it is online, and the chosen one has a tick. Click a server to pick it, or use ↑/↓, Enter and Esc. It replaces a plain list that was hard to read on Windows, with white menus and pale text.
+- **The Agent menu at the top of MCP Installer is readable again.** It opens in the app's own colours instead of a white Windows menu.
+- **A new picture greets you in MCP Installer** before a setup session starts: the assistant at her laptop, in place of the plain server icon.
+
+---
+
 ## [0.12.1] — 2026-12-16
 
 ### Fixed

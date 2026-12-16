@@ -205,3 +205,92 @@ export function pickerStep(ids: readonly string[], disabled: ReadonlySet<string>
   }
   return from
 }
+
+/** Khoá của mục ★ Yêu thích trong bộ chọn dạng cây (id nhóm thật không bao giờ trùng chuỗi này). */
+export const HOST_TREE_FAVORITES = '\u0000favorites'
+
+/** Một mục của bộ chọn server dạng cây: ★ Yêu thích, một nhóm, hoặc "Chưa phân nhóm". */
+export interface HostTreeSection<H> {
+  key: string
+  kind: 'favorite' | 'group' | 'ungrouped'
+  /** Tên nhóm từ gốc tới nhóm này (nhóm lồng nhau hiện thành "Production / Web tier"). Rỗng với 2 loại kia. */
+  path: string[]
+  /** Máy nằm TRỰC TIẾP trong mục (không gồm nhóm con), xếp theo nhãn. */
+  hosts: H[]
+}
+
+/**
+ * Bộ chọn server gọn dạng cây (cột hẹp, vd trang MCP Installer): mỗi nhóm một mục thu/mở được,
+ * kèm số máy.
+ *
+ *  · Nhóm lồng nhau được trải phẳng theo thứ tự duyệt sâu, tên là cả chuỗi từ gốc: trong cột
+ *    340px, thụt lề nhiều bậc ăn mất chỗ của tên máy.
+ *  · Ô tìm khớp như `hostPickerView` (nhãn / hostname / user, hoặc tên nhóm). Mục không còn máy
+ *    nào thì không hiện.
+ *  · ★ Yêu thích đứng đầu nhưng CHỈ khi không tìm: lúc tìm, một máy hiện hai lần (ở ★ và ở nhóm của
+ *    nó) chỉ làm danh sách kết quả dài gấp đôi.
+ */
+export function hostTreeSections<H extends HostPickerHost & { id: string }, G extends HostPickerGroup>(input: {
+  hosts: readonly H[]
+  groups: readonly G[]
+  favoriteIds: readonly string[]
+  query: string
+}): HostTreeSection<H>[] {
+  const { hosts, groups } = input
+  const q = input.query.trim().toLowerCase()
+  const known = new Set(groups.map((g) => g.id))
+  const keyOf = (h: H): string => (h.groupId !== null && known.has(h.groupId) ? h.groupId : HOST_PICKER_UNGROUPED)
+  const chainCache = new Map<string, G[]>()
+  const chainOf = (key: string): G[] => {
+    let c = chainCache.get(key)
+    if (!c) {
+      c = key === HOST_PICKER_UNGROUPED ? [] : groupChain(groups, key)
+      chainCache.set(key, c)
+    }
+    return c
+  }
+  const matched = hosts.filter((h) => hostMatchesQuery(h, q) || (q !== '' && chainOf(keyOf(h)).some((g) => g.name.toLowerCase().includes(q))))
+
+  const byKey = new Map<string, H[]>()
+  for (const h of matched) {
+    const k = keyOf(h)
+    const list = byKey.get(k) ?? []
+    list.push(h)
+    byKey.set(k, list)
+  }
+
+  const out: HostTreeSection<H>[] = []
+  if (q === '') {
+    const fav = new Set(input.favoriteIds)
+    const favHosts = hosts.filter((h) => fav.has(h.id)).sort(byLabel)
+    if (favHosts.length > 0) out.push({ key: HOST_TREE_FAVORITES, kind: 'favorite', path: [], hosts: favHosts })
+  }
+  for (const { group } of groupTreeOrder(groups)) {
+    const list = byKey.get(group.id)
+    if (list && list.length > 0) out.push({ key: group.id, kind: 'group', path: chainOf(group.id).map((g) => g.name), hosts: [...list].sort(byLabel) })
+  }
+  const loose = byKey.get(HOST_PICKER_UNGROUPED)
+  if (loose && loose.length > 0) out.push({ key: HOST_PICKER_UNGROUPED, kind: 'ungrouped', path: [], hosts: [...loose].sort(byLabel) })
+  return out
+}
+
+/**
+ * Mục nào mở sẵn khi bộ chọn vừa xổ ra.
+ *
+ * Ít máy (≤ `smallTotal`) thì mở hết: thu lại chỉ bắt bấm thêm. Nhiều máy thì chỉ mở ★ Yêu thích
+ * và nhóm chứa máy đang chọn, để thấy ngay mình đang ở đâu mà danh sách không dài cả trang.
+ */
+export function hostTreeDefaultOpen<H extends { id: string }>(
+  sections: readonly HostTreeSection<H>[],
+  selectedId: string | null,
+  smallTotal = 12
+): Set<string> {
+  const total = sections.reduce((n, s) => n + (s.kind === 'favorite' ? 0 : s.hosts.length), 0)
+  if (total <= smallTotal) return new Set(sections.map((s) => s.key))
+  const open = new Set<string>()
+  for (const s of sections) {
+    if (s.kind === 'favorite') open.add(s.key)
+    else if (selectedId !== null && s.hosts.some((h) => h.id === selectedId)) open.add(s.key)
+  }
+  return open
+}
