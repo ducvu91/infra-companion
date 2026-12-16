@@ -162,10 +162,32 @@ export interface MapManualEdge {
   label: string
 }
 
+/** Môi trường của một cụm: tách Production / Staging trên sơ đồ. `none` = không đoán được (Internet, URL…). */
+export type MapEnv = 'prod' | 'staging' | 'none'
+export const MAP_ENVS: readonly MapEnv[] = ['prod', 'staging', 'none']
+
+/** Cột cố định của sơ đồ cụm, trái → phải: đường vào → ứng dụng → dữ liệu → bên ngoài. */
+export type MapLane = 'entry' | 'app' | 'data' | 'external'
+export const MAP_LANES: readonly MapLane[] = ['entry', 'app', 'data', 'external']
+
+/**
+ * Những gì user sửa so với cụm app gợi ý (`clusterInfraGraph`). Không lưu bản thân các cụm: cụm được
+ * tính lại mỗi lần từ lần quét, chỉ phần user đè lên mới cần nhớ.
+ */
+export interface MapClusterEdits {
+  /** node id → id cụm user chọn cho nó (đè gợi ý). Cụm `u:…` là cụm user tự tạo. */
+  assign: Record<string, string>
+  /** id cụm → tên user đặt. */
+  names: Record<string, string>
+  env: Record<string, MapEnv>
+  lane: Record<string, MapLane>
+}
+
 export interface InfraMapConfigDto {
   positions: Record<string, { x: number; y: number }>
   customNodes: MapCustomNode[]
   manualEdges: MapManualEdge[]
+  clusters: MapClusterEdits
   /**
    * Canh nền: main tự quét lại (2 phút/lần) host đang bật Monitoring VÀ đã từng quét sơ đồ thành
    * công, kể cả khi tab đóng, để phát hiện kết nối bị mất và báo ra khay.
@@ -182,7 +204,43 @@ const MAX_LABEL = 80
 const ID_RE = /^[A-Za-z0-9:._@>\-[\]]{1,200}$/
 
 export function emptyInfraMapConfig(): InfraMapConfigDto {
-  return { positions: {}, customNodes: [], manualEdges: [], watch: true, rootScan: [] }
+  return { positions: {}, customNodes: [], manualEdges: [], clusters: emptyClusterEdits(), watch: true, rootScan: [] }
+}
+
+export function emptyClusterEdits(): MapClusterEdits {
+  return { assign: {}, names: {}, env: {}, lane: {} }
+}
+
+const MAX_CLUSTER_EDITS = 1000
+
+function cleanClusterEdits(raw: unknown): MapClusterEdits {
+  const out = emptyClusterEdits()
+  if (!raw || typeof raw !== 'object') return out
+  const r = raw as Record<string, unknown>
+  const entries = (v: unknown): Array<[string, unknown]> => (v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v as Record<string, unknown>) : [])
+  for (const [nodeId, clusterId] of entries(r.assign)) {
+    if (Object.keys(out.assign).length >= MAX_POSITIONS) break
+    const n = cleanId(nodeId)
+    const c = cleanId(clusterId)
+    if (n && c) out.assign[n] = c
+  }
+  for (const [id, name] of entries(r.names)) {
+    if (Object.keys(out.names).length >= MAX_CLUSTER_EDITS) break
+    const c = cleanId(id)
+    const label = cleanLabel(name)
+    if (c && label) out.names[c] = label
+  }
+  for (const [id, env] of entries(r.env)) {
+    if (Object.keys(out.env).length >= MAX_CLUSTER_EDITS) break
+    const c = cleanId(id)
+    if (c && MAP_ENVS.includes(env as MapEnv)) out.env[c] = env as MapEnv
+  }
+  for (const [id, lane] of entries(r.lane)) {
+    if (Object.keys(out.lane).length >= MAX_CLUSTER_EDITS) break
+    const c = cleanId(id)
+    if (c && MAP_LANES.includes(lane as MapLane)) out.lane[c] = lane as MapLane
+  }
+  return out
 }
 
 function cleanLabel(v: unknown): string {
@@ -244,6 +302,7 @@ export function cleanInfraMapConfig(raw: unknown): InfraMapConfigDto {
       out.manualEdges.push({ id, from, to, label: cleanLabel(e.label) })
     }
   }
+  out.clusters = cleanClusterEdits(r.clusters)
   if (r.watch === false) out.watch = false
   if (Array.isArray(r.rootScan)) {
     out.rootScan = [...new Set(r.rootScan.map(cleanId).filter((x): x is string => x !== null))].slice(0, MAX_CUSTOM * 10)

@@ -141,6 +141,53 @@ Node tự thêm (LB, CDN, WAF, API ngoài) cho những thứ không SSH vào đ�
 
 Không làm: service K8s, RPS/băng thông Cloudflare (cần API Cloudflare), số incident.
 
+### Cụm & ma trận (đợt 5) — khung mở ra đầu tiên
+
+Vẽ từng máy của một hệ thống thật (5 máy ứng dụng, 2 cụm DB mỗi cụm 1 master + 4 replica, 7 máy
+Elasticsearch, cộng staging) ra một búi dây: máy nào cũng nối với máy nào. Người vận hành nghĩ theo
+cụm ("các máy ứng dụng gọi cụm DB 1"), nên sơ đồ có ba cách xem, nút chọn ngay cạnh ô chọn nhóm:
+
+| Cách xem | Là gì |
+|---|---|
+| **Ma trận** (mặc định) | Hàng = cụm gọi, cột = cụm được gọi, ô = tổng kết nối. Mỗi cặp cụm đúng một ô nên không bao giờ rối. Độ đậm một màu = nhiều / ít kết nối (thang log); vấn đề luôn đi kèm dấu: ▲ kết nối treo / chờ đóng, ✕ mất kết nối hoặc máy đích sập, ⇄ nối khác môi trường. Đường chéo = kết nối bên trong cụm (replication, ES nói chuyện qua 9300). |
+| **Theo cụm** | Cột cố định trái → phải: đường vào → ứng dụng → dữ liệu → bên ngoài. Mỗi cụm một thẻ (số máy, trạng thái, replication, kết nối nội bộ), mỗi cặp cụm một đường, dày theo số kết nối, nhãn số nằm trong khe ngay trước cụm đích. Bấm ▾ để xem từng máy trong thẻ; bấm thẻ để làm mờ phần không liên quan. |
+| **Từng máy** | Sơ đồ React Flow cũ (mục trên). Bấm một máy ở hai cách xem kia là sang đây và nhảy tới đúng máy đó. |
+
+**App gợi ý cụm** (`clusterInfraGraph`, hàm thuần có test ở `packages/core/src/infraMap/infraCluster.test.ts`):
+
+- Cùng nhóm + cùng môi trường + cùng **vai trò** → cùng cụm. Vai trò rút từ service đang nghe:
+  ứng dụng / web / DB / cache / tìm kiếm / hàng đợi; service không nói gì về vai trò (SSH, node_exporter,
+  Postfix, cổng lạ) bị bỏ qua, và có ứng dụng thì bỏ "web" (Apache đứng trước Tomcat vẫn là máy ứng
+  dụng). `java` nói vai trò bằng cổng: 9200/9300 là Elasticsearch, 9092 Kafka, còn lại là ứng dụng.
+- Máy dữ liệu tách tiếp theo nhóm máy nối với nhau: hai cụm MySQL độc lập trong cùng nhóm thành hai
+  cụm. Máy dữ liệu đứng lẻ gom chung, không thành mười cụm một máy. Replication khai báo thì cụm
+  mang tên cụm replication và biết máy nào là master. **Replication khai trên máy ứng dụng bị bỏ
+  qua** khi gợi ý cụm: khi DB chỉ vào được qua máy ứng dụng, người ta hay khai cặp theo dõi trên
+  chính các máy đó, và nếu tin nó thì cụm ứng dụng mang tên cụm DB, mọc nhãn "1 master · 4 replica".
+- Tên cụm xếp service theo vai trò của cột (cột ứng dụng: ứng dụng → web → DB…), rồi số máy có, rồi
+  service đọc được tên tiến trình đứng trước service chỉ đoán theo cổng — máy ứng dụng nghe 9200
+  không bị gọi là "Elasticsearch".
+- Môi trường đoán từ tên host + tên các nhóm chứa nó + cờ production của nhóm; tên kiểu
+  `stg`/`staging`/`dev`/`test`/`uat` thắng cờ production.
+- Cột: có ứng dụng → ứng dụng; chỉ dữ liệu → dữ liệu; chỉ web → đường vào, trừ khi chính nó gọi
+  xuống tầng dữ liệu. Internet và URL kiểm tra ở đường vào; dịch vụ ngoài ở bên ngoài.
+- **IP chưa khai báo gom theo service được gọi tới**: IP nhận MySQL / Elasticsearch / Redis… thành cụm
+  "MySQL — N IP chưa khai báo" ở cột dữ liệu (DB chưa thêm vào app, hoặc chưa quét / Kiểm kê nên app
+  chưa biết IP nội bộ của nó). IP lạ không mang vai trò gì mới về cụm "IP chưa khai báo" bên ngoài.
+  Panel phải của cụm này nói cách gắn nó vào đúng máy.
+- Đường gộp chỉ lấy phụ thuộc của service (`conn`, `manual`, `check`, `repl`). Jump/tunnel là đường
+  quản trị: mọi máy đi qua gate, đưa vào thì cụm nào cũng nối với gate.
+
+**User sửa chỗ sai** ở panel phải: đổi tên, đặt môi trường / cột, chuyển một máy sang cụm khác hoặc
+tách ra cụm mới, gộp cả cụm vào cụm khác, "Trả về như app gợi ý". Chỉ phần đè lên gợi ý được lưu
+(`clusters` trong cấu hình sơ đồ: `assign` node → cụm, `names`, `env`, `lane`), nên cụm vẫn tự theo
+lần quét mới; chuyển một máy về đúng cụm gợi ý là xoá phần đè, và phần đè trỏ tới node / cụm không
+còn bị dọn lúc lưu (dọn theo cả sơ đồ, không chỉ nhóm đang lọc).
+
+**Lọc môi trường** (Production / Staging / Tất cả, mặc định Production nếu có): vẫn giữ cụm của môi
+trường kia khi có đường nối chéo tới, để cảnh báo ⇄ không bị lọc mất. Internet / dịch vụ ngoài chỉ
+hiện khi nối với thứ đang hiện.
+
 ## 5. Cam kết hiệu năng
 
 1. Tab không hiện → không vẽ, không cập nhật, không tự quét.
@@ -180,14 +227,15 @@ So với ước lượng trước khi làm: CPU khi đứng yên ≈ 0 đúng nh
 ## 6. File
 
 - `packages/shared/src/infraMap.ts` — DTO, dựng đồ thị, `impactOf`, bố cục, trạng thái (renderer dùng được).
+- `packages/shared/src/infraCluster.ts` — gợi ý cụm, gộp đường giữa cụm, ma trận, lọc môi trường, phần user sửa.
 - `packages/core/src/infraMap/connScan.ts` — lệnh quét + parser.
 - `packages/core/src/infraMap/InfraMapStore.ts` — lưu lần quét gần nhất + lịch sử kết nối + cấu hình sơ đồ (`infra-map.json` ở userData).
 - `packages/core/src/infraMap/traffic.ts` · `connHistory.ts` · `mapEvents.ts` · `watch.ts` — lưu lượng, kết nối mất, câu cảnh báo, chọn host quét nền.
 - `packages/core/src/mcp/infraMapView.ts` — chiếu sơ đồ cho AI/MCP (không địa chỉ, chỉ host đã chia sẻ).
 - `apps/desktop/src/main/ipc/infraMap.ts` — quét có giới hạn song song, lưu, sự kiện + thông báo khay, canh nền, xuất SVG, sơ đồ cho MCP.
-- `apps/desktop/src/renderer/src/components/infraMap/` — tab, canvas, node, panel.
+- `apps/desktop/src/renderer/src/components/infraMap/` — tab, canvas, node, panel; `ClusterMatrix` · `ClusterLanes` · `ClusterDetail` cho sơ đồ cụm.
 
-Cấu hình sơ đồ (vị trí, node/đường tự vẽ) lưu ở userData, **chưa đồng bộ** giữa các máy.
+Cấu hình sơ đồ (vị trí, node/đường tự vẽ, phần sửa cụm) lưu ở userData, **chưa đồng bộ** giữa các máy.
 
 ## 7. Trạng thái
 
@@ -201,6 +249,8 @@ hai công cụ AI/MCP (không có trong danh sách, gọi thẳng thì như côn
 | 2 | Quét `ss` + đoán service + gợi ý máy lạ / cổng mới | xong (v0.11.0), CHƯA quét server thật |
 | 3 | Cạnh biến mất (so lịch sử), `SYN-SENT`/`CLOSE-WAIT` thành cảnh báo + thông báo khay, quét nền ghép vào Monitoring | xong (v0.11.0), CHƯA test GUI app thật / CHƯA quét server thật |
 | 4 | Byte theo cạnh (`ss -ti`), quét sudo, công cụ `get_infra_map` + `impact_of` cho AI/MCP (bỏ địa chỉ), xuất SVG | xong (v0.11.0), CHƯA quét server thật; xuất PNG chưa làm (SVG mở được ở mọi trình duyệt) |
+| 5 | Cụm do app gợi ý + user sửa, **ma trận mặc định**, sơ đồ theo cột cố định, lọc Production / Staging, cảnh báo nối chéo môi trường | xong (chưa ship, vẫn ẩn), chụp harness `case=fleet`; CHƯA test GUI app thật |
+| 6 | Chế độ tập trung một máy (chỉ hàng xóm 1–2 bước), "giả sử hỏng" dạng danh sách theo cụm, xuất SVG cho sơ đồ cụm | chưa làm |
 
 ## 8. Ghi chú phát hành soạn sẵn (tính năng đang ẩn)
 
@@ -211,6 +261,9 @@ CHANGELOG là thứ người dùng thấy (thẻ "Có gì mới" + trang release
 ### Added
 
 - **Infrastructure map.** A new tab under Across the fleet (also in Ctrl+K) that draws your servers as a diagram and shows what breaks when one of them fails.
+  - **It opens on a matrix of clusters, so a large system stays readable.** The app groups servers that do the same job into clusters, such as the 5 application servers, each MySQL primary with its replicas, or the Elasticsearch nodes, and keeps Production and Staging apart. Rows are the clusters that call, columns the clusters they call, and each cell is the number of connections between the two, shaded darker for more. A ▲ marks stuck connections, a ✕ a lost connection or a server that is down, and a ⇄ a link between Production and Staging, such as a staging server using the production database. Click a cell to see every server-to-server connection behind it.
+  - **Clusters view** lays the same clusters out in fixed columns, entry, applications, data and external, with one line per pair of clusters. Expand a cluster to see its servers, and click a server to open it in the per-server map.
+  - **Fix the clusters the app got wrong.** Rename a cluster, set its environment or column, move a server to another cluster or into a new one, merge two clusters, or go back to the suggestion. Only your changes are saved, so clusters still follow new scans.
   - **It starts from what the app already knows:** your hosts and groups, the SSH jump paths, tunnels, replication clusters and URL checks. Each server shows its live CPU, RAM and traffic from Monitoring, with a green, orange or red dot.
   - **Scan to see which service talks to which.** The app reads the open TCP connections on each host over its usual SSH path (`hostname -I` and `ss`, or `netstat` where `ss` is missing). These commands only read, need no root, and install nothing. It then draws a line from each server to the ones it connects to, named after the service and showing how many connections, for example `MySQL ×24` or `HTTP 8080 ×14`. Visitors from the internet are grouped into one Internet node. Connections to outside services are grouped by service. SSH itself is left out. Up to 4 hosts are scanned at a time. With Auto rescan on, hosts that scanned fine are read again every 2 minutes while the tab is visible.
   - **New servers and services are pointed out.** A private address your servers talk to that is not in your host list appears as a dashed node and in a suggestions list. Its Add as host button opens the host editor, filled in from the server that saw it: same group, jump path, user and key, but no password. A port that started listening within the last 24 hours is marked NEW.

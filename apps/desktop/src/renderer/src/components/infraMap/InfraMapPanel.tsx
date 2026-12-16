@@ -26,7 +26,13 @@ import {
   type MapEdgeKind,
   type MapNode,
   MAP_CUSTOM_KINDS,
-  effectiveJumpChain
+  effectiveJumpChain,
+  clusterInfraGraph,
+  clustersForEnv,
+  pruneClusterEdits,
+  emptyClusterEdits,
+  type MapClusterEdits,
+  type MapEnvFilter
 } from '@infra/shared'
 import { useDataStore } from '../../stores/data'
 import { useHttpChecksStore } from '../../stores/httpChecks'
@@ -57,6 +63,10 @@ import {
   type HostStatusEntry,
   type ImpactMark
 } from './mapView'
+import { ClusterMatrix, type MapSelection } from './ClusterMatrix'
+import { ClusterLanes } from './ClusterLanes'
+import { ClusterDetail } from './ClusterDetail'
+import { MAP_VIEW_MODES, type MapViewMode } from './clusterView'
 
 /**
  * Sơ đồ hạ tầng (docs/infra-map.md). Dựng đồ thị bằng `buildInfraGraph` (shared, có test) từ những
@@ -74,6 +84,15 @@ const LAYER_KEYS: LayerKey[] = ['conn', 'declared', 'ssh', 'manual']
 const GROUP_KEY = 'infra.infraMap.group'
 const LAYERS_KEY = 'infra.infraMap.layers'
 const AUTO_KEY = 'infra.infraMap.autoRescan'
+const VIEW_KEY = 'infra.infraMap.view'
+const ENV_KEY = 'infra.infraMap.env'
+const ENV_FILTERS: readonly MapEnvFilter[] = ['prod', 'staging', 'all']
+
+function readView(): MapViewMode {
+  const v = localStorage.getItem(VIEW_KEY)
+  // Mặc định là MA TRẬN: vẽ từng máy của một hệ thống thật là một búi dây (docs/infra-map.md)
+  return MAP_VIEW_MODES.includes(v as MapViewMode) ? (v as MapViewMode) : 'matrix'
+}
 
 const KIND_ORDER: Record<MapNode['kind'], number> = { internet: 0, check: 1, custom: 2, host: 3, unknown: 4, external: 5 }
 
@@ -225,6 +244,34 @@ function InfraMapInner({ active }: { active: boolean }) {
   const failedEdgeKey = failedEdgeIds.join('|')
   const impact = useMemo(() => impactOf(graph, failed, failedEdgeIds), [graph, failedKey, failedEdgeKey])
   const failedSet = useMemo(() => new Set(failed), [failedKey])
+
+  // ── Cụm (ma trận / theo cột): app gợi ý, user sửa — phần sửa nằm trong cấu hình sơ đồ ──
+  const [viewMode, setViewModeRaw] = useState<MapViewMode>(readView)
+  // Cấu hình từ main bản cũ (pnpm dev chỉ HMR renderer) chưa có trường này: thiếu thì coi như chưa sửa gì
+  const clusterEdits = useMemo(() => config.clusters ?? emptyClusterEdits(), [config.clusters])
+  const clusterView = useMemo(
+    () => clusterInfraGraph(graph, { groups, edits: clusterEdits, toneOf: (e) => mapEdgeTone(e, statusOf(e.to)) }),
+    [graph, groups, clusterEdits, statusOf]
+  )
+  const [envSel, setEnvSel] = useState<MapEnvFilter | null>(() => {
+    const v = localStorage.getItem(ENV_KEY)
+    return ENV_FILTERS.includes(v as MapEnvFilter) ? (v as MapEnvFilter) : null
+  })
+  // Chưa chọn lần nào: có cụm production thì mở production (staging nằm riêng), không thì tất cả
+  const envFilter: MapEnvFilter = envSel ?? (clusterView.clusters.some((c) => c.env === 'prod') ? 'prod' : 'all')
+  const visibleClusters = useMemo(() => clustersForEnv(clusterView, envFilter), [clusterView, envFilter])
+  const [clusterSel, setClusterSel] = useState<MapSelection>(null)
+  const clusterSelValid =
+    clusterSel !== null &&
+    (clusterSel.kind === 'cluster' ? clusterView.clusters.some((c) => c.id === clusterSel.id) : clusterView.links.some((l) => l.id === clusterSel.id))
+  const saveClusterEdits = useCallback(
+    (next: MapClusterEdits) => {
+      // Dọn theo CẢ sơ đồ (không chỉ nhóm đang lọc), kẻo phần sửa của nhóm khác bị xoá oan
+      const full = clusterInfraGraph(fullGraph, { groups, edits: next })
+      void saveConfig({ clusters: pruneClusterEdits(next, full) })
+    },
+    [fullGraph, groups, saveConfig]
+  )
 
   // ── Bố cục: chỉ tính lại khi CẤU TRÚC đổi (node + cạnh xếp tầng), không phải khi số liệu đổi ──
   const layoutEdges = useMemo(() => layoutEdgesOf(graph.edges), [graph])
@@ -414,13 +461,46 @@ function InfraMapInner({ active }: { active: boolean }) {
   }, [active, autoRescan])
 
   // ── Khung nhìn: vừa khung khi đổi nhóm / lần đầu có node ──
+  // React Flow chỉ được dựng ở chế độ "Từng máy" → mỗi lần quay lại phải căn lại khung nhìn.
   const fittedFor = useRef<string | null>(null)
+  const pendingCenter = useRef<string | null>(null)
   useEffect(() => {
+    if (!active || viewMode !== 'hosts' || rfNodes.length === 0) return
     const key = `${groupSel ?? ''}`
-    if (!active || rfNodes.length === 0 || fittedFor.current === key) return
+    const target = pendingCenter.current
+    if (target) {
+      // Đến từ sơ đồ cụm (bấm một máy): nhảy thẳng tới máy đó thay vì nhìn toàn cảnh
+      pendingCenter.current = null
+      fittedFor.current = key
+      const n = rfNodes.find((x) => x.id === target)
+      if (n) {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => void rf.setCenter(n.position.x + (n.width ?? 0) / 2, n.position.y + (n.height ?? 0) / 2, { zoom: 1, duration: 0 }))
+        )
+        return
+      }
+    }
+    if (fittedFor.current === key) return
     fittedFor.current = key
     requestAnimationFrame(() => void rf.fitView({ padding: 0.15, maxZoom: 1.1 }))
-  }, [active, rfNodes.length, groupSel, rf])
+  }, [active, rfNodes, groupSel, rf, viewMode])
+
+  const setViewMode = useCallback((v: MapViewMode) => {
+    setViewModeRaw(v)
+    saveLs(VIEW_KEY, v)
+    if (v !== 'hosts') fittedFor.current = null
+  }, [])
+  const openHostInMap = useCallback(
+    (nodeId: string) => {
+      pendingCenter.current = nodeId
+      fittedFor.current = null
+      setSelectedId(nodeId)
+      setSelectedEdgeId(null)
+      setShowSuggestions(false)
+      setViewMode('hosts')
+    },
+    [setViewMode]
+  )
 
   // ── Node tự thêm ──
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -559,7 +639,9 @@ function InfraMapInner({ active }: { active: boolean }) {
 
   const selectedNode = selectedId ? (nodeById.get(selectedId) ?? null) : null
   const selectedEdge = selectedEdgeId ? (graph.edges.find((e) => e.id === selectedEdgeId) ?? null) : null
-  const panelOpen = selectedNode !== null || selectedEdge !== null || showSuggestions
+  const panelOpen = showSuggestions || (viewMode === 'hosts' && (selectedNode !== null || selectedEdge !== null))
+  const clusterPanelOpen = !showSuggestions && viewMode !== 'hosts' && clusterSelValid
+  const edgeById = useMemo(() => new Map(graph.edges.map((e) => [e.id, e])), [graph])
   const scanning = progress !== null
 
   const toggleSim = (id: string): void =>
@@ -594,6 +676,33 @@ function InfraMapInner({ active }: { active: boolean }) {
             </option>
           ))}
         </Select>
+        <div className="icl-seg" role="radiogroup" aria-label={t('imap.viewTitle')}>
+          {MAP_VIEW_MODES.map((v) => (
+            <button key={v} type="button" role="radio" aria-checked={viewMode === v} className="icl-seg-btn" title={t(`imap.viewTip.${v}`)} onClick={() => setViewMode(v)}>
+              {t(`imap.view.${v}`)}
+            </button>
+          ))}
+        </div>
+        {viewMode !== 'hosts' && (
+          <div className="icl-seg" role="radiogroup" aria-label={t('imap.envFilter')}>
+            {ENV_FILTERS.map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={envFilter === v}
+                className="icl-seg-btn"
+                onClick={() => {
+                  setEnvSel(v)
+                  saveLs(ENV_KEY, v)
+                }}
+              >
+                {t(v === 'all' ? 'imap.env.all' : `imap.env.${v}`)}
+              </button>
+            ))}
+          </div>
+        )}
+        {viewMode === 'hosts' && (
         <div className="flex items-center gap-2">
           {LAYER_KEYS.map((k) => (
             <label key={k} className="text-muted flex cursor-pointer items-center gap-1 select-none">
@@ -610,6 +719,7 @@ function InfraMapInner({ active }: { active: boolean }) {
             </label>
           ))}
         </div>
+        )}
         <div className="flex-1" />
         <span className="text-muted">
           {scanning ? t('imap.scanning', { done: progress.done, total: progress.total }) : summary.lastScan ? t('imap.lastScanShort', { time: new Date(summary.lastScan).toLocaleTimeString() }) : ''}
@@ -629,22 +739,26 @@ function InfraMapInner({ active }: { active: boolean }) {
           <input type="checkbox" checked={config.watch} onChange={(e) => void saveConfig({ watch: e.target.checked })} />
           {t('imap.watch')}
         </label>
-        <Button className="!px-2 !py-1 !text-[12px]" onClick={() => setAdding({ label: '', kind: 'lb' })}>
-          {t('imap.addNode')}
-        </Button>
-        <Button
-          className="!px-2 !py-1 !text-[12px]"
-          onClick={() => {
-            livePos.current = {}
-            void saveConfig({ positions: {} }).then(() => requestAnimationFrame(() => void rf.fitView({ padding: 0.15, maxZoom: 1.1 })))
-          }}
-          title={t('imap.relayoutTip')}
-        >
-          {t('imap.relayout')}
-        </Button>
-        <Button className="!px-2 !py-1 !text-[12px]" disabled={graph.nodes.length === 0} onClick={() => void exportSvg()} title={t('imap.exportTip')}>
-          {t('imap.export')}
-        </Button>
+        {viewMode === 'hosts' && (
+          <>
+            <Button className="!px-2 !py-1 !text-[12px]" onClick={() => setAdding({ label: '', kind: 'lb' })}>
+              {t('imap.addNode')}
+            </Button>
+            <Button
+              className="!px-2 !py-1 !text-[12px]"
+              onClick={() => {
+                livePos.current = {}
+                void saveConfig({ positions: {} }).then(() => requestAnimationFrame(() => void rf.fitView({ padding: 0.15, maxZoom: 1.1 })))
+              }}
+              title={t('imap.relayoutTip')}
+            >
+              {t('imap.relayout')}
+            </Button>
+            <Button className="!px-2 !py-1 !text-[12px]" disabled={graph.nodes.length === 0} onClick={() => void exportSvg()} title={t('imap.exportTip')}>
+              {t('imap.export')}
+            </Button>
+          </>
+        )}
         <Button variant="primary" className="!px-2 !py-1 !text-[12px]" disabled={scanning || sshHostIds.length === 0} onClick={() => scanNow(sshHostIds)}>
           {t('imap.scan', { n: sshHostIds.length })}
         </Button>
@@ -711,9 +825,18 @@ function InfraMapInner({ active }: { active: boolean }) {
             type="button"
             className="hover:bg-danger/10 shrink-0 rounded border border-current px-2 py-0.5"
             onClick={() => {
+              setShowSuggestions(false)
+              if (viewMode !== 'hosts') {
+                // Ở sơ đồ cụm: chọn đường gộp đang chứa kết nối vừa mất
+                const link = clusterView.links.find((l) => l.edgeIds.includes(lostEdges[0]!.id))
+                if (link) {
+                  setClusterSel({ kind: 'link', id: link.id })
+                  return
+                }
+              }
               setSelectedEdgeId(lostEdges[0]!.id)
               setSelectedId(null)
-              setShowSuggestions(false)
+              if (viewMode !== 'hosts') setViewMode('hosts')
             }}
           >
             {t('imap.showLost')}
@@ -734,6 +857,35 @@ function InfraMapInner({ active }: { active: boolean }) {
       )}
 
       <div className="flex min-h-0 flex-1">
+        {viewMode === 'matrix' && (
+          <ClusterMatrix
+            view={clusterView}
+            visible={visibleClusters}
+            statuses={statuses}
+            selection={clusterSel}
+            hideEnv={envFilter === 'all' ? null : envFilter}
+            onSelect={(s) => {
+              setClusterSel(s)
+              setShowSuggestions(false)
+            }}
+          />
+        )}
+        {viewMode === 'lanes' && (
+          <ClusterLanes
+            view={clusterView}
+            visible={visibleClusters}
+            statuses={statuses}
+            selection={clusterSel}
+            hideEnv={envFilter === 'all' ? null : envFilter}
+            labelOf={label}
+            onSelect={(s) => {
+              setClusterSel(s)
+              setShowSuggestions(false)
+            }}
+            onOpenHost={openHostInMap}
+          />
+        )}
+        {viewMode === 'hosts' && (
         <div ref={canvasRef} className="relative min-w-0 flex-1">
           <MapActiveContext.Provider value={active}>
             <ReactFlow<MapFlowNode, MapFlowEdge>
@@ -775,6 +927,25 @@ function InfraMapInner({ active }: { active: boolean }) {
             <div className="text-muted absolute inset-0 flex items-center justify-center text-[13px]">{t('imap.empty')}</div>
           )}
         </div>
+        )}
+
+        {clusterPanelOpen && clusterSel && (
+          <div className="border-edge bg-panel w-80 shrink-0 border-l">
+            <ClusterDetail
+              view={clusterView}
+              selection={clusterSel}
+              statuses={statuses}
+              edits={clusterEdits}
+              nodeOf={(id) => nodeById.get(id)}
+              edgeOf={(id) => edgeById.get(id)}
+              labelOf={label}
+              onSaveEdits={saveClusterEdits}
+              onSelect={setClusterSel}
+              onOpenHost={openHostInMap}
+              onClose={() => setClusterSel(null)}
+            />
+          </div>
+        )}
 
         {panelOpen && (
           <div className="border-edge bg-panel w-80 shrink-0 border-l">
@@ -865,7 +1036,9 @@ function InfraMapInner({ active }: { active: boolean }) {
         )}
         {graph.nodes.length > LARGE_MAP_NODES && <span className="text-warning">{t('imap.large', { n: graph.nodes.length })}</span>}
         <div className="flex-1" />
-        <span>{t('imap.legend')}</span>
+        {viewMode === 'hosts' && <span>{t('imap.legend')}</span>}
+        {viewMode === 'lanes' && <span>{t('imap.cl.lanesLegend')}</span>}
+        {viewMode === 'matrix' && <span>{t('imap.cl.clusterCount', { n: visibleClusters.size, links: clusterView.links.length })}</span>}
       </div>
 
       {draft && <HostEditorModal host={draft} prefill onClose={() => setDraft(null)} />}
