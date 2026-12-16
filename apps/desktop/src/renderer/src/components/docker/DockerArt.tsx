@@ -132,6 +132,11 @@ export type DIconName =
   | 'arrow'
   | 'fleet'
   | 'search'
+  | 'shield'
+  | 'gauge'
+  | 'chart'
+  | 'check'
+  | 'wrench'
 
 /** Icon nét 24×24 theo màu chữ. `play`, `stop`, `more` tô đặc. */
 export function DIcon({ name, size = 16, className }: { name: DIconName; size?: number; className?: string }) {
@@ -259,6 +264,11 @@ export function DIcon({ name, size = 16, className }: { name: DIconName; size?: 
             <rect x={13.5} y={13} width={7.5} height={7} rx={1.2} />
           </>
         )}
+        {name === 'shield' && <path d="M12 3 19.5 6v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6ZM8.8 12.2l2.3 2.3 4.2-4.4" />}
+        {name === 'gauge' && <path d="M4.2 17.5a8.5 8.5 0 1 1 15.6 0M12 13.5l4-4.5M12 13.5h.01" />}
+        {name === 'chart' && <path d="M4 20h16M7 16.5v-5M11 16.5V7M15 16.5v-7M19 16.5v-3" />}
+        {name === 'check' && <path d="m5.5 12.5 4.2 4.2 8.8-9.2" strokeWidth={2.4} />}
+        {name === 'wrench' && <path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7 7.3 20l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.4-.6-.6-2.4Z" />}
       </g>
     </svg>
   )

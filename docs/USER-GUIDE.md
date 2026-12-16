@@ -69,7 +69,7 @@ You can look at a password you stored. Edit the host → **👁 Show saved passw
 - **Quick connect** — in the **header next to *+ New terminal***: type `user@host[:port]` and press Enter. A confirmation drops down under the box once what you typed looks like a target.
 - **★ Favorites** — one card per favourite host with its `user@host`, coloured like its group; one click opens an SSH tab. While the 📡 uptime watcher runs, a dot on the right says whether the host answers (hover for the latency).
 - **Finding a tool**: the sidebar **`⋯` menu** has a **search box** at the top — type two or three letters and it searches the **whole** catalogue, not just the daily shortlist it shows when idle. Entries are **grouped by area** (same groupings as the *All features* tab), *Create group* and *Import ssh_config* sit in their own **Manage hosts** section because they change your data rather than open a tool, and **⊞ All features… / Settings / Help** are pinned at the bottom so they never scroll away. It's the way in while you're on a terminal tab and the Dashboard isn't showing. Every dialog has a **×** in its header (and `Esc` still works).
-- **Anything long-running belongs in a tab.** A dialog blocks the whole app while it's open, so the tools that take time — *Watch a log*, *Scheduled jobs*, *Rotate SSH keys*, *What is filling the disk*, *What needs patching*, *Trusted fingerprints*, alongside Monitoring, Tunnels, Processes and Services — carry a **⊞** button in their header that moves them into a tab. Moving restarts the tool, so a log you intend to watch for a while is best opened as a tab from the start.
+- **Anything long-running belongs in a tab.** A dialog blocks the whole app while it's open, so the tools that take time — *Scheduled jobs*, *Rotate SSH keys*, *What is filling the disk*, *What needs patching*, *Trusted fingerprints*, alongside Monitoring, Tunnels, Processes and Services — carry a **⊞** button in their header that moves them into a tab. Moving restarts the tool, so a long scan is best opened as a tab from the start. (Watching a log now lives in the Logs tab of *Log analysis*, §15F.)
 - **A "Needs attention" strip** at the very top — hosts that aren't responding, tunnels that failed, and replicas with a critical diagnosis. It shows up **only when there is something wrong**; a panel that is always there is a panel you stop reading. A host with no check result yet is not counted as down, and while the watcher is off the strip stays quiet entirely, because silence there means "no data", not "all clear".
 - **Working with a group from the map** (the office replaced the host-group cards that used to be here):
   - **Click an island** to open that group's **full host list** right under the map, with a **← Back** button, instead of a popup that covers the Dashboard. Every host with its `user@host:port` and status dot, connect over SSH or SFTP one at a time, and **open all N panes** (the whole group as split panes in one tab, ready to broadcast) in the list's header. Click the same island again to close it. The list stays put while you open several machines in a row. Servers that belong to no group have their own island and open the same way.
@@ -1029,15 +1029,36 @@ Each machine becomes a host at its **public IP**, falling back to the private IP
 
 **Test**: export a couple of PuTTY sessions to a `.reg` file → Choose file → the preview lists them with `user@host:port`; untick one → Import → the ticked hosts appear in a new group named after the source and the date; run the import again → the toast says they were skipped as duplicates.
 
-### 15F. Watch a log — `⋯` → Watch a log
+### 15F. Log analysis — *All features* → 🔬 Log analysis
 
-Pick a host and a path, press Start, and the lines arrive here instead of in a terminal tab. Filter by plain text or `/regex/`; **Invert** keeps the lines that *don't* match, which is how you push routine noise out of the way; matches are highlighted in place.
+**What it is**: a report of a server's access and error logs, so you see *what* went wrong and *when* instead of scrolling lines. It opens as a tab.
 
-It runs **`tail -F`**, not `-f`. That difference matters at midnight: logrotate renames the file and creates a new one, `-f` keeps following the old inode, and the panel then looks perfectly alive while never showing another line again.
+**Pick a server, a period and the logs.** Choose the server at the top, then the last hour, 24 hours, 3 days or 7 days. **Find log files** lists the access and error logs it finds (Apache, nginx, Tomcat, PHP-FPM…), already ticked with sensible defaults. Tick several, add any path, or use `*` for dated files (`catalina.*.log`, `localhost_access_log.*.txt`). Rotated copies and `.gz` files of a log are read with it. Press **Analyse**.
 
-It keeps the last **5000 lines** — this is a window for watching, not an archive (session logging is the archive). Follow-the-bottom switches itself off the instant you scroll up, so reading something older doesn't yank you back down; scroll to the bottom to re-arm it. Closing the panel stops the command on the server.
+**Nothing heavy comes back.** The counting runs *on the server* in a read-only `awk` program at the lowest priority (`nice 19`), so a busy site isn't starved of CPU. Only totals, top lists and error messages are sent back, never the raw log, and nothing is written on the server. A progress screen shows the steps, the file being read, lines read, reading speed and time left; **Stop** ends it on the server.
 
-**Several hosts at once** (new): the machine picker takes **several ticks**. One path, N machines → N `tail -F` sessions whose lines merge in arrival order, each prefixed with the `[machine]` in a colour fixed per host for the session; chips above the log show each session's state (starting / running / closed / error). The filter applies to the **line content**, not the prefix, so `/500/` never matches a machine name. Built for "which app server behind the load balancer is throwing the 500s". Stop closes every session.
+**Reading the report**:
+
+- **Overview**: overall status, requests, unique IPs, error rate, average and peak rate, and bandwidth, each compared with the period before. Then traffic over time with 4xx and 5xx (bursts are marked), status codes, the busiest paths and IPs, one table per file when you read several, and the error log over time with its most frequent messages.
+- **Anomalies** and **Security**: what the rules found, worst first, each with what to check and the read-only commands to do it. Examples: a high 5xx rate or burst, a path that fails often, one IP or range taking a large share, `.env`/`.git` probing, login probing, the web server or PHP-FPM out of workers, segfaults, PHP fatal errors, backend timeouts, full disk, out of memory, DB connection errors, Java exceptions in Tomcat logs.
+- **Traffic** and **Error log**: the full lists.
+
+**Run a suggested command.** Each command in *Suggested actions* and *Anomalies* has **Run** next to Copy. The page switches to the **Logs** tab and runs it on the report's server: no server or file to choose. The result shows the command, its state (running / done · N lines / error) and the output. The app rebuilds the command from the report itself, so Run can only run these read-only checks. Commands written by the AI are copy-only.
+
+**Ask AI** (only when you press it) sends the summary numbers, not the logs, to the AI provider you set up, and explains the most likely cause with evidence. The **fix guide** sits in its own highlighted card below it, steps in order, with ⚠️ on any step that changes the server. If the answer comes back empty, the card says why (answer limit, content filter, the provider's stop reason).
+
+**Earlier runs are kept** encrypted in the vault: the last 10 per server, with their AI answer. Coming back to the tab opens the latest. **Result of …** next to the tabs lists earlier runs to open or delete. A run made while the vault is locked is shown but not kept.
+
+#### The Logs tab: watch a log
+
+Follow a log live without a terminal tab. It works with or without a report.
+
+- **Server being analysed** follows a file on the page's server; the **Common logs…** button suggests the report's files first, then the usual paths.
+- **Free** picks any servers and any path. **Several hosts at once**: one path, N machines → N sessions whose lines merge in arrival order, each prefixed with `[machine]` in a colour fixed per host. Built for "which app server behind the load balancer is throwing the 500s". Stop closes every session.
+
+Filter by plain text or `/regex/`; **Invert** keeps the lines that *don't* match, and matches are highlighted. The filter applies to the line, not the `[machine]` prefix.
+
+It runs **`tail -F`**, not `-f`. That difference matters at midnight: logrotate renames the file and creates a new one, `-f` keeps following the old inode, and the panel then looks perfectly alive while never showing another line again. It keeps the last **5000 lines**; follow-the-bottom switches itself off the instant you scroll up and back on at the bottom. Closing the tab stops the command on the server.
 
 ### 15G. Scheduled jobs — `⋯` → Scheduled jobs
 

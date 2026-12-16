@@ -122,7 +122,8 @@ export const TOOLS: readonly ToolEntry[] = [
   // Phòng service vẽ trên ảnh nền rộng + cột phải → chỉ mở TAB, không còn bản popup
   { id: 'services', menuKey: 'menu.services', descKey: 'features.dServices', category: 'diagnostics', tab: 'services', common: false },
   { id: 'disk-usage', menuKey: 'menu.diskUsage', descKey: 'features.dDiskUsage', category: 'diagnostics', modal: 'disk-usage', common: false },
-  { id: 'log-tail', menuKey: 'menu.logTail', descKey: 'features.dLogTail', category: 'diagnostics', modal: 'log-tail', common: false },
+  // Báo cáo nhiều thẻ + biểu đồ → TAB ngay từ đầu
+  { id: 'log-report', menuKey: 'menu.logReport', descKey: 'features.dLogReport', category: 'diagnostics', tab: 'log-report', common: false },
   { id: 'cron', menuKey: 'menu.cron', descKey: 'features.dCron', category: 'diagnostics', modal: 'cron', common: false },
   { id: 'replication', menuKey: 'menu.replication', descKey: 'features.dReplication', category: 'diagnostics', tab: 'replication', common: false },
   // Chuỗi chặn + bảng kết nối rộng → TAB ngay từ đầu

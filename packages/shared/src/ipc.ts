@@ -298,6 +298,16 @@ export const IPC = {
   LOG_TAIL_START: 'log-tail:start',
   LOG_TAIL_STOP: 'log-tail:stop',
   LOG_TAIL_EVENT: 'log-tail:event',
+  /** Chạy một lệnh chỉ-đọc của Phân tích log (dựng lại ở main từ báo cáo), output qua LOG_TAIL_EVENT. */
+  LOG_TAIL_RUN: 'log-tail:run',
+  LOG_REPORT_DETECT: 'log-report:detect',
+  LOG_REPORT_RUN: 'log-report:run',
+  LOG_REPORT_CANCEL: 'log-report:cancel',
+  LOG_REPORT_PROGRESS: 'log-report:progress',
+  LOG_REPORT_HISTORY: 'log-report:history',
+  LOG_REPORT_LOAD: 'log-report:load',
+  LOG_REPORT_SAVE_AI: 'log-report:save-ai',
+  LOG_REPORT_DELETE: 'log-report:delete',
   /** F36/F37 — chẩn đoán chỉ-đọc trên host: đĩa đầy ở đâu, máy nào cần vá gì. */
   DIAG_DISK: 'diag:disk',
   DIAG_DISK_FILES: 'diag:diskFiles',

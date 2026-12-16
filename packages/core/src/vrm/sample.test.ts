@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { isRetiredSamplePath, sampleDownloadCap, sampleErrorMessage, VRM_SAMPLE_MODELS } from '@infra/shared'
+import {
+  isRetiredSamplePath,
+  orderSamplesForStart,
+  replacementSampleFor,
+  sampleDownloadCap,
+  sampleErrorMessage,
+  VRM_SAMPLE_MODELS
+} from '@infra/shared'
 
 describe('danh sách model mẫu', () => {
   it('mỗi model có đủ thông tin để tải và kiểm', () => {
@@ -20,6 +27,18 @@ describe('danh sách model mẫu', () => {
     for (const id of ['pink-pastel', 'lavender-cat', 'lilac-bloom']) {
       expect(VRM_SAMPLE_MODELS.some((m) => m.id === id), id).toBe(true)
     }
+  })
+
+  it('Lavender Cat bản vẽ lại (v0.12.0) dùng tên file MỚI, không đè tên cũ', () => {
+    // Giữ `lavender-cat.vrm` thì máy đã tải bản cũ coi như đã có và không bao giờ nhận bản mới;
+    // đăng đè asset cũ thì mọi bản app đã phát hành từ chối nó vì sai sha256
+    const cat = VRM_SAMPLE_MODELS.find((m) => m.id === 'lavender-cat')
+    expect(cat?.fileName).toBe('lavender-cat-v2.vrm')
+    expect(VRM_SAMPLE_MODELS.some((m) => m.fileName === 'lavender-cat.vrm')).toBe(false)
+    // …nên bản cũ trong thư mục của app được thu hồi ở lần mở kế tiếp
+    const dir = 'C:\\Users\\deploy\\AppData\\Roaming\\app\\vrm-samples'
+    const current = VRM_SAMPLE_MODELS.map((m) => m.fileName)
+    expect(isRetiredSamplePath(dir + '\\lavender-cat.vrm', dir, current)).toBe(true)
   })
 
   it('id không trùng nhau', () => {
@@ -118,5 +137,40 @@ describe('model mẫu đã bị thu hồi', () => {
   it('file nằm sâu hơn một cấp, hoặc thư mục rỗng → để yên', () => {
     expect(isRetiredSamplePath(dir + '\\sub\\old.vrm', dir, current)).toBe(false)
     expect(isRetiredSamplePath('sendagaya-shino.vrm', '', current)).toBe(false)
+  })
+})
+
+describe('model thay thế cho bản đã thu hồi', () => {
+  it('Lavender Cat cũ → mời tải Lavender Cat mới, dù đường dẫn hay hoa/thường khác nhau', () => {
+    expect(replacementSampleFor('lavender-cat.vrm')?.id).toBe('lavender-cat')
+    expect(replacementSampleFor('C:\\Users\\deploy\\AppData\\Roaming\\app\\vrm-samples\\Lavender-Cat.VRM')?.id).toBe('lavender-cat')
+    expect(replacementSampleFor('/home/deploy/.config/app/vrm-samples/lavender-cat.vrm')?.id).toBe('lavender-cat')
+  })
+
+  it('file không có bản thay thế (model CC0 cũ, file của user) → null', () => {
+    expect(replacementSampleFor('sendagaya-shino.vrm')).toBeNull()
+    expect(replacementSampleFor('my-avatar.vrm')).toBeNull()
+    expect(replacementSampleFor('')).toBeNull()
+  })
+
+  it('không model hiện hành nào tự thay thế chính tên file của nó', () => {
+    // Nếu có, file vừa tải về sẽ trùng tên một bản "đã thu hồi" → vòng lặp xoá/tải
+    for (const m of VRM_SAMPLE_MODELS) {
+      for (const r of m.replaces ?? []) {
+        expect(VRM_SAMPLE_MODELS.some((x) => x.fileName.toLowerCase() === r.toLowerCase()), r).toBe(false)
+      }
+    }
+  })
+
+  it('đưa model được gợi ý lên đầu, giữ thứ tự phần còn lại', () => {
+    const ids = orderSamplesForStart(VRM_SAMPLE_MODELS, 'lavender-cat').map((m) => m.id)
+    expect(ids[0]).toBe('lavender-cat')
+    expect(ids.slice(1)).toEqual(VRM_SAMPLE_MODELS.map((m) => m.id).filter((id) => id !== 'lavender-cat'))
+  })
+
+  it('không gợi ý hoặc gợi ý lạ → giữ nguyên thứ tự (model mặc định vẫn đứng đầu)', () => {
+    expect(orderSamplesForStart(VRM_SAMPLE_MODELS, null)).toBe(VRM_SAMPLE_MODELS)
+    expect(orderSamplesForStart(VRM_SAMPLE_MODELS, 'khong-co')).toBe(VRM_SAMPLE_MODELS)
+    expect(orderSamplesForStart(VRM_SAMPLE_MODELS, VRM_SAMPLE_MODELS[0]!.id)).toBe(VRM_SAMPLE_MODELS)
   })
 })

@@ -794,7 +794,7 @@ export interface BulkRunEvent {
 // ---------------------------------------------------------------------------
 
 export type AiProviderDto = 'claude' | 'openai' | 'gemini' | 'ollama'
-export type AiModeDto = 'generate' | 'explain' | 'explain-error'
+export type AiModeDto = 'generate' | 'explain' | 'explain-error' | 'log-report'
 
 export interface AiConfigDto {
   provider: AiProviderDto
@@ -816,6 +816,10 @@ export interface AiConfigInput {
 export interface AiAskResultDto {
   text: string
   command?: string
+  /** Hết trần token: câu trả lời cụt (hoặc rỗng — model suy luận nghĩ hết phần). */
+  truncated?: boolean
+  /** Lý do dừng nguyên văn của nhà cung cấp (`STOP`, `MAX_TOKENS`, `SAFETY`…). */
+  finish?: string
 }
 
 /** F48 — trạng thái kết thúc của một phiên chẩn đoán được lưu lại. */
@@ -1321,6 +1325,14 @@ export type LogTailEvent =
   | { id: string; kind: 'closed'; code: number | null; error?: string }
 
 export type LogTailStartResult = { ok: true; id: string } | { ok: false; error: string }
+
+/**
+ * Kết quả bấm "Chạy" ở Đề xuất xử lý. `command` là lệnh main đã dựng lại để chạy (renderer chỉ
+ * hiển thị); `error: 'not-found'` = báo cáo không còn trong bộ nhớ lẫn lịch sử.
+ */
+export type LogRunCommandResult =
+  | { ok: true; id: string; hostId: string; command: string; label: import('./logFindings').LogCommandLabel }
+  | { ok: false; error: string }
 
 /** F44 — một fingerprint đã TOFU. `hostPattern` dạng `host` hoặc `[host]:port`. */
 export interface KnownHostDto {
@@ -2777,8 +2789,33 @@ export interface InfraApi {
   logTail: {
     /** Mở phiên `tail -F` trên host. Dòng về qua `onEvent`. */
     start(hostId: string, path: string): Promise<LogTailStartResult>
+    /**
+     * Chạy lệnh thứ `index` của phát hiện `findingId` trong báo cáo `runId` trên đúng máy của báo cáo.
+     * Không nhận chuỗi lệnh: main dựng lại lệnh từ báo cáo. Dừng bằng `stop`, output qua `onEvent`.
+     */
+    runFinding(runId: string, findingId: string, index: number): Promise<LogRunCommandResult>
     stop(id: string): Promise<void>
     onEvent(cb: (event: LogTailEvent) => void): () => void
+  }
+  /**
+   * Phân tích log: chạy chương trình tổng hợp NGAY TRÊN host (awk, chỉ đọc) và trả về số đã cộng.
+   * Không có dòng log thô nào đi qua đây — chỉ các bản ghi đã gộp.
+   */
+  logReport: {
+    /** Dò các file access/error log có trên host (`ls -1d` các thư mục log quen). */
+    detect(hostId: string): Promise<import('./logReport').LogDetectResult>
+    /** Chạy một báo cáo; tiến độ về qua `onProgress` (lọc theo `runId`). */
+    run(input: import('./logReport').LogReportRunInput): Promise<import('./logReport').LogReportDto>
+    /** Dừng lượt đang chạy — lệnh trên host bị dừng, `run` trả về với `cancelled: true`. */
+    cancel(runId: string): Promise<void>
+    onProgress(cb: (progress: import('./logReport').LogReportProgress) => void): () => void
+    /** Các lần chạy đã lưu của một máy (mới nhất trước); main tự lưu sau mỗi lần chạy xong. */
+    history(hostId: string): Promise<import('./logHistory').LogHistoryItem[]>
+    /** Mở lại một lần đã lưu (null = không còn / không đọc được). */
+    load(id: string): Promise<import('./logHistory').StoredLogReport | null>
+    /** Lưu câu trả lời AI kèm lần chạy đó. */
+    saveAi(id: string, text: string): Promise<void>
+    delete(id: string): Promise<void>
   }
   diag: {
     /** Liệt kê MỘT cấp dưới `path` (drill-down từng bước) + dung lượng còn trống các phân vùng. */

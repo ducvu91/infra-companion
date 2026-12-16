@@ -42,7 +42,6 @@ import { ExportHostsModal } from './components/ExportHostsModal'
 import { CloudImportModal } from './components/CloudImportModal'
 import { KnownHostsModal } from './components/KnownHostsModal'
 import { DiskUsageModal } from './components/DiskUsageModal'
-import { LogTailModal } from './components/LogTailModal'
 import { CronModal } from './components/CronModal'
 import { PackageUpdatesModal } from './components/PackageUpdatesModal'
 import { AiDockHost } from './components/AiDock'
@@ -534,6 +533,7 @@ export default function App() {
     { id: 'open-net', label: t('menu.net'), run: () => setModal('net') },
     { id: 'open-ai', label: t('menu.ai'), run: () => setModal('ai') },
     { id: 'open-replication', label: `🔁 ${t('repl.title')}`, run: () => useTabsStore.getState().openToolTab('replication') },
+    { id: 'open-log-report', label: `🔬 ${t('la.title')}`, run: () => useTabsStore.getState().openToolTab('log-report') },
     { id: 'open-recordings', label: t('menu.recordings'), run: () => setModal('recordings') },
     { id: 'open-features', label: t('menu.features'), run: () => useTabsStore.getState().openToolTab('features') },
     { id: 'open-sync', label: t('menu.sync'), run: () => setModal('sync') },
@@ -541,7 +541,6 @@ export default function App() {
     { id: 'do-import', label: t('menu.doImport'), run: () => setModal('do-import') },
     { id: 'known-hosts', label: t('menu.knownHosts'), run: () => setModal('known-hosts') },
     { id: 'disk-usage', label: t('menu.diskUsage'), run: () => setModal('disk-usage') },
-    { id: 'log-tail', label: t('menu.logTail'), run: () => setModal('log-tail') },
     { id: 'cron', label: t('menu.cron'), run: () => setModal('cron') },
     { id: 'key-rotate', label: t('menu.keyRotate'), run: () => useTabsStore.getState().openToolTab('key-rotate') },
     { id: 'pkg-updates', label: t('menu.pkgUpdates'), run: () => setModal('pkg-updates') },
@@ -719,7 +718,6 @@ export default function App() {
       {modal === 'do-import' && <CloudImportModal onClose={() => setModal(null)} />}
       {modal === 'known-hosts' && <KnownHostsModal onClose={() => setModal(null)} />}
       {modal === 'disk-usage' && <DiskUsageModal host={null} onClose={() => setModal(null)} />}
-      {modal === 'log-tail' && <LogTailModal onClose={() => setModal(null)} />}
       {modal === 'cron' && <CronModal onClose={() => setModal(null)} />}
       {modal === 'pkg-updates' && <PackageUpdatesModal onClose={() => setModal(null)} />}
       {modal === 'recordings' && <RecordingsModal onClose={() => setModal(null)} />}

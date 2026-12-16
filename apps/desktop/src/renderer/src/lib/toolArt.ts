@@ -15,7 +15,6 @@ import artHttpChecks from '../assets/tools/tool-http-checks.webp?inline'
 import artInventory from '../assets/tools/tool-inventory.webp?inline'
 import artJobs from '../assets/tools/tool-jobs.webp?inline'
 import artKeyRotate from '../assets/tools/tool-key-rotate.webp?inline'
-import artLogTail from '../assets/tools/tool-log-tail.webp?inline'
 import artMcp from '../assets/tools/tool-mcp.webp?inline'
 import artMonitor from '../assets/tools/tool-monitor.webp?inline'
 import artNet from '../assets/tools/tool-net.webp?inline'
@@ -75,7 +74,7 @@ export const TOOL_ART: Readonly<Record<string, { art?: string; tone: Tone }>> = 
   processes: { art: artProcesses, tone: 'violet' },
   services: { art: artServices, tone: 'violet' },
   'disk-usage': { art: artDiskUsage, tone: 'blue' },
-  'log-tail': { art: artLogTail, tone: 'pink' },
+  'log-report': { tone: 'violet' },
   cron: { art: artCron, tone: 'pink' },
   replication: { art: artReplication, tone: 'blue' },
   compare: { art: artCompare, tone: 'amber' },

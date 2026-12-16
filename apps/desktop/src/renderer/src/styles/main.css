@@ -3596,6 +3596,324 @@ button.um-stat:hover {
   border-color: color-mix(in srgb, var(--c-accent) 45%, var(--c-edge));
 }
 
+/* ===== Phân tích log — LogReportPage, prefix la- (dùng chung um-/rp- cho ô số, nút lớn, tab) ===== */
+.la-finding {
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, var(--c-edge));
+  background: color-mix(in srgb, var(--tone) 6%, var(--c-panel));
+}
+button.la-finding:hover {
+  border-color: color-mix(in srgb, var(--tone) 75%, var(--c-edge));
+}
+.la-finding-icon {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
+}
+.la-step {
+  color: #fff;
+  background: color-mix(in srgb, var(--c-accent) 85%, #6d28d9);
+}
+.la-new {
+  color: var(--c-accent-fg);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 50%, transparent);
+  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+}
+.la-count {
+  color: #fff;
+  background: color-mix(in srgb, var(--c-danger) 80%, var(--c-panel));
+}
+.la-problem {
+  border: 1px solid color-mix(in srgb, var(--c-warning) 50%, var(--c-edge));
+  background: color-mix(in srgb, var(--c-warning) 8%, var(--c-panel));
+  color: var(--c-warning);
+}
+.la-mark {
+  font-size: 10px;
+  font-weight: 600;
+}
+.la-donut-v {
+  fill: var(--c-content);
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.la-ai h1,
+.la-ai h2,
+.la-ai h3 {
+  margin-top: 0.5rem;
+}
+.la-src-list {
+  background: color-mix(in srgb, var(--c-input) 60%, transparent);
+}
+.la-src-row + .la-src-row {
+  border-top: 1px solid color-mix(in srgb, var(--c-edge) 60%, transparent);
+}
+.la-src-row:hover {
+  background: var(--c-hover);
+}
+.la-src-row[data-on] {
+  background: color-mix(in srgb, var(--c-accent) 9%, transparent);
+}
+.la-src-tag {
+  color: var(--c-muted);
+  border: 1px solid var(--c-edge);
+  background: color-mix(in srgb, var(--c-panel) 70%, transparent);
+}
+
+/* Lịch sử các lần phân tích (LaHistory) */
+.la-hist-btn {
+  color: var(--c-muted);
+  border: 1px solid var(--c-edge);
+  background: color-mix(in srgb, var(--c-panel) 80%, transparent);
+}
+.la-hist-btn:hover,
+.la-hist-btn[aria-expanded='true'] {
+  border-color: color-mix(in srgb, var(--c-accent) 50%, var(--c-edge));
+  background: var(--c-hover);
+}
+.la-hist-pop {
+  background: var(--c-elevated);
+  border: 1px solid var(--c-edge-strong);
+  box-shadow: 0 14px 34px rgb(0 0 0 / 0.35);
+}
+.la-hist-row:hover {
+  background: var(--c-hover);
+}
+.la-hist-row[data-on] {
+  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+}
+.la-hist-del-confirm {
+  color: #fff;
+  background: var(--c-danger);
+}
+
+/* Nút Chạy cạnh lệnh của Đề xuất xử lý: chữ trắng trên nền đậm từ màu nhấn (màu nhấn tự chọn
+   có thể rất nhạt — đừng dùng --c-accent-fg làm chữ trên nền accent) */
+.la-run-btn {
+  color: #fff;
+  background: color-mix(in srgb, var(--c-accent) 82%, #4c1d95);
+  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--c-accent) 60%, transparent);
+}
+.la-run-btn:hover {
+  background: color-mix(in srgb, var(--c-accent) 92%, #4c1d95);
+}
+.la-run-btn:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+.la-scroll {
+  scrollbar-width: thin;
+}
+
+/* Hướng dẫn khắc phục (AI): thẻ toàn chiều ngang, nổi hơn các thẻ số liệu */
+.la-fix {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--c-accent) 55%, transparent);
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--c-accent) 16%, transparent) 0%, transparent 55%),
+    var(--c-panel);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--c-accent) 18%, transparent) inset,
+    0 14px 40px -18px color-mix(in srgb, var(--c-accent) 70%, transparent);
+}
+.la-fix::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  border-radius: 16px 0 0 16px;
+  background: linear-gradient(180deg, var(--c-accent), color-mix(in srgb, var(--c-accent) 40%, var(--c-success)));
+}
+.la-fix-icon {
+  color: #fff;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c-accent) 90%, #fff), color-mix(in srgb, var(--c-accent) 75%, #4c1d95));
+  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--c-accent) 80%, transparent);
+}
+.la-fix-tag {
+  color: var(--c-content);
+  background: color-mix(in srgb, var(--c-accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 45%, transparent);
+}
+.la-fix-body {
+  font-size: 13px;
+}
+.la-fix-body ol > li,
+.la-fix-body ul > li {
+  margin-top: 0.35rem;
+}
+.la-fix-hint {
+  color: var(--c-content);
+  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 35%, transparent);
+}
+
+/* Kết quả lệnh của Đề xuất xử lý ở đầu tab Xem log */
+.tail-cmd {
+  border: 1px solid color-mix(in srgb, var(--c-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--c-accent) 7%, var(--c-panel));
+}
+.tail-cmd-icon {
+  color: #fff;
+  background: color-mix(in srgb, var(--c-accent) 82%, #4c1d95);
+}
+.tail-cmd-state {
+  color: var(--c-content);
+  background: var(--c-input);
+  border: 1px solid var(--c-edge);
+}
+.tail-cmd-state[data-state='error'] {
+  border-color: color-mix(in srgb, var(--c-danger) 55%, transparent);
+}
+
+/* Màn hình chờ lúc server đang đọc log (LaRunning) */
+.la-run {
+  background:
+    radial-gradient(120% 90% at 8% 100%, color-mix(in srgb, var(--c-accent) 16%, transparent), transparent 55%),
+    var(--c-panel);
+  border-color: color-mix(in srgb, var(--c-accent) 35%, var(--c-edge));
+}
+.la-run-ring {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 214px;
+  height: 46px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--c-accent) 75%, #fff);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--c-accent) 45%, transparent), transparent);
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--c-accent) 70%, transparent),
+    inset 0 0 14px color-mix(in srgb, var(--c-accent) 60%, transparent);
+  animation: la-ring 2.6s ease-in-out infinite;
+}
+.la-run-avatar {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  width: 218px;
+  height: 230px;
+  transform: translateX(-50%);
+  object-fit: contain;
+  filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--c-accent) 45%, transparent));
+  animation: la-bob 3.2s ease-in-out infinite;
+  user-select: none;
+}
+.la-run-chip {
+  position: absolute;
+  padding: 3px 7px;
+  border-radius: 6px;
+  font: 700 9.5px/1 ui-monospace, monospace;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: color-mix(in srgb, var(--c-accent) 70%, #1b1030);
+  border: 1px solid color-mix(in srgb, var(--c-accent) 60%, #fff);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--c-accent) 55%, transparent);
+  transform: rotate(-8deg);
+  animation: la-float 4s ease-in-out infinite;
+}
+.la-run-chip[data-tone='err'] {
+  background: color-mix(in srgb, var(--c-danger) 62%, #1b1030);
+  border-color: color-mix(in srgb, var(--c-danger) 60%, #fff);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--c-danger) 45%, transparent);
+  transform: rotate(7deg);
+}
+.la-run-spark {
+  position: absolute;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--c-accent) 55%, #fff);
+  animation: la-twinkle 2.4s ease-in-out infinite;
+}
+.la-run-spin {
+  border: 3px solid color-mix(in srgb, var(--c-accent) 22%, transparent);
+  border-top-color: var(--c-accent);
+  border-right-color: var(--c-accent);
+  animation: la-spin 0.9s linear infinite;
+}
+.la-run-bar {
+  background: color-mix(in srgb, var(--c-accent) 14%, var(--c-input));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 25%, transparent);
+}
+.la-run-fill {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c-accent) 70%, #6d28d9), var(--c-accent));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--c-accent) 65%, transparent);
+  transition: width 0.6s ease;
+}
+.la-run-link {
+  position: absolute;
+  top: 22px;
+  right: calc(50% + 26px);
+  width: calc(100% - 52px);
+  border-top: 1.5px dashed color-mix(in srgb, var(--c-accent) 35%, var(--c-edge));
+}
+.la-run-step[data-state='done'] .la-run-link,
+.la-run-step[data-state='active'] .la-run-link {
+  border-top-style: solid;
+  border-top-color: var(--c-accent);
+}
+.la-run-dot {
+  color: var(--c-subtle);
+  background: var(--c-panel);
+  border: 1.5px solid var(--c-edge-strong);
+}
+.la-run-step[data-state='active'] .la-run-dot {
+  color: var(--c-accent-fg);
+  border-color: var(--c-accent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--c-accent) 55%, transparent);
+}
+.la-run-step[data-state='done'] .la-run-dot {
+  color: #fff;
+  background: var(--c-success);
+  border-color: var(--c-success);
+}
+.la-run-stats {
+  background: color-mix(in srgb, var(--c-accent) 25%, var(--c-edge));
+  border: 1px solid color-mix(in srgb, var(--c-accent) 25%, var(--c-edge));
+}
+.la-run-stat {
+  background: color-mix(in srgb, var(--c-panel) 92%, var(--c-accent));
+}
+@keyframes la-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes la-bob {
+  50% {
+    transform: translateX(-50%) translateY(-6px);
+  }
+}
+@keyframes la-ring {
+  50% {
+    opacity: 0.65;
+    box-shadow:
+      0 0 26px color-mix(in srgb, var(--c-accent) 80%, transparent),
+      inset 0 0 18px color-mix(in srgb, var(--c-accent) 70%, transparent);
+  }
+}
+@keyframes la-float {
+  50% {
+    translate: 0 -7px;
+  }
+}
+@keyframes la-twinkle {
+  50% {
+    opacity: 0.25;
+    scale: 0.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .la-run-ring,
+  .la-run-avatar,
+  .la-run-chip,
+  .la-run-spark {
+    animation: none;
+  }
+  .la-run-spin {
+    animation-duration: 2.4s;
+  }
+}
+
 /* ===== Fingerprint đã tin (TOFU) — KnownHostsModal, prefix kh- ===== */
 .kh-hero {
   color: var(--c-accent);

@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { effectiveAiModel } from '@infra/shared'
+import { LOG_AI_FIX_MARKER, effectiveAiModel } from '@infra/shared'
+import { parseGeminiReply } from './chat/providers'
 
 export type AiProvider = 'claude' | 'openai' | 'gemini' | 'ollama'
 
@@ -14,11 +15,18 @@ export interface AiRuntimeConfig {
 
 export interface AiAskResult {
   text: string
+  /** Nhà cung cấp dừng vì hết trần token (câu trả lời cụt — hoặc RỖNG nếu model suy luận nghĩ hết phần). */
+  truncated: boolean
+  /**
+   * Lý do dừng nguyên văn của nhà cung cấp (`STOP`, `MAX_TOKENS`, `SAFETY`, `end_turn`, `length`…).
+   * Câu trả lời rỗng mà không có lý do này thì không ai biết vì sao — UI hiện nó ra.
+   */
+  finish?: string
   /** Lệnh shell trích từ code block đầu tiên (nếu có) — để chèn vào terminal. */
   command?: string
 }
 
-export type AiMode = 'generate' | 'explain' | 'explain-error'
+export type AiMode = 'generate' | 'explain' | 'explain-error' | 'log-report'
 
 export interface AiAskRequest {
   mode: AiMode
@@ -40,17 +48,44 @@ const SYSTEM_EXPLAIN =
 const SYSTEM_EXPLAIN_ERROR =
   'Bạn là trợ lý debug. Người dùng đưa output/lỗi từ terminal. Giải thích nguyên nhân và đề xuất cách khắc phục (kèm lệnh nếu phù hợp, đặt trong ```sh```). Ngắn gọn, tiếng Việt.'
 
+/**
+ * Trang Phân tích log: nhận BẢN TÓM TẮT số liệu (không phải log thô) + các phát hiện của luật.
+ * Ngôn ngữ trả lời do `context` quy định (user đang dùng giao diện tiếng gì).
+ */
+const SYSTEM_LOG_REPORT =
+  'You are a senior site reliability engineer. The user gives an aggregated summary of a web server access log and error log ' +
+  '(counts, top lists, rule-based findings), not raw lines. Explain what most likely happened and why, citing the numbers. ' +
+  'Structure: 1) Main cause (2-4 sentences), 2) Evidence (bullets with numbers from the summary), 3) Impact. ' +
+  // Dòng phân cách để trang tách phần khắc phục ra thẻ riêng (splitLogAiAnswer ở shared)
+  `Then a line containing only ${LOG_AI_FIX_MARKER} and, after it, the fix guide with no heading of its own: ` +
+  'numbered steps in the order to do them, each saying what to check or change and why; read-only diagnostic commands in ```sh``` blocks; ' +
+  'start every step that changes the server (config edit, reload/restart, blocking, deleting) with "⚠️" and say how to verify or undo it. ' +
+  'Do not invent numbers that are not in the summary; if the data cannot tell, say what to check instead. ' +
+  'No confidence percentages. Be concise (under ~450 words). Use Markdown.'
+
 const SYSTEM_PROMPTS: Record<AiMode, string> = {
   generate: SYSTEM_GENERATE,
   explain: SYSTEM_EXPLAIN,
-  'explain-error': SYSTEM_EXPLAIN_ERROR
+  'explain-error': SYSTEM_EXPLAIN_ERROR,
+  'log-report': SYSTEM_LOG_REPORT
 }
 
 /** Mạng treo không để user chờ vô hạn (undici mặc định ~5 phút, không hủy được từ UI). */
 const REQUEST_TIMEOUT_MS = 60_000
 
-/** Trần token đầu ra. Bị cắt thì Claude được nối tiếp (xem `MAX_CONTINUATIONS`). */
-const MAX_TOKENS_DEFAULT = 1500
+/**
+ * Trần token đầu ra — bằng trần của khung chat AI. Model có bước suy luận (Gemini 2.5+, o-series,
+ * gpt-5…) tính cả token "nghĩ" vào trần này: ở mức 1500 cũ, Gemini nghĩ hết phần rồi trả về câu
+ * trả lời RỖNG, nút "Hỏi AI" trông như không làm gì. Trần chỉ là giới hạn, không phải lượng dùng.
+ * Bị cắt thì Claude được nối tiếp (xem `MAX_CONTINUATIONS`).
+ */
+const MAX_TOKENS_DEFAULT = 8192
+
+interface Completion {
+  text: string
+  truncated: boolean
+  finish?: string
+}
 
 /** Số vòng nối tiếp tối đa (Claude) khi bị cắt do max_tokens. */
 const MAX_CONTINUATIONS = 4
@@ -63,11 +98,11 @@ export class AiService {
   async ask(config: AiRuntimeConfig, req: AiAskRequest): Promise<AiAskResult> {
     const system = SYSTEM_PROMPTS[req.mode]
     const prompt = buildPrompt(req)
-    const text = await this.complete(config, system, prompt, MAX_TOKENS_DEFAULT)
-    return { text, command: req.mode !== 'explain' ? extractCommand(text) : undefined }
+    const { text, truncated, finish } = await this.complete(config, system, prompt, MAX_TOKENS_DEFAULT)
+    return { text, truncated, finish, command: req.mode === 'generate' || req.mode === 'explain-error' ? extractCommand(text) : undefined }
   }
 
-  private complete(config: AiRuntimeConfig, system: string, prompt: string, maxTokens: number): Promise<string> {
+  private complete(config: AiRuntimeConfig, system: string, prompt: string, maxTokens: number): Promise<Completion> {
     if (config.provider === 'claude') return this.askClaude(config, system, prompt, maxTokens)
     if (config.provider === 'openai') return this.askOpenAi(config, system, prompt, maxTokens)
     if (config.provider === 'gemini') return this.askGemini(config, system, prompt, maxTokens)
@@ -80,12 +115,14 @@ export class AiService {
     system: string,
     prompt: string,
     maxTokens: number
-  ): Promise<string> {
+  ): Promise<Completion> {
     if (!config.apiKey) throw new Error('Chưa cấu hình Claude API key')
     const client = new Anthropic({ apiKey: config.apiKey, timeout: REQUEST_TIMEOUT_MS })
     const model = effectiveAiModel('claude', config.model)
     const messages: Anthropic.MessageParam[] = [{ role: 'user', content: prompt }]
     let full = ''
+    let truncated = false
+    let finish: string | undefined
     // Nối tiếp nếu bị cắt do max_tokens: đưa phần đã sinh làm lượt "assistant" (prefill) để
     // model viết TIẾP thay vì bắt đầu lại — nhờ vậy kết luận dài không bao giờ bị cụt.
     for (let round = 0; round < MAX_CONTINUATIONS; round++) {
@@ -95,14 +132,16 @@ export class AiService {
         .map((b) => b.text)
         .join('')
       full += chunk
-      if (response.stop_reason !== 'max_tokens') break
+      finish = response.stop_reason ?? undefined
+      truncated = response.stop_reason === 'max_tokens'
+      if (!truncated) break
       // Prefill không được kết thúc bằng khoảng trắng (API sẽ báo lỗi) → cắt đuôi trắng khi gửi lại.
       const prefill = full.replace(/\s+$/, '')
       if (!prefill) break // không có gì để nối tiếp
       if (messages.length === 1) messages.push({ role: 'assistant', content: prefill })
       else messages[messages.length - 1] = { role: 'assistant', content: prefill }
     }
-    return full.trim()
+    return { text: full.trim(), truncated, finish }
   }
 
   // --- OpenAI (REST) ---
@@ -111,7 +150,7 @@ export class AiService {
     system: string,
     prompt: string,
     maxTokens: number
-  ): Promise<string> {
+  ): Promise<Completion> {
     if (!config.apiKey) throw new Error('Chưa cấu hình OpenAI API key')
     const base = config.baseUrl?.replace(/\/$/, '') || 'https://api.openai.com/v1'
     const model = effectiveAiModel('openai', config.model)
@@ -133,8 +172,9 @@ export class AiService {
       })
     })
     if (!res.ok) throw new Error(`OpenAI lỗi ${res.status}: ${(await res.text()).slice(0, 200)}`)
-    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> }
-    return (data.choices?.[0]?.message?.content ?? '').trim()
+    const data = (await res.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: string } }> }
+    const choice = data.choices?.[0]
+    return { text: (choice?.message?.content ?? '').trim(), truncated: choice?.finish_reason === 'length', finish: choice?.finish_reason }
   }
 
   // --- Gemini (Google Generative Language REST) ---
@@ -143,7 +183,7 @@ export class AiService {
     system: string,
     prompt: string,
     maxTokens: number
-  ): Promise<string> {
+  ): Promise<Completion> {
     if (!config.apiKey) throw new Error('Chưa cấu hình Gemini API key')
     const base = config.baseUrl?.replace(/\/$/, '') || 'https://generativelanguage.googleapis.com/v1beta'
     const model = effectiveAiModel('gemini', config.model)
@@ -158,14 +198,10 @@ export class AiService {
       })
     })
     if (!res.ok) throw new Error(`Gemini lỗi ${res.status}: ${(await res.text()).slice(0, 200)}`)
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
-    }
-    const parts = data.candidates?.[0]?.content?.parts ?? []
-    return parts
-      .map((p) => p.text ?? '')
-      .join('')
-      .trim()
+    // Cùng bộ đọc với khung chat: bỏ phần `thought: true` (suy nghĩ nội bộ), báo lý do bị chặn
+    const data = (await res.json()) as { candidates?: Array<{ finishReason?: string }> }
+    const reply = parseGeminiReply(data, model)
+    return { text: reply.text, truncated: reply.truncated, finish: data.candidates?.[0]?.finishReason }
   }
 
   // --- Ollama (REST, local) ---
@@ -174,7 +210,7 @@ export class AiService {
     system: string,
     prompt: string,
     maxTokens: number
-  ): Promise<string> {
+  ): Promise<Completion> {
     const base = config.baseUrl?.replace(/\/$/, '') || 'http://localhost:11434'
     const res = await fetch(`${base}/api/chat`, {
       method: 'POST',
@@ -192,8 +228,8 @@ export class AiService {
       })
     })
     if (!res.ok) throw new Error(`Ollama lỗi ${res.status} — đã chạy "ollama serve" và pull model chưa?`)
-    const data = (await res.json()) as { message?: { content?: string } }
-    return (data.message?.content ?? '').trim()
+    const data = (await res.json()) as { done_reason?: string; message?: { content?: string } }
+    return { text: (data.message?.content ?? '').trim(), truncated: data.done_reason === 'length', finish: data.done_reason }
   }
 }
 
@@ -201,6 +237,7 @@ function buildPrompt(req: AiAskRequest): string {
   const ctx = req.context ? `\n\n--- Bối cảnh ---\n${req.context}` : ''
   if (req.mode === 'generate') return `Yêu cầu: ${req.input}${ctx}`
   if (req.mode === 'explain') return `Giải thích lệnh sau:\n${req.input}${ctx}`
+  if (req.mode === 'log-report') return `${req.input}${ctx}`
   return `Output/lỗi từ terminal:\n${req.input}${ctx}`
 }
 

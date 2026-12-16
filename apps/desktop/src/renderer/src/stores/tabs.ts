@@ -56,7 +56,9 @@ export const TOOL_TAB_KINDS = [
   'features',
   // Công cụ chẩn đoán/vận hành thêm ở v0.2.10–0.2.12: đều là việc CHẠY LÂU (quét cả fleet,
   // theo dõi log, xoay key tuần tự) nên mở dạng popup là khoá cả app trong lúc chờ.
-  'log-tail',
+  // (Xem log `tail -F` không còn là tab riêng: nay là tab con "Xem log" của Phân tích log.)
+  /** Phân tích log — báo cáo tổng hợp access/error log ngay trên server, cần bề ngang của tab. */
+  'log-report',
   'cron',
   'key-rotate',
   'disk-usage',

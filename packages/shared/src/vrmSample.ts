@@ -32,6 +32,11 @@ export interface VrmSampleModel {
   sizeBytes: number
   /** Tên file lưu vào máy user. */
   fileName: string
+  /**
+   * Tên file của các bản CŨ mà model này thay thế. Ai đang dùng bản cũ (bị `retireOldSamples` thu
+   * hồi) thì màn hình cài đặt lần đầu mời tải đúng model này, chứ không đẩy họ sang model mặc định.
+   */
+  replaces?: readonly string[]
 }
 
 /**
@@ -93,16 +98,22 @@ export const VRM_SAMPLE_MODELS: readonly VrmSampleModel[] = [
     // Cùng release `vrm-sample-v2` (đính kèm thêm file, không tạo tag mới).
     // ⚠️ Thêm model vào đây là AN TOÀN với `retireOldSamples`, nhưng BỎ một model khỏi danh sách
     // thì app sẽ xoá file đó trên máy mọi người ở lần mở kế tiếp.
+    // v0.12.0: vẽ lại nhân vật (tóc oải hương, tai mèo, đeo kính, váy ngủ thắt nơ xanh), VRM 1.0 đủ 9
+    // biểu cảm. Giữ id + tên, nhưng ĐỔI tên file sang `lavender-cat-v2.vrm`: giữ tên cũ thì máy đã
+    // tải bản cũ coi như đã có, không bao giờ nhận bản mới. Tên cũ rời danh sách nên
+    // `retireOldSamples` xoá `lavender-cat.vrm`; ai đang dùng nó sẽ được mời tải lại.
+    // Asset cũ `lavender-cat.vrm` trên release GIỮ NGUYÊN: các bản app ≤ 0.11.x vẫn tải từ đó.
     id: 'lavender-cat',
     label: 'Lavender Cat',
-    note: 'Cô mèo tóc oải hương mùa đông — nhân vật riêng của Infra Companion',
+    note: 'Cô mèo tóc oải hương đeo kính, váy thắt nơ — nhân vật riêng của Infra Companion',
     author: 'xShiroeNguyenx',
     license: 'Giữ bản quyền — chỉ dùng trong Infra Companion',
     licenseUrl: 'https://vrm.dev/licenses/1.0/',
-    url: 'https://github.com/xShiroeNguyenx/infra-companion/releases/download/vrm-sample-v2/lavender-cat.vrm',
-    sha256: '217a3b1a6c66e42e95fe0098148e9cdd0f5077eee7bb60bbfc5f9db9d3e6b3c1',
-    sizeBytes: 8_284_168,
-    fileName: 'lavender-cat.vrm'
+    url: 'https://github.com/xShiroeNguyenx/infra-companion/releases/download/vrm-sample-v2/lavender-cat-v2.vrm',
+    sha256: '95019ec5fd2c212418da0be628958de2ea5ea33c2e62dd9c4421b194ca38ab43',
+    sizeBytes: 5_355_256,
+    fileName: 'lavender-cat-v2.vrm',
+    replaces: ['lavender-cat.vrm']
   },
   {
     // Nhân vật riêng thứ ba (v0.5.3), cùng release `vrm-sample-v2`. VRM 1.0, khai đủ 9 biểu cảm
@@ -144,6 +155,33 @@ export function isRetiredSamplePath(path: string, samplesDir: string, currentFil
   // File nằm sâu hơn một cấp không phải thứ app tự tải về — để yên
   if (name === '' || name.includes('/')) return false
   return !currentFileNames.some((f) => f.toLowerCase() === name)
+}
+
+/**
+ * Model mẫu thay thế cho một file mẫu đã thu hồi (`replaces`), hoặc `null` nếu không có bản nào.
+ * Chỉ so TÊN file (không phân biệt hoa/thường): đường dẫn đầy đủ khác nhau giữa các máy.
+ */
+export function replacementSampleFor(
+  fileName: string,
+  models: readonly VrmSampleModel[] = VRM_SAMPLE_MODELS
+): VrmSampleModel | null {
+  const name = fileName.replace(/^.*[\\/]/, '').toLowerCase()
+  if (name === '') return null
+  return models.find((m) => (m.replaces ?? []).some((r) => r.toLowerCase() === name)) ?? null
+}
+
+/**
+ * Danh sách model mẫu với `preferId` đưa lên đầu. Màn hình cài đặt lần đầu (`StartScreen`) mời
+ * tải phần tử đầu, nên đây là cách mời người vừa mất model đang dùng tải lại đúng nhân vật đó.
+ * `preferId` không có trong danh sách thì giữ nguyên thứ tự.
+ */
+export function orderSamplesForStart(
+  models: readonly VrmSampleModel[],
+  preferId: string | null
+): readonly VrmSampleModel[] {
+  const i = preferId ? models.findIndex((m) => m.id === preferId) : -1
+  if (i <= 0) return models
+  return [models[i]!, ...models.slice(0, i), ...models.slice(i + 1)]
 }
 
 /**

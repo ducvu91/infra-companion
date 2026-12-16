@@ -55,7 +55,9 @@ export function registerAiIpc(): void {
       },
       { mode, input, context }
     )
-    return { text: result.text, command: result.command }
+    // Rỗng không phải lỗi nên không ai ném exception — ghi lại lý do để còn lần ra
+    if (!result.text.trim()) console.warn(`[ai] empty answer (mode=${mode}, provider=${cfg.provider}, finish=${result.finish ?? 'none'})`)
+    return { text: result.text, command: result.command, truncated: result.truncated, finish: result.finish }
   })
 
   /**

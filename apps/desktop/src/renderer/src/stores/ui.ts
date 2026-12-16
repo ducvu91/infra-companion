@@ -15,7 +15,6 @@ export type AppModal =
   | 'export-hosts'
   | 'do-import'
   | 'known-hosts'
-  | 'log-tail'
   | 'cron'
   | 'disk-usage'
   | 'pkg-updates'

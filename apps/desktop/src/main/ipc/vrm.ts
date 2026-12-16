@@ -13,7 +13,9 @@ import {
   DEFAULT_VRM_SETTINGS,
   IPC,
   isRetiredSamplePath,
+  orderSamplesForStart,
   pickVrmaNames,
+  replacementSampleFor,
   sampleDownloadCap,
   VRM_MAX_BYTES,
   VRM_MAX_MODELS,
@@ -71,6 +73,24 @@ function modelsPath(): string {
 
 function settingsPath(): string {
   return join(app.getPath('userData'), 'vrm-settings.json')
+}
+
+/**
+ * Gợi ý cho màn hình cài đặt lần đầu: model mẫu nên mời tải, khi model đang dùng vừa bị thu hồi và
+ * có bản thay thế (`replaces`). Ghi ra đĩa chứ không giữ trong bộ nhớ: user có thể mở bảng nhân
+ * vật ở một lượt mở app sau đó. Tải xong một model mẫu bất kỳ là xoá.
+ */
+function startSamplePath(): string {
+  return join(app.getPath('userData'), 'vrm-start-sample.json')
+}
+
+async function readStartSample(): Promise<string | null> {
+  try {
+    const raw = JSON.parse(await readFile(startSamplePath(), 'utf8')) as { id?: unknown }
+    return typeof raw.id === 'string' ? raw.id : null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -213,6 +233,10 @@ function retireOldSamples(): Promise<void> {
         const settings = await readSettingsRaw()
         if (settings.activeId && gone.has(settings.activeId)) {
           await writeSettingsFile({ ...settings, activeId: null })
+          // Đang dùng đúng model bị thay → mời tải lại chính nhân vật đó, không đẩy sang model mặc định
+          const was = retired.find((e) => e.id === settings.activeId)
+          const next = was ? replacementSampleFor(basename(was.path)) : null
+          if (next) await writeFile(startSamplePath(), JSON.stringify({ id: next.id }), 'utf8').catch(() => {})
         }
       }
 
@@ -357,6 +381,7 @@ async function downloadSample(id: string): Promise<VrmSampleResult> {
     // Tải xong là dùng luôn — user bấm tải để xem nhân vật, không phải để có thêm một dòng danh sách
     const settings = await readSettings()
     await writeSettingsFile({ ...settings, activeId: entry.id })
+    await rm(startSamplePath(), { force: true }).catch(() => {})
 
     emitSampleProgress({ id, phase: 'done', receivedBytes: received, totalBytes: received, percent: 100 })
     return { ok: true, modelId: entry.id }
@@ -534,7 +559,11 @@ export function registerVrmIpc(): () => void {
     }
   })
 
-  ipcMain.handle(IPC.VRM_SAMPLE_LIST, () => VRM_SAMPLE_MODELS)
+  ipcMain.handle(IPC.VRM_SAMPLE_LIST, async () => {
+    // Chờ thu hồi trước: gợi ý được ghi trong lúc đó
+    await retireOldSamples()
+    return orderSamplesForStart(VRM_SAMPLE_MODELS, await readStartSample())
+  })
 
   ipcMain.handle(IPC.VRM_SAMPLE_DOWNLOAD, (_e, id: string): Promise<VrmSampleResult> => downloadSample(id))
 

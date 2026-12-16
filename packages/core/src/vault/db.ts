@@ -373,6 +373,26 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE known_hosts ADD COLUMN prev_fingerprint TEXT;
   ALTER TABLE known_hosts ADD COLUMN changed_at INTEGER;
+  `,
+  // v23 — Phân tích log: các lần chạy được lưu lại (mở lại trang / app vẫn thấy kết quả lần trước).
+  //
+  // data_enc = JSON {dto, ai} mã hoá bằng DEK: báo cáo có IP khách truy cập, đường dẫn, nội dung dòng
+  // lỗi (đôi khi kèm tham số request) — cùng loại với `diagnoses`. `summary` để trần nhưng CHỈ là
+  // số đếm. `schema` = LOG_REPORT_SCHEMA lúc lưu: đổi hình báo cáo thì bản cũ bị bỏ qua thay vì làm
+  // sập trang. Không FK, không sync (log cục bộ, host bị xoá vẫn đọc lại được).
+  `
+  CREATE TABLE log_reports (
+    id          TEXT PRIMARY KEY,
+    host_id     TEXT NOT NULL,
+    range_key   TEXT NOT NULL,
+    schema      INTEGER NOT NULL,
+    summary     TEXT NOT NULL,
+    data_enc    TEXT NOT NULL,
+    has_ai      INTEGER NOT NULL DEFAULT 0,
+    started_at  INTEGER NOT NULL,
+    finished_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_log_reports_host ON log_reports(host_id, finished_at DESC);
   `
 ]
 

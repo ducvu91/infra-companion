@@ -564,7 +564,7 @@ clip CC0 còn trong danh mục vẫn tải từ đó.
 
 | | Tag | File |
 |---|---|---|
-| Model | `vrm-sample-v2` | `pink-pastel.vrm` (5.636.424 byte), `lavender-cat.vrm` (v0.5.2), `lilac-bloom.vrm` (v0.5.3, 6.852.932 byte), `violet-scholar.vrm` (v0.9.5, 5.703.944 byte, mặc định) |
+| Model | `vrm-sample-v2` | `pink-pastel.vrm` (5.636.424 byte), `lavender-cat.vrm` (v0.5.2, thay từ v0.12.0, asset GIỮ cho bản ≤ 0.11.x), `lavender-cat-v2.vrm` (v0.12.0, 5.355.256 byte, Lavender Cat vẽ lại), `lilac-bloom.vrm` (v0.5.3, 6.852.932 byte), `violet-scholar.vrm` (v0.9.5, 5.703.944 byte, mặc định) |
 | Clip | `vrm-motions-v2` | `pastel-*`, `pink-*`, và từ v0.5.3: `lilac-heart.vrma`, `lilac-bow.vrma`, `lilac-look-around.vrma` |
 
 - **`lilac-heart` (Bắn tim, vai chạm vào)**: có `effect` (tim bay lên từ giữa hai bàn tay, 1,7 → 4,0 s

@@ -5,6 +5,30 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.12.0] — 2026-12-16
+
+### Added
+
+- **Log analysis**, a new tab under *All features* → 🔬 Log analysis. Instead of reading log lines, you get a report of what went wrong on a server and when.
+  - **Pick a server, a period and the logs.** The period is the last hour, 24 hours, 3 days or 7 days. **Find log files** lists the access and error logs it finds (Apache, nginx, Tomcat, PHP-FPM…). Tick several, add a path of your own, or use `*` for dated files such as `catalina.*.log`. Rotated and `.gz` files are read too.
+  - **The counting happens on the server**, in a read-only `awk` program at low priority (`nice 19`). Only counts, top lists and error messages come back, never the raw log. While it reads, a progress screen shows each step, the file being read, lines read, reading speed and time left.
+  - **Overview** shows the overall status, requests, unique IPs, error rate, average and peak rate and bandwidth, each against the previous period. Below are traffic over time with 4xx and 5xx (bursts marked on the chart), status codes, the busiest paths and IPs, a table per file, and the error log over time with its most frequent messages.
+  - **Anomalies and Security** list what the rules found, each with what to check: a high 5xx rate or burst, a path that fails often, one IP or range taking a large share, sensitive paths probed or answered, login probing, the web server or PHP-FPM out of workers, segfaults, PHP fatal errors and memory limits, backend timeouts, a full disk, out of memory, DB connection errors and deadlocks, Java exceptions in Tomcat logs, and new kinds of error.
+  - **Run a suggested command** with its **Run** button. The tab switches to Logs and runs it on the report's own server, with no server or file to choose. The app rebuilds the command from the report, so Run only ever runs these read-only checks, never a command written by the AI.
+  - **Ask AI**, only when you press it, sends the summary numbers (not the logs) to your AI provider to explain the likely cause. Its **fix guide** sits in its own highlighted card below, numbered in order, with steps that change the server marked ⚠️. The app does not run those.
+  - **Earlier runs are kept**, encrypted in the vault: the last 10 per server, together with the AI answer. Coming back to the tab opens the latest one, and **Result of …** picks or deletes an earlier run.
+
+### Changed
+
+- **Watch a log is now the Logs tab of Log analysis** and is no longer a separate tool. It works with or without a report and has two modes. **Server being analysed** follows a log on that server, with the report's files suggested. **Free** works as before: any servers, several at once with a `[machine]` prefix on each line, and any path.
+- **Lavender Cat is redrawn.** She is still the lavender-haired cat girl, now with glasses and a ribboned dress, and she is a 5 MB download instead of 8 MB. If you downloaded the old Lavender Cat, the app removes it the next time it opens. If she was your character, opening the virtual assistant offers the new Lavender Cat to download, not the default character.
+
+### Fixed
+
+- **AI answers are no longer empty with reasoning models** such as Gemini 2.5. They could spend the whole answer limit thinking and return nothing, so the button looked like it did nothing. The limit is raised, and an answer that still comes back empty now says why, including when the provider's content filter blocked it.
+
+---
+
 ## [0.11.4] — 2026-12-16
 
 ### Changed

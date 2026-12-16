@@ -17,6 +17,7 @@ import { registerCopyIdIpc } from './ipc/copyId'
 import { registerKnownHostsIpc } from './ipc/knownHosts'
 import { registerDiagIpc } from './ipc/diag'
 import { disposeLogTails, registerLogTailIpc } from './ipc/logTail'
+import { disposeLogReports, registerLogReportIpc } from './ipc/logReport'
 import { registerMonitorIpc } from './ipc/monitor'
 import { registerMcpIpc } from './ipc/mcp'
 import { registerSetupIpc } from './ipc/setup'
@@ -349,6 +350,7 @@ registerCopyIdIpc()
 registerKnownHostsIpc()
 registerDiagIpc()
 registerLogTailIpc()
+registerLogReportIpc()
 registerBulkIpc()
 registerAiIpc()
 registerAiChatIpc()
@@ -487,6 +489,7 @@ app.on('before-quit', (event) => {
   flushSecretClipboard()
   flushServiceTrend()
   disposeLogTails()
+  disposeLogReports()
   disposeCodexSessions()
   disposeHttpChecks()
   disposeInventory()
