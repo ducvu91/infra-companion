@@ -524,6 +524,8 @@ export function TerminalTabView({ tab, active }: { tab: AppTab; active: boolean 
           return (
             <div
               key={pane.id}
+              // Khung đích cho nhân vật ló lên chào (useVrmPeek)
+              data-vrm-peek
               style={spec.place(i)}
               className={`relative flex min-h-0 min-w-0 flex-col ${hasBackground ? '' : 'bg-app'} ${
                 multi && paneFrame === 'mac' ? 'overflow-hidden rounded-lg' : ''

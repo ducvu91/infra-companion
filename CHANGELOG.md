@@ -5,6 +5,21 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.12.4] — 2026-12-17
+
+### Added
+
+- **Your 3D assistant now peeks out from other parts of the window to wave.** Every two or three minutes, while you are not typing, clicking or scrolling, the character sinks out of sight, appears somewhere else in the app, waves, and goes back to its place. A visit takes about seven seconds.
+  - **It appears in different places and ways**: rising from the bottom edge of a panel, coming up through a ring of light in the middle of a large one, or leaning out from behind a side edge. When there is room, it picks a spot away from the last one.
+  - **It stays out of your way.** Type, click or scroll and it hurries back. It does not start while you are chatting with it, or while a dialog or the assistant's own menu or settings are open.
+  - **It is on by default.** To turn it off, open the assistant's settings and switch off *Thỉnh thoảng ló ra chào* (peek out to wave) under *Hiển thị*. It also stays off when your system is set to reduce motion.
+
+### Fixed
+
+- **Downloading an update no longer shifts the bottom row of Help → About.** The progress was shown in a wide button that pushed the note next to it onto a second line. It is now a progress bar in the update message on the same tab, and that message also tells you when the update is ready to install.
+
+---
+
 ## [0.12.3] — 2026-12-17
 
 ### Added

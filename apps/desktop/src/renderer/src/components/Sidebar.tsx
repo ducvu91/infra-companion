@@ -255,6 +255,8 @@ export function Sidebar({ fluid = false }: { readonly fluid?: boolean } = {}) {
 
   return (
     <div
+      // Nhân vật thỉnh thoảng ló lên chào ở cột này (useVrmPeek) — nhúng trong SidePanel thì trùng khung, vô hại
+      data-vrm-peek
       className={
         fluid
           ? // `min-h-0 flex-1` là phần BẮT BUỘC, không phải trang trí: nhúng vào panel Workbench thì

@@ -147,6 +147,7 @@ export function MonitorCard({ monitor, large, dense }: { monitor: HostMonitor; l
   const load = s?.ok ? loadPct(s.load1, s.cpuCount) : null
   return (
     <div
+      data-vrm-peek
       className={`border-edge-strong hover:border-accent/50 relative flex flex-col overflow-hidden rounded-lg border shadow-sm transition-colors ${
         large ? 'p-4 pl-5' : dense ? 'px-2.5 py-2 pl-3.5' : 'p-3 pl-4'
       }`}

@@ -41,10 +41,12 @@ import {
 } from '@infra/shared'
 import { createVrmStage, type VrmStage } from '../lib/vrmStage'
 import { VrmGroundRing } from './VrmGroundRing'
+import { VrmPeekFx, VrmPeekPortal } from './VrmPeekPortal'
 import { useDraggablePanel } from '../lib/useDraggablePanel'
 import { useVrmMotion, type VrmMotionApi } from '../lib/useVrmMotion'
 import { useVrmIntro, vrmIntroWanted } from '../lib/useVrmIntro'
 import { useVrmStroll } from '../lib/useVrmStroll'
+import { useVrmPeek } from '../lib/useVrmPeek'
 import {
   VrmChatBubble,
   VrmRadialMenu,
@@ -313,10 +315,13 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
       const box = boxRef.current
       const stage = stageRef.current
       if (!box || !stage) return
-      const r = box.getBoundingClientRect()
+      // Lúc ló ra ở khung khác (`useVrmPeek`) canvas bị dời khỏi khung — đo theo chỗ người đang đứng
+      const r = (stage.canvas.getAnimations().length > 0 ? stage.canvas : box).getBoundingClientRect()
       if (r.width === 0) return
+      // Canvas đang lật gương (ló nghiêng sang phải): mắt trên hình cũng bị lật → đảo trục ngang
+      const mx = stage.canvas.dataset['peekMirror'] === '1' ? -1 : 1
       stage.setCursor(
-        Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (window.innerWidth / 2))),
+        mx * Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (window.innerWidth / 2))),
         Math.max(-1, Math.min(1, -(e.clientY - (r.top + r.height / 2)) / (window.innerHeight / 2)))
       )
     }
@@ -536,6 +541,7 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
       stroll={load.kind === 'ready'}
       clickThrough={settings?.clickThrough === true}
       groundRing={settings?.groundRing !== false}
+      peek={settings?.peek !== false}
       restRotationRef={rotationRef}
       bubble={bubble}
       onSpeak={speak}
@@ -764,6 +770,7 @@ function VrmStageShell({
   stroll,
   clickThrough,
   groundRing,
+  peek: peekSetting,
   restRotationRef,
   bubble,
   onSpeak,
@@ -802,6 +809,8 @@ function VrmStageShell({
   readonly clickThrough: boolean
   /** Setting "vòng sáng dưới chân" — chỉ vẽ khi đứng tự do, không vẽ trong bảng cài đặt (đã có bệ sáng). */
   readonly groundRing: boolean
+  /** Setting "thỉnh thoảng ló ra chào" — xem `useVrmPeek`. */
+  readonly peek: boolean
   /** Góc xoay user chọn — đi dạo xong thì quay mặt về đây. */
   readonly restRotationRef: React.MutableRefObject<number>
   /** Thông báo đang hiện trên đầu nhân vật; `null` = không có. */
@@ -1032,6 +1041,9 @@ function VrmStageShell({
   const markHintDone = useVrmHintsStore((s) => s.markDone)
   const hintBusyRef = useRef(false)
   hintBusyRef.current = !!menu || !!toolRing || !!side || showSettings || chatOpen || dockOpen || !!bubble
+  /** Lượt ló ra (`useVrmPeek`) chờ cả lượt xuất hiện và hộp thoại của app — chúng không làm đi dạo/gợi ý phải chờ. */
+  const peekBlockRef = useRef(false)
+  peekBlockRef.current = hintBusyRef.current || intro.active || !!openModal
 
   /**
    * ==== CLICK XUYÊN QUA ==== (`vrmClickThrough.ts`)
@@ -1287,6 +1299,30 @@ function VrmStageShell({
     sideMargin,
     pos
   })
+  /**
+   * Thỉnh thoảng chìm xuống vòng sáng rồi ló lên ở mép một khung khác, vẫy tay rồi về. Đang ló thì
+   * mọi thứ khác dùng `hintBusyRef` (đi dạo, clip idle, gợi ý) đều chờ — gán lại ở dưới vì dòng
+   * tính cờ ở trên chạy trước khi có `peek.active`.
+   */
+  const peek = useVrmPeek({
+    stage,
+    enabled: peekSetting && chromeless && !showSettings && !dockOpen && vrmIntroWanted(),
+    panelRef,
+    blockedRef: peekBlockRef,
+    busyRef: hintBusyRef,
+    strollingRef,
+    motion,
+    restRotationRef
+  })
+  if (peek.active) hintBusyRef.current = true
+  // Cho console/harness: `vrmPeekNow()` ló ngay, khỏi chờ 2–3 phút; `vrmPeekNow('side')` chọn đúng kiểu
+  useEffect(() => {
+    const w = window as unknown as { vrmPeekNow?: (kind?: 'edge' | 'floor' | 'side') => void }
+    w.vrmPeekNow = peek.trigger
+    return () => {
+      if (w.vrmPeekNow === peek.trigger) delete w.vrmPeekNow
+    }
+  }, [peek.trigger])
   const settingsBox = settingsFrameBox(window.innerWidth, window.innerHeight, width)
   const settingsSlot = characterSlotInSettings(settingsBox, width, H)
   // Hai thứ trên đọc cỡ màn hình lúc render: đổi cỡ cửa sổ khi bảng đang mở thì phải render lại,
@@ -1302,6 +1338,12 @@ function VrmStageShell({
   return (
     <>
       {dialog}
+      {/* Lớp hiệu ứng SAU người ở chỗ ló: TRƯỚC thẻ nhân vật, cùng tầng z-40 → nằm sau canvas (xem `VrmPeekPortal`) */}
+      {peek.portal && (
+        <div className="pointer-events-none absolute inset-0 z-40 overflow-clip">
+          <VrmPeekPortal portal={peek.portal} />
+        </div>
+      )}
       <div
         ref={panelRef}
         /**
@@ -1453,7 +1495,7 @@ function VrmStageShell({
           className={`relative shrink-0 transition-opacity ${ctActive && !ctFaded ? 'duration-400' : 'duration-200'} ${
             chromeless
               ? // Đang trồi lên: chưa cho bấm/kéo — nửa người còn dưới sàn mà raycast vẫn trúng cả thân
-                ctActive || intro.active
+                ctActive || intro.active || peek.active
                 ? 'pointer-events-none'
                 : 'pointer-events-auto cursor-grab active:cursor-grabbing'
               : 'h-[380px] w-full overflow-hidden'
@@ -1676,6 +1718,8 @@ function VrmStageShell({
        * vì lớp bọc phủ cả cửa sổ — từng bảng tự bật `pointer-events-auto` cho phần bấm được.
        */}
       <div className="pointer-events-none absolute inset-0 z-40">
+        {/* Lớp hiệu ứng TRƯỚC người ở chỗ ló: cánh hoa, nửa trước vòng quỹ đạo, dấu "!", bong bóng */}
+        {peek.portal && <VrmPeekFx portal={peek.portal} />}
         {menu && (
           <VrmRadialMenu
             x={menu.x}
@@ -1964,6 +2008,13 @@ function VrmControls({
           icon="ring"
           checked={settings.groundRing !== false}
           onChange={(v) => onPatch({ groundRing: v })}
+        />
+        <SettingsToggle
+          label="Thỉnh thoảng ló ra chào"
+          title="Vài phút một lần, lúc bạn để yên, trợ lý ảo chìm xuống vòng sáng rồi ló ra ở một chỗ khác trong app để vẫy chào"
+          icon="user"
+          checked={settings.peek !== false}
+          onChange={(v) => onPatch({ peek: v })}
         />
         <label className="flex items-center justify-between gap-2 px-1">
           <span className="text-content text-xs font-medium">FPS</span>

@@ -168,6 +168,14 @@ function createWindow(): BrowserWindow {
     const ctrl = input.control || input.meta
     const key = input.key.toLowerCase()
 
+    // Chỉ bản dev (`pnpm dev`): F12 bật/tắt DevTools. Gỡ menu mặc định là mất luôn Ctrl+Shift+I,
+    // không có phím này thì không còn đường nào mở console. Bản đóng gói không có.
+    if (isDev && input.key === 'F12' && !ctrl && !input.alt && !input.shift) {
+      event.preventDefault()
+      win.webContents.toggleDevTools()
+      return
+    }
+
     /**
      * ⚠️ **Ctrl+Shift+R KHÔNG được đụng vào** — renderer đã dùng nó cho lịch sử lệnh, và nó tự
      * `preventDefault` để chặn hard-reload của Chromium. Chặn ở main là cướp phím trước khi

@@ -267,6 +267,13 @@ export interface VrmSettingsDto {
    * Mặc định bật: là thứ làm nhân vật trông "đứng trên nền" thay vì lơ lửng trên chữ của app.
    */
   groundRing: boolean
+  /**
+   * Thỉnh thoảng (2–3 phút một lần, lúc user để yên) nhân vật chìm xuống vòng sáng rồi ló lên ở mép
+   * dưới một khung khác của app — đầu và ngực — vẫy tay chào rồi về chỗ cũ. Xem `useVrmPeek`.
+   *
+   * Mặc định bật; máy bật "giảm chuyển động" thì không chạy dù bật.
+   */
+  peek: boolean
 }
 
 export const DEFAULT_VRM_SETTINGS: VrmSettingsDto = {
@@ -280,7 +287,8 @@ export const DEFAULT_VRM_SETTINGS: VrmSettingsDto = {
   posY: null,
   desktopOverlay: true,
   clickThrough: false,
-  groundRing: true
+  groundRing: true,
+  peek: true
 }
 
 /** Đọc một toạ độ tỉ lệ đã lưu: phải là số trong [0,1], ngoài ra coi như chưa có. */

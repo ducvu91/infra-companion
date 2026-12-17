@@ -58,7 +58,7 @@ export function BottomPanel() {
   }
 
   return (
-    <div className="border-edge bg-panel relative flex shrink-0 flex-col border-t select-none" style={{ height }}>
+    <div data-vrm-peek className="border-edge bg-panel relative flex shrink-0 flex-col border-t select-none" style={{ height }}>
       {/* Tay kéo đổi chiều cao — đè lên mép trên 6px */}
       <div
         role="separator"

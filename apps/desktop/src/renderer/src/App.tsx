@@ -649,7 +649,8 @@ export default function App() {
         <div className="flex min-w-0 flex-1 flex-col">
           <UpdateBanner />
           <TabsBar />
-          <div className="relative flex-1 overflow-hidden">
+          {/* data-vrm-peek: nhân vật thỉnh thoảng ló lên chào ở vùng này (useVrmPeek) */}
+          <div data-vrm-peek className="relative flex-1 overflow-hidden">
             {/* Tab ẩn được giấu bằng CSS (active=false), KHÔNG unmount — unmount xterm → mất scrollback */}
             <div className="relative h-full">
               {/* Home = màn hình nằm dưới các tab, hiện khi không tab nào active (nút 🏠 / đóng hết tab):

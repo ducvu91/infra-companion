@@ -131,7 +131,7 @@ function ShortcutTable({ items, t }: { items: ShortcutEntry[]; t: ReturnType<typ
 }
 
 /** Banner kết quả kiểm tra cập nhật: màu theo ý nghĩa, không phải một dòng chữ xám dễ bỏ sót. */
-function UpdateBanner({ tone, icon, text }: { tone: string; icon: MonGlyphId; text: string }) {
+function UpdateBanner({ tone, icon, text, percent }: { tone: string; icon: MonGlyphId; text: string; percent?: number }) {
   const style = {
     '--tone': tone,
     borderColor: 'color-mix(in srgb, var(--tone) 50%, transparent)',
@@ -142,7 +142,21 @@ function UpdateBanner({ tone, icon, text }: { tone: string; icon: MonGlyphId; te
       <span style={{ color: 'var(--tone)' }} className="shrink-0">
         <MonGlyph id={icon} size={20} />
       </span>
-      <span className="text-content min-w-0">{text}</span>
+      <div className="min-w-0 flex-1">
+        <div className="text-content">{text}</div>
+        {percent !== undefined && (
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className="mt-1.5 h-1.5 overflow-hidden rounded-full"
+            style={{ background: 'color-mix(in srgb, var(--tone) 22%, transparent)' }}
+          >
+            <div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${percent}%`, background: 'var(--tone)' }} />
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -163,9 +177,11 @@ export function HelpModal({
   const [checking, setChecking] = useState(false)
   const [checkResult, setCheckResult] = useState<UpdateCheckResultDto | null>(null)
   /**
-   * Tiến trình tải bản cập nhật NGAY TRONG hộp thoại này: bấm "Tải về" xong mà nút cứ đứng im
-   * (tiến trình chỉ hiện ở banner đầu cửa sổ) thì trông như không có gì xảy ra — và khi tải
-   * xong, nút "Cài & khởi động lại" phải hiện đúng chỗ nút tải vừa đứng, khỏi đi tìm banner.
+   * Tiến trình tải bản cập nhật NGAY TRONG hộp thoại này: bấm "Tải về" xong mà không thấy gì chạy
+   * (tiến trình chỉ hiện ở banner đầu cửa sổ) thì trông như không có gì xảy ra. Tiến trình nằm ở
+   * banner ngay trên dải nút, không nằm trong một nút: nút "Đang tải v… 82%" rộng ~200px, đủ để
+   * đẩy dòng ghi chú bên phải xuống hàng thứ hai. Tải xong thì nút "Cài & khởi động lại" hiện đúng
+   * chỗ nút tải vừa đứng.
    */
   const [dl, setDl] = useState<{ phase: 'idle' | 'downloading' | 'ready'; percent: number }>({
     phase: 'idle',
@@ -268,14 +284,6 @@ export function HelpModal({
           {t('update.download')}
         </Button>
       )}
-      {dl.phase === 'downloading' && (
-        <Button disabled>
-          {t('update.downloading', {
-            version: checkResult?.status === 'available' ? checkResult.version : '…'
-          })}{' '}
-          {dl.percent}%
-        </Button>
-      )}
       {dl.phase === 'ready' && (
         <Button variant="primary" onClick={() => window.infra.update.install()}>
           {t('update.restart')}
@@ -297,7 +305,22 @@ export function HelpModal({
       </div>
     ) : undefined
 
-  const banner0 = checkResult ? banner(checkResult) : null
+  // Đang tải / đã tải xong thì banner nói chuyện đó, kể cả khi lệnh tải phát từ banner đầu cửa sổ
+  // (checkResult còn trống) hoặc user bấm kiểm tra lại giữa chừng (checkResult bị xoá rồi nạp lại)
+  const dlVersion = checkResult?.status === 'available' ? checkResult.version : null
+  const banner0 =
+    dl.phase === 'downloading'
+      ? {
+          tone: 'var(--c-accent)',
+          icon: 'download' as const,
+          percent: dl.percent,
+          text: dlVersion ? t('help.updDownloading', { version: dlVersion, percent: dl.percent }) : t('help.updDownloadingAny', { percent: dl.percent })
+        }
+      : dl.phase === 'ready'
+        ? { tone: 'var(--c-success)', icon: 'check' as const, text: t('help.updReady') }
+        : checkResult
+          ? banner(checkResult)
+          : null
 
   return (
     <ModalOrPanel

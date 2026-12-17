@@ -3624,6 +3624,9 @@ export const vi = {
   'help.updDev': 'Đang chạy bản dev — bản dev không có dữ liệu cập nhật để đối chiếu.',
   'help.updAvailable': 'Đã có bản {version}.',
   'help.updLatest': 'Đang dùng bản mới nhất ({version}).',
+  'help.updDownloading': 'Đang tải bản {version}… {percent}%',
+  'help.updDownloadingAny': 'Đang tải bản cập nhật… {percent}%',
+  'help.updReady': 'Đã tải xong bản cập nhật, sẵn sàng cài.',
   'help.updError': 'Không kiểm tra được: {message}',
   'help.updAssetsPending':
     'Bản phát hành mới nhất vừa được tạo nhưng file cập nhật chưa tải lên xong (CI đang build) — thử lại sau vài phút.',
@@ -9102,6 +9105,9 @@ export const en: Partial<Record<I18nKey, string>> = {
   'help.updDev': 'Running a dev build — dev builds have no update metadata to compare against.',
   'help.updAvailable': 'Version {version} is available.',
   'help.updLatest': "You're on the latest version ({version}).",
+  'help.updDownloading': 'Downloading version {version}… {percent}%',
+  'help.updDownloadingAny': 'Downloading the update… {percent}%',
+  'help.updReady': 'The update is downloaded and ready to install.',
   'help.updError': "Couldn't check: {message}",
   'help.updAssetsPending':
     "The newest release was just created but its update files haven't finished uploading (CI is still building) — try again in a few minutes.",
@@ -14556,6 +14562,9 @@ export const ja: Partial<Record<I18nKey, string>> = {
   'help.updDev': 'dev ビルドで実行中 — dev ビルドには照合する更新情報がありません。',
   'help.updAvailable': 'バージョン {version} が利用できます。',
   'help.updLatest': '最新バージョンです ({version})。',
+  'help.updDownloading': 'バージョン {version} をダウンロード中… {percent}%',
+  'help.updDownloadingAny': 'アップデートをダウンロード中… {percent}%',
+  'help.updReady': 'アップデートのダウンロードが完了しました。インストールできます。',
   'help.updError': '確認できませんでした: {message}',
   'help.updAssetsPending':
     '最新リリースは作成されたばかりで、更新ファイルのアップロードがまだ完了していません（CI がビルド中）— 数分後にもう一度お試しください。',

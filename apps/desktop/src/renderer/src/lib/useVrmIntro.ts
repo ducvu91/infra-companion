@@ -6,7 +6,7 @@ import type { VrmStage } from './vrmStage'
 export const VRM_RING_RADIUS_FRAC = 0.32
 
 /** Biểu cảm lúc chào: thử lần lượt, model có cái nào dùng cái đó. */
-const GREET_EXPRESSIONS = ['happy', 'joy', 'fun', 'relaxed'] as const
+export const GREET_EXPRESSIONS = ['happy', 'joy', 'fun', 'relaxed'] as const
 
 /** Có chạy hiệu ứng xuất hiện không: máy bật "giảm chuyển động" thì nhân vật hiện thẳng. */
 export function vrmIntroWanted(): boolean {

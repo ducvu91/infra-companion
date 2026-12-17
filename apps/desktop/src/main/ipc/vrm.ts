@@ -152,7 +152,8 @@ async function readSettingsRaw(): Promise<VrmSettingsDto> {
       posY: cleanPos(raw.posY),
       desktopOverlay: raw.desktopOverlay !== false,
       clickThrough: raw.clickThrough === true,
-      groundRing: raw.groundRing !== false
+      groundRing: raw.groundRing !== false,
+      peek: raw.peek !== false
     }
   } catch {
     return { ...DEFAULT_VRM_SETTINGS }
@@ -783,7 +784,8 @@ export function registerVrmIpc(): () => void {
       posY: cleanPos(next.posY),
       desktopOverlay: next.desktopOverlay !== false,
       clickThrough: next.clickThrough === true,
-      groundRing: next.groundRing !== false
+      groundRing: next.groundRing !== false,
+      peek: next.peek !== false
     }
     await writeSettingsFile(clean)
     return clean

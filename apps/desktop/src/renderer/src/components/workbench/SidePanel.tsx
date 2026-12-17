@@ -37,7 +37,7 @@ export function SidePanel() {
   }
 
   return (
-    <div className="border-edge relative flex shrink-0 flex-col border-r select-none" style={{ width }}>
+    <div data-vrm-peek className="border-edge relative flex shrink-0 flex-col border-r select-none" style={{ width }}>
       <Sidebar fluid />
 
       {/* Tay kéo đổi bề rộng — đè lên mép phải 6px, sáng lên khi hover/kéo */}
