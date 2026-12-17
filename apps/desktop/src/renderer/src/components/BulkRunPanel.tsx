@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { groupByOutput, type BulkHostResult } from '@infra/shared'
+import { groupByOutput, hostTagsMatch, type BulkHostResult } from '@infra/shared'
 import { useDataStore } from '../stores/data'
 import { Button, TextInput } from './ui'
 import { ServerIcon } from './diagram'
@@ -157,7 +157,7 @@ export function BulkRunPanel() {
     const map = new Map<string, typeof hosts>()
     for (const host of hosts) {
       const name = groupName.get(host.groupId ?? '') ?? NO_GROUP
-      if (needle && !host.label.toLowerCase().includes(needle) && !name.toLowerCase().includes(needle)) continue
+      if (needle && !host.label.toLowerCase().includes(needle) && !name.toLowerCase().includes(needle) && !hostTagsMatch(host, needle)) continue
       const list = map.get(name)
       if (list) list.push(host)
       else map.set(name, [host])

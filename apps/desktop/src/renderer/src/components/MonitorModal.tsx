@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type R
 import {
   SERVICE_CATALOG,
   emptyServiceWatch,
+  hostTagsMatch,
   type HostDto,
   type MetricHistoryPointDto,
   type MonitorSettingsDto,
@@ -292,7 +293,7 @@ export function MonitorModal({ onClose }: { onClose: () => void }) {
   const needle = query.trim().toLowerCase()
   const visible = hosts.filter((h) => {
     if (scopeIds && !scopeIds.has(h.id)) return false
-    if (needle && !h.label.toLowerCase().includes(needle) && !(groupName(h) ?? '').toLowerCase().includes(needle)) return false
+    if (needle && !h.label.toLowerCase().includes(needle) && !(groupName(h) ?? '').toLowerCase().includes(needle) && !hostTagsMatch(h, needle)) return false
     if (pickFilter === 'selected' && !selected.has(h.id)) return false
     if (pickFilter === 'unselected' && selected.has(h.id)) return false
     return matchesStatus(liveOf(h.id), statusFilter)

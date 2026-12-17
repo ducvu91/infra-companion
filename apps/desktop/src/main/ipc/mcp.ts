@@ -15,6 +15,7 @@ import {
 import {
   IPC,
   MCP_HOST_ACCESS,
+  hostTagViews,
   mcpUrl,
   normalizeMcpHosts,
   normalizeMcpPort,
@@ -172,13 +173,15 @@ export function registerMcpIpc(mainWindow: () => BrowserWindow | null, setup?: S
     vaultUnlocked: () => getVault().state() === 'unlocked',
     hosts: () => {
       const vault = getVault()
-      const groups = new Map(vault.listGroups().map((group) => [group.id, group.name]))
+      const groupList = vault.listGroups()
+      const groups = new Map(groupList.map((group) => [group.id, group.name]))
       return vault.listHosts().map((host) => ({
         id: host.id,
         label: host.label,
         group: host.groupId ? (groups.get(host.groupId) ?? null) : null,
         protocol: host.protocol,
-        hostname: host.hostname
+        hostname: host.hostname,
+        tags: hostTagViews(host, groupList).map((tag) => tag.id)
       }))
     },
     access: () => settings.hosts,

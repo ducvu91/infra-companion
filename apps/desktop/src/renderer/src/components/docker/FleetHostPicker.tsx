@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DockerFleetMemo, GroupDto, HostDto } from '@infra/shared'
+import { hostTagsMatch, type DockerFleetMemo, type GroupDto, type HostDto } from '@infra/shared'
 import { DIcon } from './DockerArt'
 import type { useT } from '../../i18n'
 
@@ -40,7 +40,7 @@ export function FleetHostPicker({
 }) {
   const [q, setQ] = useState('')
   const needle = q.trim().toLowerCase()
-  const shown = hosts.filter((h) => !needle || h.label.toLowerCase().includes(needle) || h.hostname.toLowerCase().includes(needle))
+  const shown = hosts.filter((h) => !needle || h.label.toLowerCase().includes(needle) || h.hostname.toLowerCase().includes(needle) || hostTagsMatch(h, needle))
 
   const byId = new Map(groups.map((g) => [g.id, g]))
   const pathOf = (gid: string | null): string => {

@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
+import { BG_PRESET_IDS } from '@infra/shared'
 import { useT } from '../i18n'
+import { BG_PRESET_ART, cssUrl } from '../lib/backgroundArt'
 import { useSettingsStore, type BgFit, type BgPosition } from '../stores/settings'
 import { useToastsStore } from '../stores/toasts'
 import { MonGlyph } from './MonitorGlyphs'
@@ -49,16 +51,38 @@ function downscaleToDataUrl(file: File): Promise<string> {
 /** Ô của lưới vị trí 3×3: chỉ 5 ô có vị trí thật, 4 góc để trống. */
 const POS_GRID: Array<BgPosition | null> = [null, 'top', null, 'left', 'center', 'right', null, 'bottom', null]
 
+/** Một ô ảnh trong lưới "Ảnh có sẵn": ảnh thu nhỏ, tên, dấu ✓ khi đang dùng. */
+function PresetTile({ src, label, selected, onClick }: { readonly src: string; readonly label: string; readonly selected: boolean; readonly onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={selected} title={label} className={`min-w-0 overflow-hidden rounded-lg border p-1 text-left ${choiceCls(selected)}`}>
+      <span className="relative block aspect-video overflow-hidden rounded-md">
+        <img src={src} alt="" draggable={false} className="size-full object-cover" />
+        {selected && (
+          <span className="bg-accent absolute top-1 right-1 grid size-5 place-items-center rounded-full text-[#fff] shadow">
+            <MonGlyph id="check" size={12} />
+          </span>
+        )}
+      </span>
+      <span className="text-content block truncate px-1 pt-1 pb-0.5 text-[11px] font-medium">{label}</span>
+    </button>
+  )
+}
+
 export function SettingsBackground() {
   const t = useT()
   const push = useToastsStore((s) => s.push)
   const {
     backgroundImage,
+    backgroundPreset,
+    backgroundCustom,
     backgroundOpacity,
     backgroundBlur,
     backgroundPosition,
     backgroundFit,
     setBackgroundImage,
+    setBackgroundPreset,
+    restoreCustomBackground,
+    removeBackground,
     setBackgroundOpacity,
     setBackgroundBlur,
     setBackgroundPosition,
@@ -128,7 +152,30 @@ export function SettingsBackground() {
       />
       <div className="grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         <div className="min-w-0 space-y-4">
-          <SettingsCard glyph="image" title={t('settings.bgSource')} sub={t('settings.bgHint')}>
+          {/* Chỉ nạp ảnh thu nhỏ ở đây; ảnh lớn chỉ được đọc khi user chọn tấm đó */}
+          <SettingsCard glyph="image" title={t('settings.bgPresets')} sub={t('settings.bgPresetsSub')}>
+            <div className="grid grid-cols-2 gap-2 @md:grid-cols-3">
+              {backgroundCustom && (
+                <PresetTile
+                  src={backgroundCustom}
+                  label={t('settings.bgCustomTile')}
+                  selected={!backgroundPreset && !!backgroundImage}
+                  onClick={restoreCustomBackground}
+                />
+              )}
+              {BG_PRESET_IDS.map((id) => (
+                <PresetTile
+                  key={id}
+                  src={BG_PRESET_ART[id].thumb}
+                  label={t(BG_PRESET_ART[id].label)}
+                  selected={backgroundPreset === id}
+                  onClick={() => setBackgroundPreset(id)}
+                />
+              ))}
+            </div>
+          </SettingsCard>
+
+          <SettingsCard glyph="folder" title={t('settings.bgSource')} sub={t('settings.bgHint')}>
             <div className="border-edge bg-app/40 mb-3 grid grid-cols-2 gap-1 rounded-lg border p-1" role="tablist">
               {(['file', 'url'] as const).map((s) => (
                 <button
@@ -167,7 +214,7 @@ export function SettingsBackground() {
                 }`}
               >
                 <MonGlyph id="download" size={22} className="text-accent" />
-                <span className="text-content text-sm font-medium">{backgroundImage ? t('settings.bgChange') : t('settings.bgChoose')}</span>
+                <span className="text-content text-sm font-medium">{backgroundCustom ? t('settings.bgChange') : t('settings.bgChoose')}</span>
                 <span className="text-subtle text-[11px]">{t('settings.bgDropHint')}</span>
               </button>
             ) : (
@@ -200,7 +247,7 @@ export function SettingsBackground() {
               {backgroundImage ? (
                 <span
                   className="border-edge-strong h-12 w-20 shrink-0 rounded-md border bg-cover bg-center"
-                  style={{ backgroundImage: `url(${backgroundImage})` }}
+                  style={{ backgroundImage: cssUrl(backgroundPreset ? BG_PRESET_ART[backgroundPreset].thumb : backgroundImage) }}
                 />
               ) : (
                 <span className="border-edge-strong text-subtle grid h-12 w-20 shrink-0 place-items-center rounded-md border border-dashed">
@@ -212,13 +259,17 @@ export function SettingsBackground() {
                   {backgroundImage ? t('settings.bgCurrent') : t('settings.bgNone')}
                 </span>
                 <span className="text-subtle block text-[11px]">
-                  {backgroundImage ? t('settings.bgCurrentSub') : t('settings.bgNoneSub')}
+                  {backgroundPreset
+                    ? t('settings.bgCurrentPreset', { name: t(BG_PRESET_ART[backgroundPreset].label) })
+                    : backgroundImage
+                      ? t('settings.bgCurrentSub')
+                      : t('settings.bgNoneSub')}
                 </span>
               </span>
               {backgroundImage && (
                 <button
                   type="button"
-                  onClick={() => setBackgroundImage(null)}
+                  onClick={removeBackground}
                   title={t('settings.bgRemove')}
                   className="ui-tbtn border-edge text-muted hover:bg-hover hover:text-danger flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs"
                 >
@@ -317,7 +368,7 @@ export function SettingsBackground() {
                 className="pointer-events-none absolute -inset-3"
                 style={{
                   zIndex: -1,
-                  backgroundImage: `url(${backgroundImage})`,
+                  backgroundImage: cssUrl(backgroundImage),
                   backgroundSize: backgroundFit,
                   backgroundPosition,
                   backgroundRepeat: 'no-repeat',

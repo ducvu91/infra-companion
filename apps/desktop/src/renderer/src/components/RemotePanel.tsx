@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   formatRemoteFingerprint,
   normalizeRemoteFixedUrl,
+  hostTagsMatch,
   type RemoteDeviceDto,
   type RemoteHostAccess,
   type RemoteMode,
@@ -243,7 +244,7 @@ export function RemotePanel() {
   const shownHosts = sortedHosts.filter(
     (host) =>
       (!sharedOnly || accessOf(host.id) !== 'hidden') &&
-      (!needle || host.label.toLowerCase().includes(needle) || (groupName.get(host.groupId ?? '') ?? '').toLowerCase().includes(needle))
+      (!needle || host.label.toLowerCase().includes(needle) || (groupName.get(host.groupId ?? '') ?? '').toLowerCase().includes(needle) || hostTagsMatch(host, needle))
   )
 
   return (

@@ -22,12 +22,12 @@ import {
   exportPublicKey,
   generateSigningKeyPair,
   importSigningPrivateKey,
+  isProductionHost,
   keyFingerprint,
   normalizeRemoteFixedUrl,
   normalizeRemoteSettings,
   randomToken,
   remoteVisibleHosts,
-  resolveProduction,
   type RemoteDeviceDto,
   type RemoteErrorCode,
   type RemoteOfferDto,
@@ -202,14 +202,8 @@ export function registerRemoteIpc(mainWindow: () => BrowserWindow | null, termin
 
   const hostsForPhone = (): ReturnType<typeof remoteVisibleHosts> => {
     const vault = getVault()
-    const groups = new Map(vault.listGroups().map((g) => [g.id, g]))
-    return remoteVisibleHosts(vault.listHosts(), settings.hosts, (host) =>
-      resolveProduction(
-        host.groupId,
-        (id) => groups.get(id)?.production === true,
-        (id) => groups.get(id)?.parentId ?? null
-      )
-    )
+    const groups = vault.listGroups()
+    return remoteVisibleHosts(vault.listHosts(), settings.hosts, (host) => isProductionHost(host, groups))
   }
 
   const ops = createRemoteOps({

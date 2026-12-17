@@ -5,6 +5,7 @@ import type {
   HistoryEntry,
   HostDto,
   HostInput,
+  HostTagChangeResult,
   KeyImportInput,
   SnippetDto,
   SnippetInput,
@@ -28,6 +29,8 @@ interface DataState {
   refreshAll: () => Promise<void>
   refreshHistory: () => Promise<void>
   saveHost: (input: HostInput) => Promise<boolean>
+  /** Thêm / bỏ nhãn cho nhiều host. null = thất bại (đã báo lỗi). */
+  tagHosts: (input: { hostIds: string[]; add: string[]; remove: string[] }) => Promise<HostTagChangeResult | null>
   /** Trả về false nếu xoá thất bại — caller chỉ đóng modal khi true. */
   deleteHost: (id: string) => Promise<boolean>
   saveGroup: (input: GroupInput) => Promise<GroupDto | null>
@@ -110,6 +113,17 @@ export const useDataStore = create<DataState>((set, get) => ({
     } catch (error) {
       toast(error)
       return false
+    }
+  },
+
+  tagHosts: async (input) => {
+    try {
+      const result = await window.infra.data.tagHosts(input)
+      set({ hosts: await window.infra.data.listHosts() })
+      return result
+    } catch (error) {
+      toast(error)
+      return null
     }
   },
 

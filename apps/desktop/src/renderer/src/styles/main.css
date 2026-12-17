@@ -607,8 +607,7 @@
     border-color 0.15s,
     box-shadow 0.15s;
 }
-:root[data-theme='neon'] .ui-feature:hover,
-:root[data-theme='neon'] .ui-feature[aria-pressed='true'] {
+:root[data-theme='neon'] .ui-feature:hover {
   border-color: color-mix(in srgb, var(--tone, var(--c-accent)) 80%, white);
   background: linear-gradient(100deg, color-mix(in srgb, var(--c-elevated) 70%, var(--tone, var(--c-accent))), var(--c-panel) 78%);
   box-shadow: 0 0 18px -4px color-mix(in srgb, var(--tone, var(--c-accent)) 70%, transparent);
@@ -645,8 +644,7 @@
     box-shadow 0.15s,
     border-color 0.15s;
 }
-:root[data-theme='neon'] .ui-tool:hover,
-:root[data-theme='neon'] .ui-tool[aria-pressed='true'] {
+:root[data-theme='neon'] .ui-tool:hover {
   transform: translateY(-2px);
   border-color: color-mix(in srgb, var(--tone, var(--c-accent)) 90%, white);
   box-shadow:
@@ -682,8 +680,7 @@
   :root[data-theme='neon'] .ui-tool {
     transition: none;
   }
-  :root[data-theme='neon'] .ui-tool:hover,
-  :root[data-theme='neon'] .ui-tool[aria-pressed='true'] {
+  :root[data-theme='neon'] .ui-tool:hover {
     transform: none;
   }
 }
@@ -2933,11 +2930,68 @@ button.dk-chip:hover {
   line-height: 1.5;
   white-space: nowrap;
 }
-.hp-chip-prod {
-  border-color: color-mix(in srgb, var(--c-danger) 60%, transparent);
-  color: var(--c-danger);
+/* Nhãn host (production, staging…): góc vuông để không lẫn với chip nhóm (tròn). Chữ trộn màu nhãn
+   với màu chữ của theme; theme sáng phải trộn nhiều màu chữ hơn mới đủ tương phản 4.5:1. */
+:root {
+  --ht-ink: 60%;
+}
+:root[data-theme='light'] {
+  --ht-ink: 43%;
+}
+.ht-chip {
+  display: inline-flex;
+  max-width: 120px;
+  align-items: center;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--tone) 48%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: color-mix(in srgb, var(--tone) var(--ht-ink), var(--c-content));
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.03em;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.ht-chip-sm {
+  max-width: 64px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+/* Có được nhờ nhóm, không gỡ ở host được */
+.ht-chip[data-inherited] {
+  border-style: dashed;
+}
+.ht-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  background: var(--tone);
+}
+.ht-toggle {
+  display: inline-flex;
+  max-width: 190px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--c-edge-strong);
+  border-radius: 8px;
+  color: var(--c-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.ht-toggle:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--tone) 60%, transparent);
+  color: var(--c-content);
+}
+.ht-toggle:disabled {
+  opacity: 0.45;
+}
+.ht-toggle[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--tone) 70%, transparent);
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  color: color-mix(in srgb, var(--tone) var(--ht-ink), var(--c-content));
+  font-weight: 600;
 }
 .hp-chip-mark {
   flex-shrink: 0;
@@ -2996,9 +3050,6 @@ button.dk-chip:hover {
 :root[data-theme='neon'] .hp-chip {
   border-color: color-mix(in srgb, var(--tone, var(--c-accent)) 40%, var(--c-edge));
   background: color-mix(in srgb, var(--c-input) 70%, transparent);
-}
-:root[data-theme='neon'] .hp-chip-prod {
-  border-color: color-mix(in srgb, var(--c-danger) 60%, transparent);
 }
 :root[data-theme='neon'] .hp-chip-mark {
   border-color: color-mix(in srgb, var(--c-success) 55%, transparent);

@@ -16,6 +16,18 @@ import { useT } from '../i18n'
  */
 export const MODAL_LAYER_ID = 'modal-layer'
 
+/**
+ * Các hộp phủ cả app đang mở, hộp sau cùng nằm trên. Esc chỉ đóng hộp TRÊN CÙNG: mọi hộp đều nghe
+ * phím ở `window` nên `stopPropagation` không chặn được nhau — bấm Esc ở hộp hỏi mật khẩu đang đè
+ * lên form Sửa host thì đóng luôn cả form và mất hết những gì vừa gõ.
+ */
+const openModals: object[] = []
+/**
+ * Phím Esc đã có hộp nhận. Cần riêng với `openModals`: React cập nhật xong ngay GIỮA hai listener của
+ * cùng một lần bấm, nên hộp dưới (nếu nghe sau) đã thấy mình là trên cùng và đóng theo.
+ */
+const handledEsc = new WeakSet<KeyboardEvent>()
+
 export function Modal({
   title,
   children,
@@ -56,16 +68,27 @@ export function Modal({
    */
   width?: string
 }) {
+  const [self] = useState<object>(() => ({}))
+  useEffect(() => {
+    if (inline) return
+    openModals.push(self)
+    return () => {
+      openModals.splice(openModals.indexOf(self), 1)
+    }
+  }, [inline, self])
+
   useEffect(() => {
     if (!onClose) return
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return
+      if (!inline && (handledEsc.has(event) || openModals[openModals.length - 1] !== self)) return
+      handledEsc.add(event)
       event.stopPropagation()
       onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, inline, self])
 
   const closeLabel = useT()('common.close')
   // Không có lớp (cửa sổ tách rời #tunnels/#monitor không dựng App) → vẽ tại chỗ như trước.

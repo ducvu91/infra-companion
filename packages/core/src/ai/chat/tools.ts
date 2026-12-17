@@ -33,7 +33,7 @@ export const AI_CHAT_NOT_IN_CHAT =
 const DESCRIPTIONS: Record<string, string> = {
   list_hosts:
     'List the hosts in this conversation: the host of the terminal the user is working in, plus saved hosts the user named. ' +
-    'Returns id, label, group and protocol. Other saved hosts become available only when the user names them.',
+    'Returns id, label, group, protocol and tags such as production or staging. Other saved hosts become available only when the user names them.',
   get_monitoring:
     'Latest resource sample (CPU, load, memory, disk, swap, network, TCP connections, top process, service uptimes) for hosts in this ' +
     'conversation that the app is monitoring right now. Hosts without a sample are reported as not monitored.',

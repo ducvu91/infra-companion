@@ -127,7 +127,7 @@ function EmptyState() {
   return (
     <section className="ui-card border-edge bg-elevated flex min-h-[560px] min-w-0 flex-col items-center justify-center gap-5 overflow-y-auto rounded-xl border p-8 text-center @5xl:min-h-0">
       {/* Ảnh đã tách nền đen (vùng tối nối ra mép → trong suốt, quầng sáng mờ dần), nên đặt được
-          trên nền sáng lẫn nền tối. ?inline vì CSP của trang không cho tải ảnh từ file rời. */}
+          trên nền sáng lẫn nền tối. */}
       <img src={installerArt} alt="" aria-hidden draggable={false} className="su-empty-art h-[210px] w-auto select-none" />
       <div>
         <div className="text-content text-base font-semibold">{t('setup.empty.title')}</div>

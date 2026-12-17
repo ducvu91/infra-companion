@@ -393,6 +393,12 @@ const MIGRATIONS: string[] = [
     finished_at INTEGER NOT NULL
   );
   CREATE INDEX idx_log_reports_host ON log_reports(host_id, finished_at DESC);
+  `,
+  // v24 — Nhãn của host (production, staging, local, nhãn tự đặt).
+  //
+  // Mảng JSON, để trần như `label` / `hostname` của cùng bảng. NULL = chưa gắn nhãn nào.
+  `
+  ALTER TABLE hosts ADD COLUMN tags TEXT;
   `
 ]
 

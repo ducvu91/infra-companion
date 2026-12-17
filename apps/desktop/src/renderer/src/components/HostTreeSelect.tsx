@@ -5,6 +5,7 @@ import { useT } from '../i18n'
 import { useDataStore } from '../stores/data'
 import { useFavoritesStore } from '../stores/favorites'
 import { useWatcherStore } from '../stores/watcher'
+import { HostTagChips } from './HostTags'
 import { HostGlyph } from './icons'
 import { ServerStack } from './ServerStack'
 
@@ -316,6 +317,7 @@ export function HostTreeSelect({
                                 {h.hostname}
                               </span>
                             </span>
+                            <HostTagChips host={h} inherited={false} short max={2} />
                             <span
                               className="hp-dot"
                               data-state={st === undefined ? 'unknown' : st.ok ? 'up' : 'down'}

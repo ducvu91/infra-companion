@@ -37,6 +37,8 @@ In the group editor, tick **This group is PRODUCTION**. Every group beneath it i
 
 It changes one thing, and it changes it where it matters: the confirmation for a dangerous command. That dialog used to look identical no matter where the command was going. Now it tells you **how many machines will receive it** — the most-used path in this app is *open a group as N panes and turn Broadcast on*, which makes one keystroke into N machines — and names the **production** ones among them. When a production machine is in scope, the dialog asks you to **retype that machine's name**; a single click is too easy to give by reflex. Groups you haven't marked behave exactly as before.
 
+To mark a **single host** instead of a whole group, give it the **Production** label (§2, *Labels*). It has the same effect.
+
 ### Pushing a public key to a host — the host editor, next to the password
 
 For a host that logs in with a password, **🔑 Push public key to host** picks a key from your vault, appends it to the host's `~/.ssh/authorized_keys`, and then **logs in with that key** before telling you it worked.
@@ -60,21 +62,21 @@ You can look at a password you stored. Edit the host → **👁 Show saved passw
 **What it is**: after unlocking, the app lands on a **Dashboard** — the home screen that lives *behind* your tabs. The **🏠 button** at the left of the tab bar returns to it anytime (it lights up while you're home); clicking any tab goes back to that tab, and closing the last tab drops you home instead of an empty screen.
 
 **What's on it**:
-- **Tools** — **one row of ten icons** across the top, plus **⊞ All** at the end, which opens the *All features* tab (full list, descriptions, search). That page groups the tools by area. Each group folds away with the arrow on its heading, and the app remembers this on this computer. `Ctrl+K` jumps to its search box and `Esc` clears it. The row **orders itself by how much you use each tool**: every time a tool opens — from the grid, the `⋯` menu, the palette or a tab — it scores a point, and points fade with a 30-day half-life, so a fortnight of heavy use months ago no longer holds a tile that this week's habit can never win back. Before you've used anything the order is simply the catalogue order. **✎ Arrange** (top right of the section) opens a panel to **pin** the tools that should always keep a tile — pinned ones come first, drag them into the order you want — with every tool listed underneath, its usage count beside it, and the ones that no longer fit the row dimmed so you can see what got cut. Nothing disappears: whatever misses the row is one click away under ⊞ All. Hover an icon for its name; the **📡 uptime watcher** tile stays highlighted while it's running, because that one is a toggle rather than a panel. Pins and counts are per-machine.
+- **Tools** — **one row of ten icons** across the top, plus **⊞ All** at the end, which opens the *All features* tab (full list, descriptions, search). That page groups the tools by area. Each group folds away with the arrow on its heading, and the app remembers this on this computer. `Ctrl+K` jumps to its search box and `Esc` clears it. The row **orders itself by how much you use each tool**: every time a tool opens — from the grid, the `⋯` menu, the palette or a tab — it scores a point, and points fade with a 30-day half-life, so a fortnight of heavy use months ago no longer holds a tile that this week's habit can never win back. Before you've used anything the order is simply the catalogue order. **✎ Arrange** (top right of the section) opens a panel to **pin** the tools that should always keep a tile — pinned ones come first, drag them into the order you want — with every tool listed underneath, its usage count beside it, and the ones that no longer fit the row dimmed so you can see what got cut. Nothing disappears: whatever misses the row is one click away under ⊞ All. Hover an icon for its name. Pins and counts are per-machine.
 - **The infra office sits directly under the tools** — a compact version of the 🏢 *Infra office* tab (15S): the counters (groups, servers, online, your sessions, agents calling, tunnels & transfers, alerts), the island map with this computer in the middle and one island per host group, and the recent-activity column. **Open in full →** opens the office tab with the agent, tunnels & transfers and resource cards, the card for every server and Replay.
 - **The header** at the top of the page: the title and today's date, a **status label**, then quick connect and **+ New terminal**. The label only says what the app knows:
   - *Needs attention (n)* in red when something is on the *Needs attention* strip right below it (a server not answering, a failed tunnel, a replication or URL check alerting).
-  - *Systems stable* in green when nothing is wrong **and** the 📡 uptime watcher is on, so the app knows every server answers.
-  - *No alerts* in grey when nothing is wrong but the uptime watcher is off, so the app cannot know whether a server stopped answering. Hover it for the explanation.
+  - *Systems stable* in green when nothing is wrong **and** the server connection check (11B) is on, so the app knows every server answers.
+  - *No alerts* in grey when nothing is wrong but the server connection check is off, so the app cannot know whether a server stopped answering. Hover it for the explanation.
 - **Quick connect** — in the **header next to *+ New terminal***: type `user@host[:port]` and press Enter. A confirmation drops down under the box once what you typed looks like a target.
-- **★ Favorites** — one card per favourite host with its `user@host`, coloured like its group; one click opens an SSH tab. While the 📡 uptime watcher runs, a dot on the right says whether the host answers (hover for the latency).
+- **★ Favorites** — one card per favourite host with its `user@host`, coloured like its group; one click opens an SSH tab. While the server connection check runs, a dot on the right says whether the host answers (hover for the latency).
 - **Finding a tool**: the sidebar **`⋯` menu** has a **search box** at the top — type two or three letters and it searches the **whole** catalogue, not just the daily shortlist it shows when idle. Entries are **grouped by area** (same groupings as the *All features* tab), *Create group* and *Import ssh_config* sit in their own **Manage hosts** section because they change your data rather than open a tool, and **⊞ All features… / Settings / Help** are pinned at the bottom so they never scroll away. It's the way in while you're on a terminal tab and the Dashboard isn't showing. Every dialog has a **×** in its header (and `Esc` still works).
 - **Anything long-running belongs in a tab.** A dialog blocks the whole app while it's open, so the tools that take time — *Scheduled jobs*, *Rotate SSH keys*, *What is filling the disk*, *What needs patching*, *Trusted fingerprints*, alongside Monitoring, Tunnels, Processes and Services — carry a **⊞** button in their header that moves them into a tab. Moving restarts the tool, so a long scan is best opened as a tab from the start. (Watching a log now lives in the Logs tab of *Log analysis*, §15F.)
 - **A "Needs attention" strip** at the very top — hosts that aren't responding, tunnels that failed, and replicas with a critical diagnosis. It shows up **only when there is something wrong**; a panel that is always there is a panel you stop reading. A host with no check result yet is not counted as down, and while the watcher is off the strip stays quiet entirely, because silence there means "no data", not "all clear".
 - **Working with a group from the map** (the office replaced the host-group cards that used to be here):
   - **Click an island** to open that group's **full host list** right under the map, with a **← Back** button, instead of a popup that covers the Dashboard. Every host with its `user@host:port` and status dot, connect over SSH or SFTP one at a time, and **open all N panes** (the whole group as split panes in one tab, ready to broadcast) in the list's header. Click the same island again to close it. The list stays put while you open several machines in a row. Servers that belong to no group have their own island and open the same way.
   - **Click a block** to see in the right column who is on that server and what they are doing, with a button to open a terminal to it.
-  - Status dots in the list: green = up, red = not answering, **grey = not checked yet** (from the 📡 uptime watcher). Servers that do not answer also show in the *Needs attention* strip.
+  - Status dots in the list: green = up, red = not answering, **grey = not checked yet** (from the server connection check, 11B). Servers that do not answer also show in the *Needs attention* strip.
 - **Monitoring history** — one card per server you have monitored: the latest Load as a big number (blue, amber from 70 %, red from 90 %), when it was last recorded, and a 24-hour area chart. The time axis is the same 24 hours on every card; stretches where monitoring was off stay empty instead of being joined up. Click a card for the full history.
 - **Recent connections** — click to reconnect (ad-hoc targets reconnect via Quick Connect). Pick a **range** (24 hours, 7 days, 30 days, all; remembered) and the header counts the hosts you connected to in it. Times from today show a clock, older ones a date. The ✓ means the connection succeeded: history only records successful connections, so there is no failure count.
 - **Workspaces** — cards that restore a saved tab/split layout in one click, with how many tabs, panes and SFTP tabs each holds (*Manage →* opens the full modal).
@@ -135,7 +137,7 @@ Each group header carries a single **`⋯`** button holding three things: **open
 
 **The Hosts page** (Navigator → Hosts) is the host book in the main area:
 - **★ Favorites** first, as wide rows with the group's name on the right.
-- **Groups as folder cards** — colour band, host count, `x/y up` from the uptime watcher, default user, a PRODUCTION badge, and the same **`⋯` menu** as the sidebar (*open the whole group · edit · delete*). **Click a card to step inside**: a `← Hosts` breadcrumb, the group header with **⊞ open all N panes**, **+ Host** (that group pre-selected) and `⋯`, and every host as a row.
+- **Groups as folder cards** — colour band, host count, `x/y up` from the server connection check, default user, a PRODUCTION badge, and the same **`⋯` menu** as the sidebar (*open the whole group · edit · delete*). **Click a card to step inside**: a `← Hosts` breadcrumb, the group header with **⊞ open all N panes**, **+ Host** (that group pre-selected) and `⋯`, and every host as a row.
 - **All hosts** come last as one flat list sorted by name, each row naming its group — for when you don't remember which folder a machine lives in. (Hosts with no group appear here too; a search still lists them under *Ungrouped*.)
 - A **host row** shows the status dot, label, `user@host:port`, a badge for VNC / RDP / Telnet / Serial and for jump hops (`⛓1`); hover it for the same actions as the sidebar row — favorite, notes, split, SFTP, duplicate, edit. Click the row to connect.
 - **Search** in the page header flattens everything into one list grouped by group name, so a match never hides inside a folder; type `user@host[:port]` and a *Connect to …* button appears, exactly like the sidebar's quick connect. Enter with exactly one match opens it.
@@ -151,6 +153,16 @@ Each group header carries a single **`⋯`** button holding three things: **open
 
 ### Host
 - Left sidebar → **+ Host**. Fill in name, hostname/IP, port, username, auth method.
+- **Test connection** (next to Cancel in the Add / Edit host dialog) connects with what is typed in the form, then disconnects. Use it before saving. Nothing is saved and no command runs on the server; a password left empty uses the saved one, and a missing one is asked for.
+  - **SSH**: a real login, through the jump hosts. Success shows the time it took and the jump hosts used. Failure names the machine that failed and the reason, for example *gate-01: The server did not accept this username, password or key*. The first time, the app shows the host key and asks you to accept it, as in a normal connection.
+  - **Telnet, VNC, RDP**: only checks that the port is open. **Serial**: only checks that this computer has the COM port. The result says that login was not tested.
+  - A **login script** is not run, and the result says how many steps were left out. Open a terminal to check it.
+- **Labels** say what a host is for. Five are ready to use (**Production, Staging, Development, Test, Local**), and you can type your own, up to 24 characters each and 8 per host.
+  - **Add them** in the Add / Edit host dialog: click a label to turn it on or off, or type a new one and press Enter. On the Hosts page you can also use the `⋯` menu of a row → **Labels…**. To label many hosts, tick them and click **Label**. The menu stays open, so you can add several; a dash in the box means only some of the selected hosts have that label.
+  - **Where they show**: the Hosts page, the sidebar, the server pickers and the top of each terminal pane. Narrow places use a short form (PROD, STG, DEV) and `+2` for the rest; hover to read them all.
+  - **Find hosts by label**: on the Hosts page, click a label under the groups to list only its hosts and click it again to clear. The search boxes of the app also match label names.
+  - **Production is more than a colour**: the host is treated like one in a PRODUCTION group (§1), so a dangerous command asks you to retype its name. A host in such a group shows Production with a dashed border; to remove it, change the group. The other labels change nothing in how the app behaves, and a *Staging* label does not relax the checks of a PRODUCTION group.
+  - Short forms are understood: `prod` or `prd` becomes Production, `stg` becomes Staging, `dev` becomes Development. Labels are part of the host, so Sync carries them to your other computers.
 - Click a host to connect; hover to reveal **⭐ pin**, **split** (⊟), **SFTP** (📁), **edit** (✏).
 - **Notes**: the host editor has a **Notes** field (Markdown, **encrypted** in the vault) — record the server's purpose, handoff info, app passwords… Hosts with a note show a **📝** button in the sidebar for a quick read-only view; synced with the host.
 - **Favorite hosts**: hover a host → click **⭐** to pin it. Pinned hosts appear in the **★ Favorites** block of the sidebar (top by default — you can move or hide that block, see §1C) for quick access, still filtered by the search box. Click ⭐ again to unpin. Stored **on this machine** (not synced). *Test: pin a host → it shows under ★ Favorites; it persists across app restarts.*
@@ -292,7 +304,8 @@ For a host reached via the login script `ssh deploy@web-01`, SFTP **enters web-0
 Settings opens as a **full-screen page** with a category rail on the left — **Appearance**, **Background image**, **Terminal**, and **Sensitive command guard** — and a scrollable pane on the right. Press **Esc** or the **✕** in the header to close it.
 
 - **Theme** (layout): *Infra default* / *Navigator* — see **1D**. **Color mode**: Dark / Light / **Neon** (night blue-violet with glowing card borders, applied across the whole app: the host column and the Navigator menu, the Dashboard and the infra office, *All features*, Settings, the terminal frame, every dialog, menu, button and notification, and the tools down to their tables and text boxes). While you use Dark or Light, a **✨ New Neon theme** button sits at the right end of the tab bar. It pulses until you first open it, and opens a preview with **Try Neon** / **Later** / **Don't show again**. *Try Neon* switches the app at once and offers **Keep Neon** or **Back to** your previous mode. After you have tried it or dismissed it, the button is gone for good, and this setting is the place to switch. **Language**: Tiếng Việt / English / 日本語. Changes apply instantly and persist across launches.
-- **Background image**: set a wallpaper that shows faintly behind the **whole window** (behind both the sidebar and the terminal); chrome (sidebar/tabs/status) becomes translucent to reveal it, while modals/menus stay opaque for readability. Two ways to set it:
+- **Background image**: set a wallpaper that shows faintly behind the **whole window** (behind both the sidebar and the terminal); chrome (sidebar/tabs/status) becomes translucent to reveal it, while modals/menus stay opaque for readability. Three ways to set it:
+  - **Built-in images** — click one of the nine pictures to use it right away. The first five are dark and suit the dark and Neon themes; **Blossom room**, **Sunny desk**, **Wisteria lab** and **Crystal lab** are bright and suit the light theme. An image of your own is kept and shows up as the first tile, **Your image**, so you can switch back.
   - **Choose image…** — pick a local file.
   - **Paste an image link** in the box and click **Add** — works with direct image URLs (e.g. ending in `.jpg`/`.png`) and with **Google Drive** / **Dropbox** share links (the app rewrites those to a direct-download form for you). For Google Drive, set the file's sharing to **"Anyone with the link"** first — a private link returns a login page and is rejected. The link is fetched once in the background; only a local compressed copy is kept (so the wallpaper still works offline).
 
@@ -300,7 +313,7 @@ Settings opens as a **full-screen page** with a category rail on the left — **
   - **Fit**: *Cover* (fills, may crop) / *Contain* (shows the whole image, no crop).
   - **Position**: Center / Left / Right / Top / Bottom.
   - **Opacity** (5–100%) and **Blur** (0–24px) — lower opacity or raise blur if text is hard to read over a bright image.
-  - **Remove** to clear the background.
+  - **Remove** to clear the background. With a built-in image on, this keeps your own image; with your own image on, it deletes the stored copy.
 - The image is auto-compressed and stored **on this machine** (not synced) — everyone picks their own. Switching to a different image or link replaces the previous one (nothing accumulates).
 - **Accent color**: a color picker sets your own accent (primary buttons, selection borders…) on top of the dark/light theme; a Reset button restores the default.
 - **🎨 Custom palette (Theme studio)**: a collapsible section in Settings → Appearance to customize **11 UI colors** (Background, Sidebar/bars, Modals, Inputs, Hover, Borders, Text, Muted text, Danger, Success, Warning). Click a swatch to change it → **applied live**. Overrides are stored **separately per colour mode** (dark, light and neon), so switching between them stays correct. The **✕** next to a color clears that override; **Reset to default** clears them all.
@@ -492,7 +505,7 @@ Click 🔀 on the activity bar. The header shows how many tunnels are running, *
 
 Click the ⚡ next to the ★ pin on a tunnel row (or tick ⚡ **Start automatically when the app opens** in its editor) and it comes up right after the vault unlocks — including the remembered auto-unlock, so on a machine with *Remember on this machine* the tunnel is simply there when the app is. A lit ⚡ means it is on; click again to turn it off. The flag is honoured once per app run: locking and unlocking the vault again does not restart a tunnel you stopped on purpose.
 
-**Closing the window no longer quits the app.** ✕ hides the window into the **system tray**; tunnels, Monitoring and the uptime watcher keep running, and your tabs are untouched when you come back. The tray icon's tooltip says how many tunnels are up. **Left-click** the icon to reopen the window; **right-click** for the tunnel menu; **Quit** exits for real. The first time the window is hidden, a small card in the bottom-right corner tells you so, with the app icon and your theme colours. It closes by itself after a few seconds (it waits while the pointer is over it); the pin keeps it open, and clicking it brings the window back. If a hidden window needs your answer (a new host key, a password), it reappears by itself instead of the question timing out. To make ✕ quit as before: Settings → **Application** → turn *Closing the window keeps the app in the system tray* off.
+**Closing the window no longer quits the app.** ✕ hides the window into the **system tray**; tunnels, Monitoring and the server connection check keep running, and your tabs are untouched when you come back. The tray icon's tooltip says how many tunnels are up. **Left-click** the icon to reopen the window; **right-click** for the tunnel menu; **Quit** exits for real. The first time the window is hidden, a small card in the bottom-right corner tells you so, with the app icon and your theme colours. It closes by itself after a few seconds (it waits while the pointer is over it); the pin keeps it open, and clicking it brings the window back. If a hidden window needs your answer (a new host key, a password), it reappears by itself instead of the question timing out. To make ✕ quit as before: Settings → **Application** → turn *Closing the window keeps the app in the system tray* off.
 
 **The tray menu shows the tunnels you starred**, not all of them — with a dozen or more saved, the full list ran taller than the screen. Star ⭐ a tunnel in the tunnels list and it appears at the top level of the menu with a checkbox: tick to start, untick to stop, without opening the app. Everything else moves into an **All tunnels** submenu, so nothing becomes unreachable. Starred nothing yet? The menu falls back to whatever is currently *running* — the tunnels worth switching off — and says so. Above the list, a line reads *2/14 running*; below it, **Stop all tunnels (n)** appears whenever something is up, for the moment before you close the laptop or change networks. When the vault is locked the menu says so on a **clickable** line that brings the window up with the master password field focused.
 
@@ -539,10 +552,10 @@ Connect to a **graphical desktop**, tunneling through your SSH jump hosts when n
 
 **Start monitoring when the app opens (⚡)**: while hosts are being watched, press **⚡ Start when the app opens** next to **■ Stop** (in the dock it is just the ⚡ icon; it is also in the Monitoring tab and in the Workbench bottom panel). The hosts you are watching **right now** are remembered, and the next time you open the app they are watched again as soon as the vault unlocks, including the remembered auto-unlock. It is the same ⚡ as a tunnel's *Start automatically when the app opens*. The button has three looks: grey = off; orange with a filled ⚡ = on for exactly these hosts (press to turn it off); orange dashed *Update auto-start* = on, but for a **different** set (you started again with other hosts), press to switch it to the hosts on screen. **■ Stop** only stops this session and keeps the setting. Locking and unlocking the vault never restarts monitoring you stopped. If a remembered host has since been deleted or is no longer SSH, the app says so when it opens and drops it from the list. The setting is per computer (stored with your host favorites, not in the vault).
 
-**Picking hosts**: the picker shows hosts as cards (or a compact list: the two buttons at the top right switch, and the choice is remembered). Each card has a checkbox, the group, a 24-hour Load sparkline when the host has monitoring history, and a status: *Monitoring*, *Connecting* or *Collection failed* for hosts already being watched. *Online* / *Offline* only appear while the **uptime watcher** (11B) runs; without it the app does not know, so it shows nothing rather than guess.
+**Picking hosts**: the picker shows hosts as cards (or a compact list: the two buttons at the top right switch, and the choice is remembered). Each card has a checkbox, the group, a 24-hour Load sparkline when the host has monitoring history, and a status: *Monitoring*, *Connecting* or *Collection failed* for hosts already being watched. *Online* / *Offline* only appear while the **server connection check** (11B) runs; without it the app does not know, so it shows nothing rather than guess.
 - **The column on the left** narrows the cards to **all hosts**, one **group**, hosts **without a group**, or one saved 🗂 **workspace** (its SSH hosts). Each entry shows how many of its hosts are ticked (`2/4`). This replaces the old *Quick select* chips.
 - **Select all / Clear** at the top tick or untick **the hosts shown**, so *pick a group in the column → Select all* ticks that whole group.
-- **Search** matches host and group names. The first drop-down shows all hosts, only the ticked ones or only the unticked ones; the second filters by status (Online / Offline need the uptime watcher, and say so).
+- **Search** matches host and group names. The first drop-down shows all hosts, only the ticked ones or only the unticked ones; the second filters by status (Online / Offline need the server connection check, and say so).
 - The footer stays put while the dialog scrolls: how many hosts are ticked with the current Load / RAM / Disk thresholds, **Save thresholds**, **Open in tab** and **Start monitoring (n)**.
 
 **Resize the dock**: drag the **◢** grip in the dock's bottom-right corner to make it wider/taller (drag the header to move it).
@@ -581,11 +594,18 @@ Need something not on the list? The box below it takes any **process name as the
 
 ---
 
-## 11B. Uptime watcher · Processes · Services
+## 11B. Server connection check · Processes · Services
 
 > **Processes** and **Services** both have **⊞ Open in tab** in their header (and a palette entry) — the table gets the full window and stops blocking the app while auto-refresh runs.
 
-**📡 Uptime watcher** (`⋯` → *Uptime watcher*): toggle it on and the app **TCP-checks every saved host once a minute without opening any session** — a green/red dot next to each host in the sidebar shows reachability (hover for latency). State is remembered across restarts; toggle again to turn off. Best-effort: a host behind a login-script gate is checked at its **gate address**, which still tells you "the gate is alive".
+**Server connection check** (called *Uptime watcher* before 0.12.3): a switch in Settings → **Application**, also in the `⋮` menu of the Hosts page. It is off until you turn it on, and the choice is remembered. While it is on, the app **tries to open the connection port of every saved host once a minute, without logging in or opening a session**. Serial hosts are skipped.
+
+- A dot next to each host shows the result: green = it answered (hover for the latency), red = no connection. The Dashboard, the Hosts page, the Monitoring host picker and the Infra office use the same result.
+- When a host stops answering or comes back, the Notification centre records it (source *Connection*).
+- A host behind a login-script gate is checked at its **gate address**, so green means "the gate is alive". A host you reach only through a jump host is tried directly from your computer, so it can show red while it works normally.
+- It is a port check, not a ping and not a login. Each try can leave a line in the server's SSH log, and a server with a strict fail2ban setup may block your address. Leave it off if your servers ban addresses that connect without logging in.
+
+**Test**: Settings → Application → turn *Server connection check* on → within a few seconds the dots next to the hosts turn green or red. Turn it off → the dots go grey.
 
 **⚙ Processes** (`⋯` → *Processes*, or the command palette): pick a host → a live `top`-style table (PID, user, CPU%, MEM%, RSS, runtime, command) fetched over a **dedicated exec channel** — your open terminals are never touched, and login-script hosts work like Bulk. Sort by **CPU/RAM**, filter by command/user/PID, tick **auto-refresh 5s**, and hover a row to **kill** (✕ = TERM; `-9` = force KILL) with a confirmation. Killing another user's process requires matching privileges on the server. Linux only.
 
@@ -601,7 +621,7 @@ The app reads **every process on the machine** (up to 5,000; it says so if the l
 
 ## 11D. URL checks — *All features* → 🌐 URL checks
 
-**What it is**: synthetic HTTP monitoring from your machine. The uptime watcher (11B) only knows whether a TCP port opens; a web fleet behind a load balancer fails with a 502, a blank page or an expiring certificate while the port stays open. A URL check asks the real questions on a schedule, **even while the vault is locked** (URLs are not secrets; the configuration lives in `http-checks.json` next to the vault, results in `checks.db`).
+**What it is**: synthetic HTTP monitoring from your machine. The server connection check (11B) only knows whether a TCP port opens; a web fleet behind a load balancer fails with a 502, a blank page or an expiring certificate while the port stays open. A URL check asks the real questions on a schedule, **even while the vault is locked** (URLs are not secrets; the configuration lives in `http-checks.json` next to the vault, results in `checks.db`).
 
 - **+ New URL**: the URL (http or https), an optional name, GET or HEAD, the **accepted status** set (`200-399` default; `200`, `2xx`, `200,301` also work — redirects are not followed, so a 301 is a status of its own), an optional **keyword** the page must contain (GET only, first 64 KB), interval (30 s – 24 h), timeout, **consecutive failures before alerting** (default 2, so one blip is not an alert), and an optional linked host so the alert lands on that host's charts.
 - **Pin IP**: connect to this IP while Host and SNI still follow the URL — the same trick as *Point a domain at a server* (16D). One check per backend behind the load balancer tells you *which* machine is failing while the LB still answers 200 from the others, and the HTTPS certificate is still verified against the real name.
@@ -613,7 +633,7 @@ The app reads **every process on the machine** (up to 5,000; it says so if the l
 
 ## 11E. Notifications & event markers — 🔔 in the status bar
 
-**What it is**: one place where every alert the app raises is **kept**, instead of only flashing as a toast that is gone by the morning. Sources: Monitoring thresholds, replication lag/thread alerts, the uptime watcher going down or coming back, a tunnel falling into error (and recovering), URL checks, and what a paired phone does (§14F, source *Phone*). The bell in the status bar shows the **unread** count in orange.
+**What it is**: one place where every alert the app raises is **kept**, instead of only flashing as a toast that is gone by the morning. Sources: Monitoring thresholds, replication lag/thread alerts, a server that stops answering the connection check or comes back, a tunnel falling into error (and recovering), URL checks, and what a paired phone does (§14F, source *Phone*). The bell in the status bar shows the **unread** count in orange.
 
 - **The list** is grouped by day (*Today*, *Yesterday*, dates), newest first, with a coloured dot (red critical, orange warning, green recovery, blue marker), the source icon, the host, the detail and the time. Filter by source, tick *Unread only*, ✓ acknowledges one entry, **Mark all read** clears the count, ✕ deletes. Also available as a tab (⊞) or from the palette. Alerts are kept 30 days.
 - **Event markers**: the row at the top adds a 📌 marker — "Deploy v2.3", "Restarted nginx" — for the **whole fleet** or a chosen host. Markers appear as **dashed vertical lines on every metrics chart** (a host's 📈 history and the inline chart on its Monitoring card), together with that host's own alerts (red/orange) and recoveries (green), so a CPU or RAM spike can be matched to what happened just before it. Hover a line to read it. You can also add a marker straight from a host's history window (*＋ Mark now*) and see the events of the range listed under the charts; markers are kept 180 days.
@@ -916,7 +936,7 @@ Each call appears in the answer as a row: what it ran, on which host, and how it
 | Level | The AI can |
 |---|---|
 | Hidden (default) | nothing — it cannot tell the host exists |
-| Data only | see the host in the list, its monitoring sample, its alerts and its inventory facts |
+| Data only | see the host in the list with its group and labels, its monitoring sample, its alerts and its inventory facts |
 | Read-only commands — always ask | the above, plus run read-only commands, each one approved by you |
 | Read-only commands — run automatically | the above, with well-known read commands running without a prompt |
 
@@ -978,7 +998,7 @@ The phone shows the computer's **fingerprint**; it must be the same as the one o
 A session ends after **15 minutes** without use and after **12 hours** at most; then the phone asks for the PIN again. In Quick mode the address changes when the tunnel restarts; the paired device then shows *Paired at an old address, pair again*.
 
 **On the phone** — four tabs, in the phone's language (Vietnamese, English or Japanese):
-- **Hosts**: the hosts you shared, with their access level, a *production* label for hosts in a production group, and Load / CPU / RAM / Disk when this computer is monitoring them. **Terminal** opens a session.
+- **Hosts**: the hosts you shared, with their access level, a *production* label for hosts labelled Production or in a production group, and Load / CPU / RAM / Disk when this computer is monitoring them. **Terminal** opens a session.
 - **Terminal**: the session runs on this computer and shows on the phone. Type a command in the box at the bottom and press **Run**. It runs at once only when it is read-only and the host is set to *auto-run*. Otherwise the phone shows the command and **why it needs confirmation**, and waits for **Run command**; on a host in a production group you also type the host name exactly. Commands are one line each.
   - **Direct typing** sends every key straight to the terminal, for `vim`, `top` or `less`. Turn it on for one session at a time; a red label says *DIRECT TYPING* while it is on. Keys typed this way are not checked one by one.
   - A phone can keep up to **6** terminals open. Leaving the page does not close a session: open the page again, enter the PIN, and you are back where you were, with recent output. **Close session** ends it.
@@ -1049,6 +1069,13 @@ Each machine becomes a host at its **public IP**, falling back to the private IP
 
 **Earlier runs are kept** encrypted in the vault: the last 10 per server, with their AI answer. Coming back to the tab opens the latest. **Result of …** next to the tabs lists earlier runs to open or delete. A run made while the vault is locked is shown but not kept.
 
+**Export the report.** **Export report** next to *Result of …* saves the report on screen to a file:
+
+- **Markdown (.md)**: for an issue, a wiki or further editing. Charts become a short table of the busiest times.
+- **HTML page (.html)**: one file with the charts, which opens in any browser without internet. Print it from the browser to get a PDF.
+
+Both contain the summary, every anomaly with its commands, the top lists and the error log with sample lines, in the language the app is using. To include the AI part, press **Ask AI to analyse** first. Passwords and tokens the app recognises are masked, but the file is **not encrypted** and contains the server name, visitor IPs and paths, so review it before you share it.
+
 #### The Logs tab: watch a log
 
 Follow a log live without a terminal tab. It works with or without a report.
@@ -1076,7 +1103,7 @@ Shows the machine's crontab: each job's schedule in words (*every 5 minutes*, *d
 
 You edit the crontab **as text**, not through a per-row form. Real crontabs carry comments and environment variables (`MAILTO`, `PATH`) that do real work, and rebuilding the file from only the parts a form understands is exactly how a colleague's line disappears.
 
-> Saving **replaces the entire crontab** of the logged-in user, so it always confirms first — and says so more loudly when the host belongs to a group you marked PRODUCTION (§1). Success is verified by a marker the command prints, not by an exit code, which the cleanup step would otherwise hide.
+> Saving **replaces the entire crontab** of the logged-in user, so it always confirms first — and says so more loudly when the host is labelled Production or belongs to a group you marked PRODUCTION (§1). Success is verified by a marker the command prints, not by an exit code, which the cleanup step would otherwise hide.
 
 ### 15H. Rotate SSH keys — `⋯` → Rotate SSH keys
 
@@ -1213,7 +1240,7 @@ Every host key you've accepted, newest-seen first, with the full SHA-256 fingerp
 The other direction: write your host list to a file you can read, as **ssh_config**, **CSV**, or **JSON**.
 
 - **ssh_config** — paste it into `~/.ssh/config` and `ssh <name>` works in any terminal. Group inheritance is resolved first, so a host that inherits its user, key, or jump chain from its group doesn't come out missing them, and `ProxyJump` is rebuilt from the jump chain. Non-SSH hosts (VNC/RDP/serial) are left out and **counted** in a comment at the top rather than vanishing quietly. Aliases are sanitised (`* ? ! #` removed — a label like `web *` would otherwise become a pattern matching *every* host) and de-duplicated with a `-2` suffix.
-- **CSV** — one row per host, RFC 4180 quoting, so a comma inside a label doesn't break the columns.
+- **CSV** — one row per host, RFC 4180 quoting, so a comma inside a label doesn't break the columns. The last column, `tags`, holds the host's labels.
 - **JSON** — same fields, plus the sanitised alias and resolved jump chain.
 
 > ⚠️ **The export carries no secrets, by design**: no passwords, no private keys, no notes, no environment variables. It's a plain file — anyone who can open it reads all of it. Treat it as a readable inventory, **not a backup**; the backup is the encrypted blob under Sync (§13).
@@ -1247,7 +1274,7 @@ A compact version — counters, island map and recent activity — is also on th
 - **Click an island** to show only that group's servers in the cards below; click it again, or the *Group* chip, to clear. **Click a block** to open that server on the right.
 - An AI that calls a tool that is not about one server — listing hosts, reading the inventory — stands next to this computer.
 
-**The counters** at the top: groups, servers, **online**, your sessions, agents calling, tunnels & transfers running, and alerts. *Online* is what the uptime watcher last saw (11B); when the watcher is off the counter shows a dash instead of a guess.
+**The counters** at the top: groups, servers, **online**, your sessions, agents calling, tunnels & transfers running, and alerts. *Online* is what the server connection check last saw (11B); when the check is off the counter shows a dash instead of a guess.
 
 **Recent activity** (right of the islands) lists AI calls, finished job runs, alerts and recoveries, newest first. Click a line that names a server to open it.
 
@@ -1265,7 +1292,7 @@ The app cannot see an agent's own CPU, memory or progress, so none is shown.
 
 **Resources** — average CPU and memory, the disk of the **fullest** server, and total network traffic, over the servers that **Monitoring** is watching. The card says how many servers that is. When Monitoring is not running the card is empty and offers a button to open it; this screen never connects to a server to measure it.
 
-**The server cards** at the bottom show every server: its name, the figures on it, and one line of status. Servers that Monitoring is watching also show CPU, memory and a load line. The chips filter by *Online* (uptime watcher on), *Has a job*, *Has your session*, *Through MCP* and *Alerts*; the box on the right searches by name.
+**The server cards** at the bottom show every server: its name, the figures on it, and one line of status. Servers that Monitoring is watching also show CPU, memory and a load line. The chips filter by *Online* (server connection check on), *Has a job*, *Has your session*, *Through MCP* and *Alerts*; the box on the right searches by name.
 
 **What it cannot see**: only things that go through this app. Someone who logs in to a server with another SSH client does not appear, and the app does not ask servers who is logged in. Quick connections that are not saved hosts have no card.
 
@@ -1290,7 +1317,7 @@ Replay is built from what the app already keeps: command history, connection his
 
 *Needs a look* means the container keeps restarting, is `unhealthy` or `dead`, or exited with an error code. Exit code 143 is what a normal `docker stop` leaves behind, so it is not counted. Exit code 137 **is** counted: it is also what a container killed for running out of memory looks like, and the list alone cannot tell the two apart.
 
-**Start / stop / restart** always ask first, and the question says so when the host belongs to a group marked PRODUCTION. The app sends only the container name and the action; it never sends a free-form command.
+**Start / stop / restart** always ask first, and the question says so when the host is labelled Production or belongs to a group marked PRODUCTION. The app sends only the container name and the action; it never sends a free-form command.
 
 **Logs** shows the last 200 lines with timestamps under the list; ↻ on the log header reloads them. **Follow live** keeps the log open like `docker logs -f`: new lines appear as the container writes them and the view stays at the bottom unless you scroll up. It stops when you click **Stop**, close the log, choose another host, switch view or toggle sudo — the app does not leave a follow running in the background. Only the newest 2,000 lines are kept on screen.
 

@@ -10,6 +10,7 @@ import {
   sortWorkspaces,
   workspaceMonitorState,
   workspaceStats,
+  hostTagsMatch,
   type HostDto,
   type InvHealth,
   type InvRole,
@@ -873,7 +874,7 @@ function WorkspaceEditor({
   const [withLayout, setWithLayout] = useState(!ws && tabsInUse.count > 0)
 
   const needle = q.trim().toLowerCase()
-  const shown = hosts.filter((h) => !needle || h.label.toLowerCase().includes(needle) || h.hostname.toLowerCase().includes(needle))
+  const shown = hosts.filter((h) => !needle || h.label.toLowerCase().includes(needle) || h.hostname.toLowerCase().includes(needle) || hostTagsMatch(h, needle))
   const sections = [
     ...groups.map((g) => ({ id: g.id, name: g.name, hosts: shown.filter((h) => h.groupId === g.id) })),
     { id: '', name: t('ws.ungrouped'), hosts: shown.filter((h) => !h.groupId || !groups.some((g) => g.id === h.groupId)) }

@@ -42,6 +42,8 @@ All screenshots show the real app filled with sample servers.
 
 ### SSH & Connections
 - **SSH** with password, SSH key (ed25519 / RSA / ECDSA), **key + password (2-factor)**, SSH agent (OpenSSH / Pageant), and **Secrets Manager** auth
+- **Host labels** — Production, Staging, Development, Test, Local or your own, each with a colour; shown in the host list, the server pickers and every terminal pane, with a filter, search and bulk labelling. **Production** turns on the same extra confirmation as a PRODUCTION group
+- **Test connection** — check a host from the Add / Edit dialog before saving it: a real SSH login through the jump hosts (port check for Telnet / VNC / RDP), with the machine that failed and the reason
 - **Jump host chain** — multi-hop ProxyJump (equivalent to `ssh -J hop1,hop2 target`)
 - **Login script (expect/send)** — automate `su → ssh` or nested SSH sequences with per-step encrypted secrets; runs on auto-reconnect too
 - **Auto-reconnect** (3 retries, status shown in terminal)
@@ -72,7 +74,7 @@ All screenshots show the real app filled with sample servers.
 - **Open a group as split panes** — one click on a group header opens every host in it side by side, ready to broadcast
 - **Workspaces** — save a layout (tabs + split panes + broadcast) and restore it in one click (⋯ → Workspaces)
 - **Broadcast input** — type once, send to all open panes simultaneously (Ctrl+Shift+B)
-- **Background image** — full-window wallpaper from a local file **or a pasted URL** (incl. Google Drive / Dropbox share links), with adjustable opacity, blur, fit (cover/contain), and position (Settings → Background image)
+- **Background image** — full-window wallpaper from **nine built-in images**, a local file **or a pasted URL** (incl. Google Drive / Dropbox share links), with adjustable opacity, blur, fit (cover/contain), and position (Settings → Background image)
 - **Terminal appearance** — configurable font size, line height, and cursor style (Settings → Terminal); applies live
 - **Font picker** — choose from the fonts **actually installed on this machine** (read from the OS font folders, family names parsed out of the font files themselves), with a live sample and a warning when your font isn't really present or isn't monospace. **Or add a font you downloaded** (`.ttf`/`.otf`/`.ttc`/`.woff2`) without installing it into the OS (Settings → Terminal)
 - **Mouse cursor** — pick from 19 pointers (6 native to your OS, 13 drawn by the app: arrows, ring, dot, 8-bit, sword, heart, pine tree, rocket, pencil, lightning, cat's paw) or **add your own** from a PNG/SVG/CUR you downloaded, with an editable X/Y hotspot. Each one is a **pair of states** — normal plus a hover state (accent-colored glow) used over buttons and links instead of the browser hand — and applies app-wide including the terminal (Settings → Terminal)
@@ -115,11 +117,11 @@ All screenshots show the real app filled with sample servers.
 - **Local** (L), **Remote** (R), **Dynamic / SOCKS5** (D) port forwarding
 - Managed tunnel dashboard — toggle on/off, **edit** rules, persistent across restarts, **sorted by name** (natural order: `db2` before `db10`)
 - **Pin it where you need it**: ⊞ **open in a tab** (so the popup stops blocking the app) or ⧉ **detach into an always-on-top window** — watch and toggle tunnels while your DB client covers the app
-- **Always-on tunnels** — click ⚡ on a tunnel row (or tick *Start automatically when the app opens* in its editor) and it comes up right after the vault unlocks; **closing the window keeps the app in the system tray** (tunnels, monitoring and the uptime watcher keep running), and the tray menu starts or stops tunnels without opening the app — the ones you starred ⭐ at the top level, the rest in a submenu, plus *Stop all tunnels* for the moment before you close the laptop. Settings → Application turns close-to-tray off
+- **Always-on tunnels** — click ⚡ on a tunnel row (or tick *Start automatically when the app opens* in its editor) and it comes up right after the vault unlocks; **closing the window keeps the app in the system tray** (tunnels, monitoring and the server connection check keep running), and the tray menu starts or stops tunnels without opening the app — the ones you starred ⭐ at the top level, the rest in a submenu, plus *Stop all tunnels* for the moment before you close the laptop. Settings → Application turns close-to-tray off
 - **Tunnel through a login-script gate** — a Local forward whose via-host is reached by a login script (nested `ssh` in a shell) tunnels by running `nc` on the innermost hop, so you can reach e.g. a database only pingable from the deepest machine straight from `127.0.0.1` (needs `nc` on the far end)
 
 ### Fleet awareness
-- **Notification centre** — every alert (Monitoring thresholds, replication lag, uptime watcher down/up, tunnel errors, URL checks) is recorded, not just toasted: 🔔 in the status bar counts unread, the Notifications tool groups them by day with per-source filters, acknowledge one or all
+- **Notification centre** — every alert (Monitoring thresholds, replication lag, a server that stops answering, tunnel errors, URL checks) is recorded, not just toasted: 🔔 in the status bar counts unread, the Notifications tool groups them by day with per-source filters, acknowledge one or all
 - **Event markers on charts** — mark "Deploy v2.3" for one host or the whole fleet; markers and the host's own alerts show as vertical lines on every metrics chart so a spike can be matched to what happened before it
 - **URL checks** — synthetic HTTP monitoring from your machine, running even while the vault is locked: accepted status set, keyword, latency, TLS days left, and **Pin IP** to probe each backend behind the load balancer with the certificate still verified; alerts after N consecutive failures, 24h uptime and latency chart per URL
 - **Tail one log across many hosts** — pick several machines in the Logs tab of *Log analysis* (Free mode); lines merge with a colour-coded `[machine]` prefix, one filter for all
@@ -246,7 +248,7 @@ All screenshots show the real app filled with sample servers.
 - **It refuses to overwrite the folder when it can't see the blob** but something says it should be there — a browser-renamed duplicate (`… (1).blob`), or a cloud client that hasn't finished downloading. That write would replace every other machine's data
 
 ### Fleet operations
-- **Log analysis** — a report of a server's access and error logs counted on the server itself (read-only `awk`, low priority, only totals come back): status, traffic and error charts, top paths and IPs, rule-based anomalies and security findings with read-only commands you can **Run** in place, an optional AI explanation with a separate fix guide, and the last 10 runs per server kept encrypted ([guide §15F](docs/USER-GUIDE.md))
+- **Log analysis** — a report of a server's access and error logs counted on the server itself (read-only `awk`, low priority, only totals come back): status, traffic and error charts, top paths and IPs, rule-based anomalies and security findings with read-only commands you can **Run** in place, an optional AI explanation with a separate fix guide, the last 10 runs per server kept encrypted, and export to Markdown or a standalone HTML page ([guide §15F](docs/USER-GUIDE.md))
 - **Watch a log without a terminal tab** — the Logs tab of *Log analysis*: `tail -F` (survives logrotate) in a filterable, highlightable panel; keeps the last 5000 lines, and follow-the-bottom releases the moment you scroll up
 - **Scheduled jobs (cron)** — each line's schedule in words, edit the crontab text itself (comments and `MAILTO`/`PATH` survive), confirm before replacing — louder on a **PRODUCTION** group
 - **Rotate SSH keys across machines** — push the new key, **log in with it**, and only then remove the old one; if the new key can't log in, the old one stays. One machine at a time
@@ -430,7 +432,7 @@ infra-companion/
 - The **sensitive command guard** matches by text pattern, not by parsing the shell — it errs toward asking (e.g. `grep reboot` triggers the `reboot` rule) rather than staying silent, since a false prompt is safer than a missed `rm -rf`; tune the list in Settings to taste
 - **Split layout** and **pane frame style** are global settings (applied to every split tab), not yet per-tab or per-pane
 - **Custom mouse cursors** are limited by what a browser engine can do: **animated cursors (`.ani`) are impossible** and an animated GIF keeps only its first frame; images are capped at **128×128** (Chromium silently ignores anything larger, so the app scales down on import). The hover state of a cursor you add is a second image you supply, and it shares the normal image's hotspot. Cursors are stored per machine and not synced, and no third-party cursor theme is bundled — the popular ones (Bibata, Breeze, Capitaine) are GPL/LGPL, so download one and add it yourself
-- **TOTP autofill** (`{{totp}}`) substitutes in interactive terminal sessions; exec-channel features (Bulk/Monitoring/SFTP) leave the token untouched. The **uptime watcher** TCP-checks each host's saved address directly — a host behind a login-script gate is checked at its gate address (still useful as "the gate is alive"). **Processes/Services** need Linux (`ps`, `systemd`); service start/stop usually needs root
+- **TOTP autofill** (`{{totp}}`) substitutes in interactive terminal sessions; exec-channel features (Bulk/Monitoring/SFTP) leave the token untouched. The **server connection check** (Settings → Application, off by default) tries each host's saved address directly — a host behind a login-script gate is checked at its gate address (still useful as "the gate is alive"). **Processes/Services** need Linux (`ps`, `systemd`); service start/stop usually needs root
 
 ---
 

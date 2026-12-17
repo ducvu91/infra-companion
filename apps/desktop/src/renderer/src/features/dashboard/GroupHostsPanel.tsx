@@ -1,4 +1,5 @@
 import type { GroupDto, HostDto } from '@infra/shared'
+import { HostTagChips } from '../../components/HostTags'
 import { Button } from '../../components/ui'
 import { useTabsStore } from '../../stores/tabs'
 import { useWatcherStore } from '../../stores/watcher'
@@ -75,7 +76,10 @@ export function GroupHostsPanel({
                   title={t('sidebar.connectTo', { target: host.label })}
                   onClick={() => void openSsh(host.id)}
                 >
-                  <div className="text-content truncate text-xs font-medium">{host.label}</div>
+                  <div className="text-content flex items-center gap-1.5 text-xs font-medium">
+                    <span className="truncate">{host.label}</span>
+                    <HostTagChips host={host} inherited={false} short max={2} />
+                  </div>
                   <div className="text-subtle truncate font-mono text-[10px]">
                     {host.username ? `${host.username}@` : ''}
                     {host.hostname}

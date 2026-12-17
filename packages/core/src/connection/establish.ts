@@ -59,7 +59,7 @@ export async function establishChain(
       await connectOne(client, endpoint, sock, verifyHostKey, agentForward)
       if (i < endpoints.length - 1) {
         const next = endpoints[i + 1]!
-        sock = await forwardOut(client, next.host, next.port)
+        sock = await forwardOut(client, next.host, next.port, endpointName(next))
       }
     }
     return { client: clients[clients.length - 1]!, closeAll }
@@ -138,10 +138,10 @@ function connectOne(
   })
 }
 
-function forwardOut(client: Client, destHost: string, destPort: number): Promise<Duplex> {
+function forwardOut(client: Client, destHost: string, destPort: number, at: string): Promise<Duplex> {
   return new Promise((resolve, reject) => {
     client.forwardOut('127.0.0.1', 0, destHost, destPort, (error, stream) => {
-      if (error) reject(new Error(`Không mở được tunnel tới ${destHost}:${destPort}: ${error.message}`))
+      if (error) reject(new SshConnectError(`Không mở được tunnel tới ${destHost}:${destPort}: ${error.message}`, 'tunnel', at, error.message))
       else resolve(stream)
     })
   })
@@ -160,6 +160,39 @@ export function parseHostKey(key: Buffer, host: string, port: number) {
   return { host, port, keyType, fingerprint }
 }
 
+/**
+ * Nguyên nhân một lần nối SSH thất bại, dạng mã — để UI nói bằng ngôn ngữ người dùng đang chọn
+ * (câu của `friendlySshError` chỉ có tiếng Việt). Thứ tự kiểm giống hệt hàm đó.
+ */
+export type SshErrorCode = 'agent' | 'auth' | 'timeout' | 'refused' | 'dns' | 'unreachable' | 'hostkey' | 'tunnel' | 'other'
+
+export function classifySshError(error: Error & { level?: string }): SshErrorCode {
+  const message = error.message || String(error)
+  if (/connect to agent/i.test(message)) return 'agent'
+  if (error.level === 'client-authentication' || /authentication methods failed|authentication/i.test(message)) return 'auth'
+  if (error.level === 'client-timeout' || /timeout|ETIMEDOUT/i.test(message)) return 'timeout'
+  if (/ECONNREFUSED/.test(message)) return 'refused'
+  if (/ENOTFOUND|EAI_AGAIN/.test(message)) return 'dns'
+  if (/EHOSTUNREACH|ENETUNREACH|EADDRNOTAVAIL/.test(message)) return 'unreachable'
+  if (/Host denied/i.test(message)) return 'hostkey'
+  return 'other'
+}
+
+/** Lỗi nối một chặng của chuỗi: `message` là câu cho người đọc, kèm mã, chặng nào và câu gốc. */
+export class SshConnectError extends Error {
+  constructor(
+    message: string,
+    readonly code: SshErrorCode,
+    /** Nhãn của máy đang nối thì hỏng (gate hay máy đích). */
+    readonly at: string,
+    /** Câu gốc của ssh2 / hệ điều hành. */
+    readonly raw: string
+  ) {
+    super(message)
+    this.name = 'SshConnectError'
+  }
+}
+
 export function friendlySshError(error: Error & { level?: string }, label?: string): string {
   const message = error.message || String(error)
   const prefix = label ? `[${label}] ` : ''
@@ -169,7 +202,7 @@ export function friendlySshError(error: Error & { level?: string }, label?: stri
   if (error.level === 'client-authentication' || /authentication methods failed|authentication/i.test(message)) {
     return `${prefix}Xác thực thất bại — server không chấp nhận username/password/key này. Nếu đây là máy nội bộ chỉ vào được TỪ máy nhảy, hãy dùng Login script (ssh tiếp trong shell) thay vì jump host.`
   }
-  if (error.level === 'client-timeout' || /timeout/i.test(message)) {
+  if (error.level === 'client-timeout' || /timeout|ETIMEDOUT/i.test(message)) {
     return `${prefix}Kết nối timeout — kiểm tra địa chỉ host và firewall`
   }
   if (/ECONNREFUSED/.test(message)) return `${prefix}Bị từ chối kết nối — kiểm tra port và sshd trên server`
@@ -180,7 +213,11 @@ export function friendlySshError(error: Error & { level?: string }, label?: stri
   return prefix + message
 }
 
-function decorateError(error: Error & { level?: string }, endpoint: ChainEndpoint): Error {
-  const decorated = new Error(friendlySshError(error, endpoint.label ?? `${endpoint.username}@${endpoint.host}`))
-  return decorated
+function endpointName(endpoint: ChainEndpoint): string {
+  return endpoint.label ?? `${endpoint.username}@${endpoint.host}`
+}
+
+function decorateError(error: Error & { level?: string }, endpoint: ChainEndpoint): SshConnectError {
+  const at = endpointName(endpoint)
+  return new SshConnectError(friendlySshError(error, at), classifySshError(error), at, error.message || String(error))
 }

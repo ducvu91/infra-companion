@@ -4,6 +4,7 @@ import {
   mcpClientSnippets,
   mcpHostSpark,
   summarizeMcpActivity,
+  hostTagsMatch,
   type McpActivityDto,
   type McpActivityOutcome,
   type McpHostAccess,
@@ -234,7 +235,7 @@ export function McpPanel() {
   const shownHosts = sortedHosts.filter(
     (host) =>
       (!sharedOnly || accessOf(host.id) !== 'hidden') &&
-      (!needle || host.label.toLowerCase().includes(needle) || (groupName.get(host.groupId ?? '') ?? '').toLowerCase().includes(needle))
+      (!needle || host.label.toLowerCase().includes(needle) || (groupName.get(host.groupId ?? '') ?? '').toLowerCase().includes(needle) || hostTagsMatch(host, needle))
   )
   const nodes: McpTopologyNode[] = sortedHosts.flatMap((host) => {
     const access = accessOf(host.id)

@@ -40,6 +40,7 @@ import {
 import { MenuRow } from './pageParts'
 import { GroupEditorModal } from './GroupEditorModal'
 import { HostEditorModal } from './HostEditorModal'
+import { HostTagChips } from './HostTags'
 import { NotesModal } from './NotesModal'
 import { Button, ConfirmModal } from './ui'
 import { useT, type I18nKey } from '../i18n'
@@ -962,9 +963,11 @@ function HostRow({
         <span className={`ring-panel absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ${dotClass}`} />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="text-content truncate text-xs font-medium">
-          {host.label}
-          {host.jumpChain?.length ? <span className="text-warning/80 ml-1 text-[9px]">⛓{host.jumpChain.length}</span> : null}
+        <div className="text-content flex items-center gap-1 text-xs font-medium">
+          <span className="truncate">{host.label}</span>
+          {host.jumpChain?.length ? <span className="text-warning/80 shrink-0 text-[9px]">⛓{host.jumpChain.length}</span> : null}
+          {/* Rê chuột thì các nút hành động chiếm chỗ: nhường cho tên host */}
+          <HostTagChips host={host} inherited={false} short max={1} className="ml-auto group-hover:hidden" />
         </div>
         <div className="text-subtle truncate text-[10px]">
           {host.username ? `${host.username}@` : ''}

@@ -7,6 +7,7 @@ import { registerAiChatIpc } from './ipc/aiChat'
 import { disposeCodexSessions, registerCodexIpc } from './ipc/codex'
 import { registerBulkIpc } from './ipc/bulk'
 import { registerDataIpc } from './ipc/data'
+import { registerHostTestIpc } from './ipc/hostTest'
 import { registerCommandHistoryIpc } from './ipc/commandHistory'
 import { registerImportIpc } from './ipc/import'
 import { registerDigitalOceanIpc } from './ipc/digitalocean'
@@ -340,6 +341,7 @@ if (process.platform === 'win32') {
 registerPromptIpc()
 registerVaultIpc()
 registerDataIpc()
+registerHostTestIpc()
 registerCommandHistoryIpc()
 registerImportIpc()
 registerDigitalOceanIpc()

@@ -32,6 +32,8 @@ export interface ExportHost {
   keyLabel: string | null
   /** Alias của các hop, đúng thứ tự `ProxyJump`. */
   jumpAliases: string[]
+  /** Nhãn gắn trên host (production, staging…). */
+  tags: string[]
 }
 
 /**
@@ -123,7 +125,8 @@ export function resolveForExport(hosts: HostDto[], groups: GroupDto[], keys: Ssh
       jumpAliases: jumpIds
         .filter((id) => id !== host.id)
         .map((id) => aliasByHostId.get(id))
-        .filter((a): a is string => a !== undefined)
+        .filter((a): a is string => a !== undefined),
+      tags: host.tags ?? []
     }
   })
 }
@@ -182,7 +185,8 @@ const CSV_COLUMNS = [
   'username',
   'auth_type',
   'key_label',
-  'proxy_jump'
+  'proxy_jump',
+  'tags'
 ] as const
 
 /** Bọc ô theo RFC 4180: có dấu phẩy / nháy kép / xuống dòng thì phải quote và nhân đôi nháy. */
@@ -204,7 +208,8 @@ export function toCsv(rows: ExportHost[]): string {
       row.username,
       row.authType,
       row.keyLabel,
-      row.jumpAliases.join(',')
+      row.jumpAliases.join(','),
+      row.tags.join(',')
     ]
       .map(csvCell)
       .join(',')

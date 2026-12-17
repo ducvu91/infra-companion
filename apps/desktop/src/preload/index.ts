@@ -74,6 +74,8 @@ const api: InfraApi = {
     deleteGroup: (id) => ipcRenderer.invoke(IPC.GROUPS_DELETE, id),
     listHosts: () => ipcRenderer.invoke(IPC.HOSTS_LIST),
     saveHost: (input: HostInput) => ipcRenderer.invoke(IPC.HOSTS_SAVE, input),
+    testHost: (input: HostInput) => ipcRenderer.invoke(IPC.HOSTS_TEST, input),
+    tagHosts: (input) => ipcRenderer.invoke(IPC.HOSTS_TAG, input),
     deleteHost: (id) => ipcRenderer.invoke(IPC.HOSTS_DELETE, id),
     listKeys: () => ipcRenderer.invoke(IPC.KEYS_LIST),
     generateKey: (label, algorithm) => ipcRenderer.invoke(IPC.KEYS_GENERATE, label, algorithm),
@@ -274,7 +276,8 @@ const api: InfraApi = {
     history: (hostId) => ipcRenderer.invoke(IPC.LOG_REPORT_HISTORY, hostId),
     load: (id) => ipcRenderer.invoke(IPC.LOG_REPORT_LOAD, id),
     saveAi: (id, text) => ipcRenderer.invoke(IPC.LOG_REPORT_SAVE_AI, id, text),
-    delete: (id) => ipcRenderer.invoke(IPC.LOG_REPORT_DELETE, id)
+    delete: (id) => ipcRenderer.invoke(IPC.LOG_REPORT_DELETE, id),
+    exportFile: (input) => ipcRenderer.invoke(IPC.LOG_REPORT_EXPORT, input)
   },
   diag: {
     disk: (hostId, path) => ipcRenderer.invoke(IPC.DIAG_DISK, hostId, path),

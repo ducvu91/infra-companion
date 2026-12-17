@@ -64,7 +64,16 @@ import {
   wrapDek,
   type KdfParams
 } from './crypto'
-import { isSnippetCategory, normalizeSnippetTags, parseStoredSnippetTags, SNIPPET_DESCRIPTION_MAX } from '@infra/shared'
+import {
+  applyHostTagChange,
+  isSnippetCategory,
+  normalizeHostTags,
+  normalizeSnippetTags,
+  parseStoredHostTags,
+  parseStoredSnippetTags,
+  SNIPPET_DESCRIPTION_MAX,
+  type HostTagChangeResult
+} from '@infra/shared'
 import { openDatabase } from './db'
 import { ed25519ToOpenSshPrivate } from './sshKeyFormat'
 import type { ReplRunCounts, ReplRunPayload } from '../replication/history'
@@ -407,19 +416,12 @@ export class VaultService {
 
     if (input.id) {
       const existing = db
-        .prepare('SELECT password_enc, login_script_enc, notes_enc, totp_enc FROM hosts WHERE id = ?')
+        .prepare('SELECT password_enc, login_script_enc, notes_enc, totp_enc, tags FROM hosts WHERE id = ?')
         .get(input.id) as
-        | { password_enc: string | null; login_script_enc: string | null; notes_enc: string | null; totp_enc: string | null }
+        | { password_enc: string | null; login_script_enc: string | null; notes_enc: string | null; totp_enc: string | null; tags: string | null }
         | undefined
       if (!existing) throw new Error('Host không tồn tại')
-      let passwordEnc = existing.password_enc
-      if (input.password === null) passwordEnc = null
-      else if (typeof input.password === 'string')
-        passwordEnc = input.password ? encryptField(dek, input.password) : null
-      const loginScriptEnc =
-        input.loginSteps === undefined
-          ? existing.login_script_enc
-          : this.encodeLoginSteps(dek, input.loginSteps, existing.login_script_enc)
+      const { passwordEnc, loginScriptEnc } = this.mergeLoginSecrets(dek, input, existing)
       // notes: undefined = giữ nguyên; null/'' = xoá; string = đặt mới
       const notesEnc =
         input.notes === undefined ? existing.notes_enc : input.notes ? encryptField(dek, input.notes) : null
@@ -433,7 +435,7 @@ export class VaultService {
       db.prepare(
         `UPDATE hosts SET group_id=?, label=?, protocol=?, hostname=?, port=?, username=?, auth_type=?,
          password_enc=?, key_id=?, secret_ref=?, favorite=?, jump_chain=?, env_enc=?, startup_snippet_id=?,
-         agent_forward=?, tmux=?, login_script_enc=?, notes_enc=?, totp_enc=?, updated_at=? WHERE id=?`
+         agent_forward=?, tmux=?, login_script_enc=?, notes_enc=?, totp_enc=?, tags=?, updated_at=? WHERE id=?`
       ).run(
         input.groupId ?? null,
         input.label,
@@ -454,6 +456,7 @@ export class VaultService {
         loginScriptEnc,
         notesEnc,
         totpEnc,
+        input.tags === undefined ? existing.tags : storedHostTags(input.tags),
         now,
         input.id
       )
@@ -464,8 +467,8 @@ export class VaultService {
     db.prepare(
       `INSERT INTO hosts (id, group_id, label, protocol, hostname, port, username, auth_type, password_enc,
        key_id, secret_ref, favorite, jump_chain, env_enc, startup_snippet_id, agent_forward, tmux,
-       login_script_enc, notes_enc, totp_enc, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+       login_script_enc, notes_enc, totp_enc, tags, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).run(
       id,
       input.groupId ?? null,
@@ -487,10 +490,62 @@ export class VaultService {
       this.encodeLoginSteps(dek, input.loginSteps ?? null, null),
       input.notes ? encryptField(dek, input.notes) : null,
       input.totpSecret ? encryptField(dek, input.totpSecret) : null,
+      storedHostTags(input.tags),
       now,
       now
     )
     return this.getHost(id)!
+  }
+
+  /**
+   * Thêm / bỏ nhãn cho nhiều host một lần. Chỉ ghi cột `tags`: đi qua `saveHost` thì renderer phải gửi
+   * lại cả host, và một trường quên gửi là mất luôn giá trị đang lưu.
+   */
+  tagHosts(input: { hostIds: readonly string[]; add: readonly string[]; remove: readonly string[] }): HostTagChangeResult {
+    const db = this.ensureDb()
+    this.requireDek()
+    const read = db.prepare('SELECT label, tags FROM hosts WHERE id = ?')
+    const write = db.prepare('UPDATE hosts SET tags = ?, updated_at = ? WHERE id = ?')
+    const now = Date.now()
+    const result: HostTagChangeResult = { changed: 0, full: [] }
+    db.exec('BEGIN')
+    try {
+      for (const id of new Set(input.hostIds)) {
+        const row = read.get(id) as { label: string; tags: string | null } | undefined
+        if (!row) continue
+        const next = applyHostTagChange(parseStoredHostTags(row.tags), input.add, input.remove)
+        if (next === null) {
+          result.full.push(row.label)
+          continue
+        }
+        const text = storedHostTags(next)
+        if (text === row.tags) continue
+        write.run(text, now, id)
+        result.changed += 1
+      }
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    return result
+  }
+
+  /**
+   * Bí mật đăng nhập sau khi áp `input` lên bản đã lưu: `undefined` = giữ cái cũ, null / '' = xoá,
+   * chuỗi = cái mới. Dùng chung cho lưu host và cho "thử kết nối", nên hai bên không lệch nhau.
+   */
+  private mergeLoginSecrets(
+    dek: Buffer,
+    input: HostInput,
+    existing: { password_enc: string | null; login_script_enc: string | null } | null
+  ): { passwordEnc: string | null; loginScriptEnc: string | null } {
+    let passwordEnc = existing?.password_enc ?? null
+    if (input.password === null) passwordEnc = null
+    else if (typeof input.password === 'string') passwordEnc = input.password ? encryptField(dek, input.password) : null
+    const previousSteps = existing?.login_script_enc ?? null
+    const loginScriptEnc = input.loginSteps === undefined ? previousSteps : this.encodeLoginSteps(dek, input.loginSteps, previousSteps)
+    return { passwordEnc, loginScriptEnc }
   }
 
   /**
@@ -534,8 +589,48 @@ export class VaultService {
   // -------------------------------------------------------------------------
 
   resolveConnection(hostId: string): ResolvedConnection {
+    this.requireDek()
+    return this.resolveRow(this.hostRow(hostId))
+  }
+
+  /**
+   * Như `resolveConnection` nhưng cho host CHƯA LƯU (nút "Thử kết nối" trong hộp Thêm / Sửa host):
+   * lấy đúng những gì đang gõ, ô bí mật để trống thì dùng giá trị đã lưu của chính host đó, và kế
+   * thừa nhóm / jump host như thật. KHÔNG ghi gì vào vault.
+   */
+  resolveDraft(input: HostInput): ResolvedConnection {
     const dek = this.requireDek()
-    const row = this.hostRow(hostId)
+    const existing = input.id ? this.hostRow(input.id) : null
+    const { passwordEnc, loginScriptEnc } = this.mergeLoginSecrets(dek, input, existing)
+    return this.resolveRow({
+      id: input.id ?? '',
+      group_id: input.groupId ?? null,
+      label: input.label,
+      protocol: input.protocol ?? 'ssh',
+      hostname: input.hostname,
+      port: input.port,
+      username: input.username ?? '',
+      auth_type: input.authType ?? '',
+      password_enc: passwordEnc,
+      key_id: input.keyId ?? null,
+      secret_ref: input.secretRef ?? null,
+      favorite: 0,
+      last_connected_at: null,
+      jump_chain: input.jumpChain && input.jumpChain.length > 0 ? JSON.stringify(input.jumpChain) : null,
+      // Biến môi trường, snippet, 2FA chỉ có tác dụng sau khi shell mở — thử kết nối không tới bước đó
+      env_enc: null,
+      startup_snippet_id: null,
+      agent_forward: input.agentForward ? 1 : 0,
+      tmux: 0,
+      login_script_enc: loginScriptEnc,
+      notes_enc: null,
+      totp_enc: null,
+      tags: null
+    })
+  }
+
+  private resolveRow(row: HostRow): ResolvedConnection {
+    const dek = this.requireDek()
     const chain = this.groupChain(row.group_id)
 
     // env: gốc → group gần nhất → host (host thắng)
@@ -551,16 +646,17 @@ export class VaultService {
 
     const jumpChainRaw = row.jump_chain ?? chain.find((g) => g.jump_chain)?.jump_chain ?? null
     const jumpIds: string[] = jumpChainRaw ? (JSON.parse(jumpChainRaw) as string[]) : []
-    const seen = new Set<string>([hostId])
+    const seen = new Set<string>([row.id])
     const hops: ResolvedEndpoint[] = []
     for (const jumpId of jumpIds) {
       if (seen.has(jumpId)) continue // chặn vòng lặp jump chain
       seen.add(jumpId)
-      hops.push(this.resolveEndpoint(jumpId))
+      hops.push(this.resolveEndpoint(this.hostRow(jumpId), true))
     }
 
     return {
-      target: this.resolveEndpoint(hostId),
+      // Máy đích VNC/RDP không đăng nhập SSH: chỉ cần host:port (các hop thì vẫn là SSH)
+      target: this.resolveEndpoint(row, row.protocol === 'ssh'),
       hops,
       env,
       startupScript,
@@ -571,13 +667,18 @@ export class VaultService {
     }
   }
 
-  /** Phân giải 1 endpoint (username/auth/secrets) theo group inheritance. */
-  private resolveEndpoint(hostId: string): ResolvedEndpoint {
+  /**
+   * Phân giải 1 endpoint (username/auth/secrets) theo group inheritance. `sshLogin` = false cho máy
+   * đích không đăng nhập bằng SSH (VNC/RDP): thiếu username hay key là bình thường, không phải lỗi.
+   */
+  private resolveEndpoint(row: HostRow, sshLogin: boolean): ResolvedEndpoint {
     const dek = this.requireDek()
-    const row = this.hostRow(hostId)
     const chain = this.groupChain(row.group_id)
 
     const username = orInherit(row.username) ?? chain.map((g) => orInherit(g.username)).find(Boolean) ?? ''
+    if (!sshLogin) {
+      return { hostId: row.id, label: row.label, host: row.hostname, port: row.port, username, authType: 'none', needsPassword: false }
+    }
     if (!username) throw new Error(`Host "${row.label}" thiếu username (kể cả từ group)`)
 
     const authType = (orInherit(row.auth_type) ??
@@ -585,7 +686,7 @@ export class VaultService {
       'password') as AuthType
 
     const endpoint: ResolvedEndpoint = {
-      hostId,
+      hostId: row.id,
       label: row.label,
       host: row.hostname,
       port: row.port,
@@ -2076,7 +2177,9 @@ export class VaultService {
             // Snapshot từ máy cũ (trước v9) không có 'tmux' → mặc định 0 (cột NOT NULL)
             tmux: h.tmux ?? 0
           },
-          ['id', 'group_id', 'label', 'protocol', 'hostname', 'port', 'username', 'auth_type', 'password_enc',
+          // Snapshot từ máy bản cũ (trước v24) không có 'tags': không ghi cột đó, để một lần đồng bộ
+          // với máy cũ không xoá trắng nhãn đã gắn ở máy này
+          [...('tags' in h ? ['tags'] : []), 'id', 'group_id', 'label', 'protocol', 'hostname', 'port', 'username', 'auth_type', 'password_enc',
            'key_id', 'secret_ref', 'favorite', 'jump_chain', 'env_enc', 'startup_snippet_id', 'agent_forward',
            'tmux', 'login_script_enc', 'notes_enc', 'totp_enc', 'last_connected_at', 'created_at', 'updated_at']
         )
@@ -2210,9 +2313,16 @@ export class VaultService {
       tmux: row.tmux === 1,
       notes: this.dek && row.notes_enc ? (decryptField(this.dek, row.notes_enc) ?? null) : null,
       hasTotp: row.totp_enc !== null,
-      loginSteps: this.dek ? maskLoginSteps(this.decodeLoginSteps(this.dek, row.login_script_enc)) : null
+      loginSteps: this.dek ? maskLoginSteps(this.decodeLoginSteps(this.dek, row.login_script_enc)) : null,
+      tags: parseStoredHostTags(row.tags)
     }
   }
+}
+
+/** Nhãn host → cột `tags`; không có nhãn nào thì NULL. */
+function storedHostTags(raw: unknown): string | null {
+  const tags = normalizeHostTags(raw)
+  return tags.length > 0 ? JSON.stringify(tags) : null
 }
 
 /** Che giá trị secret trước khi gửi về renderer. */
@@ -2279,6 +2389,7 @@ interface HostRow {
   login_script_enc: string | null
   notes_enc: string | null
   totp_enc: string | null
+  tags: string | null
 }
 
 interface KeyRow {

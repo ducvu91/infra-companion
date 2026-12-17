@@ -2,6 +2,7 @@ import type { ServiceWatchConfig } from './serviceWatch'
 import type { DbLockReportDto, DbLocksScanInput } from './dbLocks'
 import type { HostScanDto, InfraMapConfigDto, InfraMapExportResult, InfraMapListDto, InfraMapScanProgressDto } from './infraMap'
 import type { DockerActionDto, DockerDiskResultDto, DockerListResultDto } from './docker'
+import type { HostTagChangeResult } from './hostTags'
 import type { AiListModelsInput, AiModelOptionDto } from './aiModels'
 import type { AiChatAssistantMessageDto, AiChatDetailDto, AiChatEventDto, AiChatRecordDto, AiChatSaveInput, AiChatSendInput } from './aiChat'
 
@@ -106,6 +107,8 @@ export interface HostDto {
   hasTotp: boolean
   /** Bước secret có send='' (giá trị thật không rời main process). */
   loginSteps: LoginStep[] | null
+  /** Nhãn đã chuẩn hoá (production, staging, nhãn tự đặt…) — xem hostTags. */
+  tags?: string[]
 }
 
 /** Payload lưu host. password: undefined = giữ nguyên, null = xoá, string = đặt mới. */
@@ -133,6 +136,42 @@ export interface HostInput {
   totpSecret?: string | null
   /** Bước secret với send='' = giữ nguyên giá trị cũ (merge theo vị trí). */
   loginSteps?: LoginStep[] | null
+  /** undefined = giữ nguyên nhãn đang có, null / [] = bỏ hết. */
+  tags?: string[] | null
+}
+
+/** Vì sao "Thử kết nối" không được — mã, để renderer dịch theo ngôn ngữ đang chọn. */
+export type HostTestErrorCode =
+  | 'agent'
+  | 'auth'
+  | 'timeout'
+  | 'refused'
+  | 'dns'
+  | 'unreachable'
+  | 'hostkey'
+  | 'tunnel'
+  /** Không đọc được private key (sai passphrase, định dạng lạ). */
+  | 'key'
+  /** Không có cổng serial này trên máy. */
+  | 'no-port'
+  /** User đóng hộp hỏi mật khẩu. */
+  | 'cancelled'
+  /** Thông tin chưa đủ để nối (thiếu username, jump host đã xoá, secret manager lỗi…) — xem `detail`. */
+  | 'config'
+  | 'other'
+
+/** Kết quả nút "Thử kết nối" trong hộp Thêm / Sửa host. Không bao giờ chứa bí mật. */
+export interface HostTestResult {
+  ok: boolean
+  /** login = đã đăng nhập SSH; port = chỉ bắt tay TCP (Telnet/VNC/RDP); serial = thấy cổng COM. */
+  kind: 'login' | 'port' | 'serial'
+  /** Thời gian nối, không tính lúc chờ user trả lời hộp hỏi. */
+  ms: number
+  /** Tên các jump host đã đi qua. */
+  via: string[]
+  /** Số bước login script của host: KHÔNG được thử, UI phải nói ra. */
+  loginSteps: number
+  error?: { code: HostTestErrorCode; at?: string; detail?: string }
 }
 
 /**
@@ -2624,6 +2663,10 @@ export interface InfraApi {
     deleteGroup(id: string): Promise<void>
     listHosts(): Promise<HostDto[]>
     saveHost(input: HostInput): Promise<HostDto>
+    /** Thử kết nối bằng thông tin đang gõ trong form; không lưu gì, không chạy lệnh nào trên server. */
+    testHost(input: HostInput): Promise<HostTestResult>
+    /** Thêm / bỏ nhãn cho nhiều host một lần; không đụng tới trường nào khác của host. */
+    tagHosts(input: { hostIds: string[]; add: string[]; remove: string[] }): Promise<HostTagChangeResult>
     deleteHost(id: string): Promise<void>
     listKeys(): Promise<SshKeyDto[]>
     /** `algorithm` mặc định ed25519; 'rsa' = RSA 4096 cho server cũ. */
@@ -2816,6 +2859,8 @@ export interface InfraApi {
     /** Lưu câu trả lời AI kèm lần chạy đó. */
     saveAi(id: string, text: string): Promise<void>
     delete(id: string): Promise<void>
+    /** Lưu báo cáo đã dựng sẵn ra file (hộp chọn nơi lưu do main mở). */
+    exportFile(input: import('./logReportExport').LogReportFile): Promise<import('./logReportExport').LogReportSaveResult>
   }
   diag: {
     /** Liệt kê MỘT cấp dưới `path` (drill-down từng bước) + dung lượng còn trống các phân vùng. */

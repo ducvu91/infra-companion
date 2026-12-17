@@ -3,14 +3,17 @@ import type { LoginItemDto } from '@infra/shared'
 import { useT } from '../i18n'
 import { useToastsStore } from '../stores/toasts'
 import { useTrayStore } from '../stores/tray'
+import { useWatcherStore } from '../stores/watcher'
 import { SettingsCard, Switch } from './SettingsParts'
 
-/** Cài đặt → Ứng dụng: khởi động cùng hệ thống + đóng cửa sổ thì thu vào khay. */
+/** Cài đặt → Ứng dụng: khởi động cùng hệ thống, thu vào khay, và việc app làm nền (kiểm tra kết nối). */
 export function SettingsApp() {
   const t = useT()
   const push = useToastsStore((s) => s.push)
   const closeToTray = useTrayStore((s) => s.closeToTray)
   const setCloseToTray = useTrayStore((s) => s.setCloseToTray)
+  const watcherOn = useWatcherStore((s) => s.enabled)
+  const setWatcherOn = useWatcherStore((s) => s.setEnabled)
   // null = đang hỏi main; trạng thái luôn lấy từ hệ điều hành, không lưu ở renderer
   const [login, setLogin] = useState<LoginItemDto | null>(null)
   const [busy, setBusy] = useState(false)
@@ -70,6 +73,15 @@ export function SettingsApp() {
         extra={<Switch checked={closeToTray} onChange={setCloseToTray} label={t('settings.closeToTray')} />}
       >
         <p className="text-subtle text-[11px] leading-relaxed">{t('settings.closeToTrayHint')}</p>
+      </SettingsCard>
+
+      <SettingsCard
+        glyph="pulse"
+        title={t('watcher.title')}
+        extra={<Switch checked={watcherOn} onChange={setWatcherOn} label={t('watcher.title')} />}
+      >
+        <p className="text-subtle text-[11px] leading-relaxed">{t('watcher.desc')}</p>
+        <p className="text-subtle mt-2 text-[11px] leading-relaxed">{t('watcher.note')}</p>
       </SettingsCard>
     </div>
   )

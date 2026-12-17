@@ -15,6 +15,7 @@ import { LogTailPanel, type LogRunRequest } from './LaTail'
 import { SourcePicker } from './LaSources'
 import { LaRunning } from './LaRunning'
 import { LaHistory } from './LaHistory'
+import { LaExport } from './LaExport'
 import { findingTitle, fmtCompact } from './laFormat'
 
 export type LaTab = 'overview' | 'findings' | 'security' | 'access' | 'errors' | 'tail'
@@ -257,6 +258,7 @@ export function LogReportPage({ active }: { readonly active: boolean }) {
                 onOpen={(id) => s.hostId && void s.openReport(s.hostId, id)}
                 onDelete={(id) => s.hostId && void s.deleteReport(s.hostId, id)}
               />
+              <LaExport dto={dto} findings={findings} hostLabel={host?.label ?? dto.hostId} />
               <span className="text-subtle text-[11px] tabular-nums">
                 {win ? t('la.window', { from: logKeyLabel(win.from), to: logKeyLabel(win.now), range: t(RANGE_KEY[dto.range]) }) : null}
                 {' · '}

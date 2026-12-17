@@ -4,9 +4,12 @@ import type { WatcherStatusDto } from '@infra/shared'
 const KEY = 'infra.watcher.on'
 
 /**
- * F39 — Uptime watcher nền: chấm xanh/đỏ cạnh host ở sidebar, check TCP mỗi 60s ở main
- * (không mở session). Bật/tắt qua menu ⋯; nhớ qua localStorage. App.tsx đồng bộ danh sách
- * host sang main mỗi khi enabled/hosts đổi.
+ * F39 — "Kiểm tra kết nối server": chấm xanh/đỏ cạnh host ở sidebar, check TCP mỗi 60s ở main
+ * (không mở session). Bật/tắt ở Cài đặt → Ứng dụng và trang Hosts; nhớ qua localStorage. App.tsx
+ * đồng bộ danh sách host sang main mỗi khi enabled/hosts đổi.
+ *
+ * MẶC ĐỊNH TẮT, cố ý: mỗi phút mỗi server nhận một kết nối không đăng nhập — để lại dòng trong log
+ * sshd, và fail2ban cấu hình chặt có thể chặn IP của user.
  */
 interface WatcherState {
   enabled: boolean

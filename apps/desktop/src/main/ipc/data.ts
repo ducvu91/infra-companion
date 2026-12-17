@@ -45,6 +45,11 @@ export function registerDataIpc(): void {
     touchActivity()
     return getVault().saveHost(input)
   })
+  ipcMain.handle(IPC.HOSTS_TAG, (_e, input: { hostIds?: unknown; add?: unknown; remove?: unknown }) => {
+    touchActivity()
+    const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+    return getVault().tagHosts({ hostIds: strings(input?.hostIds), add: strings(input?.add), remove: strings(input?.remove) })
+  })
   ipcMain.handle(IPC.HOSTS_DELETE, (_e, id: string) => {
     touchActivity()
     getVault().deleteHost(id)

@@ -8,6 +8,8 @@
  * Hàm thuần ở `packages/shared` (không phải core) vì renderer không được import `@infra/core`.
  */
 
+import { hostTagsMatch } from './hostTags'
+
 /**
  * Các KHỐI xếp được trong sidebar. Mỗi khối là một "mục việc" tự chứa, bật/tắt và kéo sắp
  * thứ tự được — sidebar không còn cố định là "Yêu thích rồi nhóm host rồi gần đây".
@@ -124,13 +126,15 @@ export function unseenHistory<T extends { hostId: string | null; target: string 
 /** Phần của một host mà việc lọc/gom cần tới — generic để không kéo cả `HostDto` vào đây. */
 export interface HostLike {
   label: string
+  /** Nhãn (production, staging…) — xem hostTags. */
+  tags?: readonly string[]
   hostname: string
   username: string | null
   groupId: string | null
 }
 
 /**
- * Host khớp ô tìm không? So trên nhãn, hostname và username (không phân biệt hoa/thường).
+ * Host khớp ô tìm không? So trên tên, hostname, username và các nhãn (không phân biệt hoa/thường).
  * Chuỗi rỗng/toàn khoảng trắng khớp MỌI host — nơi gọi không phải tự kiểm "đang tìm hay không".
  */
 export function hostMatchesQuery(host: HostLike, query: string): boolean {
@@ -139,7 +143,8 @@ export function hostMatchesQuery(host: HostLike, query: string): boolean {
   return (
     host.label.toLowerCase().includes(q) ||
     host.hostname.toLowerCase().includes(q) ||
-    (host.username ?? '').toLowerCase().includes(q)
+    (host.username ?? '').toLowerCase().includes(q) ||
+    hostTagsMatch(host, q)
   )
 }
 

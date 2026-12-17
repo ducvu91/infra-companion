@@ -1,4 +1,5 @@
-import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { writeFile } from 'node:fs/promises'
+import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { execOnce, execStream, type StreamHandle } from '@infra/core'
 import {
   IPC,
@@ -10,7 +11,9 @@ import {
   parseAccessOutput,
   parseErrorOutput,
   parseProgressEvent,
+  setupReportFolderName,
   shouldStoreLogReport,
+  LOG_REPORT_FILE_MAX,
   type LogHistoryItem,
   type StoredLogReport,
   LOG_RANGES,
@@ -19,6 +22,7 @@ import {
   type LogPartResult,
   type LogReportDto,
   type LogReportRunInput,
+  type LogReportSaveResult,
   type LogRunCommandResult
 } from '@infra/shared'
 import { makeHostKeyVerifier, prepareConnection } from './connection'
@@ -253,7 +257,33 @@ async function detect(event: IpcMainInvokeEvent, hostId: string): Promise<LogDet
   }
 }
 
+const EXPORT_FILTERS = { md: { name: 'Markdown', extensions: ['md'] }, html: { name: 'HTML', extensions: ['html'] } } as const
+
+/**
+ * Lưu báo cáo renderer đã dựng (Markdown / HTML). File là CHỮ THƯỜNG, không mã hoá — menu xuất nói
+ * rõ điều đó. Nơi lưu do user chọn trong hộp của hệ điều hành, renderer chỉ gợi ý được tên file.
+ */
+async function exportReport(event: IpcMainInvokeEvent, input: unknown): Promise<LogReportSaveResult> {
+  touchActivity()
+  const { format, name, content } = (input ?? {}) as { format?: unknown; name?: unknown; content?: unknown }
+  if ((format !== 'md' && format !== 'html') || typeof content !== 'string' || content === '' || Buffer.byteLength(content, 'utf8') > LOG_REPORT_FILE_MAX) {
+    return { ok: false, reason: 'invalid' }
+  }
+  const base = setupReportFolderName(typeof name === 'string' ? name.replace(/\.(md|html)$/i, '') : '')
+  const parent = BrowserWindow.fromWebContents(event.sender)
+  const options = { defaultPath: `${base}.${format}`, filters: [{ ...EXPORT_FILTERS[format], extensions: [...EXPORT_FILTERS[format].extensions] }] }
+  const pick = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)
+  if (pick.canceled || !pick.filePath) return { ok: false, reason: 'canceled' }
+  try {
+    await writeFile(pick.filePath, content, 'utf8')
+    return { ok: true, path: pick.filePath }
+  } catch (error) {
+    return { ok: false, reason: 'io', message: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 export function registerLogReportIpc(): void {
+  ipcMain.handle(IPC.LOG_REPORT_EXPORT, (event, input: unknown) => exportReport(event, input))
   ipcMain.handle(IPC.LOG_REPORT_DETECT, (event, hostId: string) => detect(event, hostId))
   ipcMain.handle(IPC.LOG_REPORT_RUN, (event, input: LogReportRunInput) => runReport(event, input))
   ipcMain.handle(IPC.LOG_REPORT_CANCEL, (_e, runId: string): void => cancelRun(runId))

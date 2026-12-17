@@ -249,9 +249,11 @@ function InfraMapInner({ active }: { active: boolean }) {
   const [viewMode, setViewModeRaw] = useState<MapViewMode>(readView)
   // Cấu hình từ main bản cũ (pnpm dev chỉ HMR renderer) chưa có trường này: thiếu thì coi như chưa sửa gì
   const clusterEdits = useMemo(() => config.clusters ?? emptyClusterEdits(), [config.clusters])
+  // Nhãn của host (production, staging…) nói môi trường chắc hơn là đoán theo tên máy
+  const tagsOf = useCallback((hostId: string) => hosts.find((h) => h.id === hostId)?.tags ?? undefined, [hosts])
   const clusterView = useMemo(
-    () => clusterInfraGraph(graph, { groups, edits: clusterEdits, toneOf: (e) => mapEdgeTone(e, statusOf(e.to)) }),
-    [graph, groups, clusterEdits, statusOf]
+    () => clusterInfraGraph(graph, { groups, tagsOf, edits: clusterEdits, toneOf: (e) => mapEdgeTone(e, statusOf(e.to)) }),
+    [graph, groups, tagsOf, clusterEdits, statusOf]
   )
   const [envSel, setEnvSel] = useState<MapEnvFilter | null>(() => {
     const v = localStorage.getItem(ENV_KEY)
@@ -267,10 +269,10 @@ function InfraMapInner({ active }: { active: boolean }) {
   const saveClusterEdits = useCallback(
     (next: MapClusterEdits) => {
       // Dọn theo CẢ sơ đồ (không chỉ nhóm đang lọc), kẻo phần sửa của nhóm khác bị xoá oan
-      const full = clusterInfraGraph(fullGraph, { groups, edits: next })
+      const full = clusterInfraGraph(fullGraph, { groups, tagsOf, edits: next })
       void saveConfig({ clusters: pruneClusterEdits(next, full) })
     },
-    [fullGraph, groups, saveConfig]
+    [fullGraph, groups, tagsOf, saveConfig]
   )
 
   // ── Bố cục: chỉ tính lại khi CẤU TRÚC đổi (node + cạnh xếp tầng), không phải khi số liệu đổi ──

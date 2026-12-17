@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   HOST_PROTOCOLS,
   agoParts,
   filterHostTable,
+  hostHasTag,
   hostInGroupFilter,
   hostProtocolCounts,
   hostStatus,
+  hostTagCounts,
+  hostTagKey,
   snippetPage,
   sortHostTable,
   type GroupDto,
@@ -27,6 +30,7 @@ import { ConfirmModal } from '../../components/ui'
 import { GroupEditorModal } from '../../components/GroupEditorModal'
 import { GroupMenuButton } from '../../components/GroupMenuButton'
 import { HostEditorModal } from '../../components/HostEditorModal'
+import { HostTagChips, HostTagMenu } from '../../components/HostTags'
 import { NotesModal } from '../../components/NotesModal'
 import { MonGlyph, type MonGlyphId } from '../../components/MonitorGlyphs'
 import { NavGlyph } from '../../components/icons'
@@ -62,6 +66,7 @@ type Editor =
   | null
 
 type RowMenu = { host: HostDto; rect: DOMRect } | null
+type TagMenu = { hostIds: string[]; rect: DOMRect } | null
 
 function readPerPage(): number {
   const n = Number(localStorage.getItem(PER_PAGE_KEY))
@@ -105,6 +110,7 @@ export function HostsPage({ active }: { active: boolean }) {
 
   const [query, setQuery] = useState('')
   const [group, setGroup] = useState<HostGroupFilter>('all')
+  const [tag, setTag] = useState<string | null>(null)
   const [protocol, setProtocol] = useState<'all' | HostProtocol>('all')
   const [status, setStatus] = useState<HostStatusFilter>('all')
   const [sort, setSort] = useState<HostSort>(readSort)
@@ -118,29 +124,33 @@ export function HostsPage({ active }: { active: boolean }) {
   const [groupMenu, setGroupMenu] = useState<string | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [rowMenu, setRowMenu] = useState<RowMenu>(null)
+  const [tagMenu, setTagMenu] = useState<TagMenu>(null)
   const [refreshing, setRefreshing] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
 
   const groupIds = useMemo(() => groups.map((g) => g.id), [groups])
   const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups])
   const groupName = (id: string | null): string | undefined => (id ? groupById.get(id)?.name : undefined)
+  const tagCounts = useMemo(() => hostTagCounts(hosts, groups), [hosts, groups])
+  // Nhãn lọc trước mọi bộ lọc khác, nên số trên chip giao thức cũng theo nhãn đang chọn
+  const tagged = useMemo(() => (tag === null ? hosts : hosts.filter((h) => hostHasTag(h, groups, tag))), [hosts, groups, tag])
   const opts = { group, protocol, status, query, favIds, groupIds, statuses }
   // Đếm cho chip giao thức: theo mọi bộ lọc khác, trừ chính giao thức
-  const forChips = useMemo(() => filterHostTable(hosts, { ...opts, protocol: 'all' }), [hosts, group, status, query, favIds, groupIds, statuses]) // eslint-disable-line react-hooks/exhaustive-deps
+  const forChips = useMemo(() => filterHostTable(tagged, { ...opts, protocol: 'all' }), [tagged, group, status, query, favIds, groupIds, statuses]) // eslint-disable-line react-hooks/exhaustive-deps
   const protoCounts = useMemo(() => hostProtocolCounts(forChips), [forChips])
   const filtered = useMemo(
-    () => sortHostTable(filterHostTable(hosts, opts), sort, groupName),
-    [hosts, group, protocol, status, query, favIds, groupIds, statuses, sort, groupById] // eslint-disable-line react-hooks/exhaustive-deps
+    () => sortHostTable(filterHostTable(tagged, opts), sort, groupName),
+    [tagged, group, protocol, status, query, favIds, groupIds, statuses, sort, groupById] // eslint-disable-line react-hooks/exhaustive-deps
   )
   const pg = snippetPage(filtered.length, page, perPage)
   const rows = filtered.slice(pg.start, pg.end)
   const countIn = (g: HostGroupFilter): number => hosts.filter((h) => hostInGroupFilter(h, g, favIds, groupIds)).length
   const ungroupedCount = countIn('ungrouped')
-  const filtersOn = query.trim() !== '' || protocol !== 'all' || status !== 'all' || group !== 'all'
+  const filtersOn = query.trim() !== '' || protocol !== 'all' || status !== 'all' || group !== 'all' || tag !== null
   const isQuick = QUICK_PATTERN.test(query.trim()) || QUICK_PORT_PATTERN.test(query.trim())
 
   // Bộ lọc đổi → về trang 1
-  useEffect(() => setPage(1), [query, group, protocol, status, sort, perPage])
+  useEffect(() => setPage(1), [query, group, tag, protocol, status, sort, perPage])
   // Host bị xoá (ở đây hoặc qua sync) → bỏ khỏi tập đang chọn; nhóm đang lọc bị xoá → về Tất cả
   useEffect(() => {
     setSelected((prev) => {
@@ -152,6 +162,11 @@ export function HostsPage({ active }: { active: boolean }) {
   useEffect(() => {
     if (group !== 'all' && group !== 'favorites' && group !== 'ungrouped' && !groupById.has(group)) setGroup('all')
   }, [group, groupById])
+
+  // Không còn host nào mang nhãn đang lọc (vừa gỡ nhãn cuối cùng) → bỏ lọc, không thì trang trống mà không rõ vì sao
+  useEffect(() => {
+    if (tag !== null && !tagCounts.some((c) => hostTagKey(c.id) === hostTagKey(tag))) setTag(null)
+  }, [tag, tagCounts])
 
   // Ctrl+K nhảy vào ô tìm — chỉ khi trang đang hiện (cùng cách trang Tất cả tính năng làm)
   useEffect(() => {
@@ -199,6 +214,7 @@ export function HostsPage({ active }: { active: boolean }) {
   const clearFilters = (): void => {
     setQuery('')
     setGroup('all')
+    setTag(null)
     setProtocol('all')
     setStatus('all')
   }
@@ -353,7 +369,7 @@ export function HostsPage({ active }: { active: boolean }) {
                   <div className="border-edge my-1 border-t" />
                   <MenuRow
                     icon={watcherEnabled ? <MonGlyph id="check" size={12} /> : undefined}
-                    label={t('menu.watcher')}
+                    label={t('watcher.title')}
                     onClick={() => {
                       setMoreOpen(false)
                       setWatcherEnabled(!watcherEnabled)
@@ -394,6 +410,31 @@ export function HostsPage({ active }: { active: boolean }) {
                 count={ungroupedCount}
                 onClick={() => setGroup(group === 'ungrouped' ? 'all' : 'ungrouped')}
               />
+            )}
+            {tagCounts.length > 0 && (
+              <>
+                <h2 className="border-edge text-content mt-2 mb-1 border-t px-1 pt-3 text-sm font-semibold">{t('hostTag.field')}</h2>
+                <div className="flex flex-wrap gap-1.5 px-1 pb-1">
+                  {tagCounts.map((c) => {
+                    const on = tag !== null && hostTagKey(tag) === hostTagKey(c.id)
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setTag(on ? null : c.id)}
+                        title={c.label}
+                        className="ht-toggle"
+                        style={{ '--tone': c.tone } as CSSProperties}
+                      >
+                        <span className="ht-dot" />
+                        <span className="truncate">{c.label}</span>
+                        <span className="text-subtle tabular-nums">{c.count}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
             )}
           </div>
         </aside>
@@ -491,10 +532,19 @@ export function HostsPage({ active }: { active: boolean }) {
               </button>
               <button
                 type="button"
+                aria-haspopup="dialog"
+                onClick={(e) => setTagMenu({ hostIds: [...selected], rect: e.currentTarget.getBoundingClientRect() })}
+                className="border-edge text-content hover:bg-hover ml-auto flex items-center gap-1.5 rounded-md border px-2.5 py-1"
+              >
+                <MonGlyph id="plus" size={12} />
+                {t('hostTag.assign')}
+              </button>
+              <button
+                type="button"
                 disabled={selectedTerminal.length === 0}
                 onClick={() => void openSshGroup(selectedTerminal.map((h) => h.id))}
                 title={t('hostsPage.openSelectedTip')}
-                className="border-edge text-content hover:bg-hover ml-auto flex items-center gap-1.5 rounded-md border px-2.5 py-1 disabled:opacity-40"
+                className="border-edge text-content hover:bg-hover flex items-center gap-1.5 rounded-md border px-2.5 py-1 disabled:opacity-40"
               >
                 <MonGlyph id="play" size={12} />
                 {t('hostsPage.openSelected', { n: selectedTerminal.length })}
@@ -607,9 +657,11 @@ export function HostsPage({ active }: { active: boolean }) {
           onClose={() => setRowMenu(null)}
           onEdit={(duplicate) => setEditor({ kind: 'host', host: rowMenu.host, duplicate })}
           onNotes={() => setEditor({ kind: 'notes', host: rowMenu.host })}
+          onTags={() => setTagMenu({ hostIds: [rowMenu.host.id], rect: rowMenu.rect })}
           onDelete={() => setDeletingHost(rowMenu.host)}
         />
       )}
+      {tagMenu && <HostTagMenu hostIds={tagMenu.hostIds} anchor={tagMenu.rect} onClose={() => setTagMenu(null)} />}
       {editor?.kind === 'host' && (
         <HostEditorModal host={editor.host} duplicate={editor.duplicate} defaultGroupId={editor.groupId ?? null} onClose={() => setEditor(null)} />
       )}
@@ -733,6 +785,9 @@ function HostRow({
             <div className="text-content flex items-center gap-1.5 text-[13px] font-medium">
               <span className="truncate">{host.label}</span>
               {favorite && <span className="text-warning shrink-0 text-[11px]">★</span>}
+              {/* Cột tên hẹp (bảng < 80rem): chip viết tắt, kẻo tên host bị ép mất */}
+              <HostTagChips host={host} short max={1} className="@7xl:hidden" />
+              <HostTagChips host={host} max={3} className="hidden @7xl:flex" />
               {host.jumpChain?.length ? (
                 <span className="text-warning/80 shrink-0 text-[10px]" title={t('hostsPage.viaJump', { n: host.jumpChain.length })}>
                   ⛓{host.jumpChain.length}
@@ -802,6 +857,7 @@ function HostMenu({
   onClose,
   onEdit,
   onNotes,
+  onTags,
   onDelete
 }: {
   readonly host: HostDto
@@ -810,6 +866,7 @@ function HostMenu({
   readonly onClose: () => void
   readonly onEdit: (duplicate: boolean) => void
   readonly onNotes: () => void
+  readonly onTags: () => void
   readonly onDelete: () => void
 }) {
   const t = useT()
@@ -817,7 +874,7 @@ function HostMenu({
   const openSftp = useTabsStore((s) => s.openSftp)
   const toggleFav = useFavoritesStore((s) => s.toggle)
   const terminal = host.protocol !== 'vnc' && host.protocol !== 'rdp'
-  const up = rect.bottom + 280 > window.innerHeight
+  const up = rect.bottom + 310 > window.innerHeight
   const style = up
     ? { bottom: window.innerHeight - rect.top + 4, right: window.innerWidth - rect.right }
     : { top: rect.bottom + 4, right: window.innerWidth - rect.right }
@@ -844,6 +901,7 @@ function HostMenu({
         <div className="border-edge my-1 border-t" />
         {item(t('sidebar.editHost'), () => onEdit(false))}
         {item(t('hostsPage.menuDuplicate'), () => onEdit(true))}
+        {item(t('hostTag.assignMenu'), onTags)}
         <div className="border-edge my-1 border-t" />
         {item(t('host.deleteHost'), onDelete, true)}
       </div>

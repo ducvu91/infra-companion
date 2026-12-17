@@ -34,6 +34,8 @@ export interface McpHostInfo {
   group: string | null
   protocol: string
   hostname: string
+  /** Nhãn của host, kể cả `production` kế thừa từ nhóm. */
+  tags?: readonly string[]
 }
 
 export interface McpExecResult {
@@ -100,7 +102,8 @@ export const MCP_TOOLS: readonly McpToolDef[] = [
     name: 'list_hosts',
     title: 'List shared hosts',
     description:
-      'List the servers the user has shared with MCP in Infra Companion: id, label, group, protocol and what you may do on each ' +
+      'List the servers the user has shared with MCP in Infra Companion: id, label, group, protocol, tags such as production or staging ' +
+      '(only when the host has any) and what you may do on each ' +
       '("commands": "none" = data only, "ask" = every command needs approval in the app, "auto" = known read-only commands run without asking). ' +
       'Addresses, usernames and credentials are never exposed — refer to hosts by id.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -352,7 +355,14 @@ export function createMcpToolRunner(
     switch (name) {
       case 'list_hosts':
         return done(
-          json(shared().map((host) => ({ id: host.id, label: host.label, group: host.group, protocol: host.protocol, commands: commandsOf(host.access) })))
+          json(shared().map((host) => ({
+            id: host.id,
+            label: host.label,
+            group: host.group,
+            protocol: host.protocol,
+            ...(host.tags?.length ? { tags: host.tags } : {}),
+            commands: commandsOf(host.access)
+          })))
         )
 
       case 'get_monitoring': {

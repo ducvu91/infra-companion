@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { detectUserColumn, type CronScopeDto } from '@infra/shared'
+import { detectUserColumn, isProductionHost, type CronScopeDto } from '@infra/shared'
 import { Button, ConfirmModal, ModalOrPanel, Select, TextArea } from './ui'
 import { OpenInTabButton } from './OpenInTabButton'
 import { CronTimeline } from './CronTimeline'
@@ -126,20 +126,7 @@ export function CronModal({ onClose, embedded }: { onClose?: () => void; embedde
   const [error, setError] = useState<string | null>(null)
 
   const host = hosts.find((h) => h.id === hostId)
-  // Cờ production kế thừa qua chuỗi group — chỉ cần MỘT nhóm trên đường lên gốc bật là tính
-  const isProduction = ((): boolean => {
-    const byId = new Map(groups.map((g) => [g.id, g]))
-    const seen = new Set<string>()
-    let current = host?.groupId ?? null
-    while (current && !seen.has(current)) {
-      seen.add(current)
-      const group = byId.get(current)
-      if (!group) break
-      if (group.production) return true
-      current = group.parentId
-    }
-    return false
-  })()
+  const isProduction = host ? isProductionHost(host, groups) : false
 
   /**
    * Đổi máy hoặc đổi phạm vi thì XOÁ kết quả cũ, nhưng KHÔNG tự đọc lại.

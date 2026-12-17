@@ -82,6 +82,7 @@ import { CompareModal } from './components/CompareModal'
 import { HostMapModal } from './components/HostMapModal'
 import { ToolTabView } from './components/ToolTabView'
 import { INFRA_MAP_VISIBLE } from './lib/features'
+import { cssUrl } from './lib/backgroundArt'
 
 /** Toast cảnh báo monitoring — chạy ngoài component (trong subscribe) nên đọc ngôn ngữ từ store. */
 function formatAlertToast(a: import('@infra/shared').MonitorAlertDto): string {
@@ -620,7 +621,7 @@ export default function App() {
           className="pointer-events-none absolute -inset-8"
           style={{
             zIndex: -10,
-            backgroundImage: `url(${bgImage})`,
+            backgroundImage: cssUrl(bgImage),
             backgroundSize: bgFit,
             backgroundPosition: bgPosition,
             backgroundRepeat: 'no-repeat',

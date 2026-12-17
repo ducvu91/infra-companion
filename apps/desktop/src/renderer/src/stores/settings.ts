@@ -1,6 +1,17 @@
 import { create } from 'zustand'
 import { DEFAULT_GUARD_PATTERNS } from '../lib/commandGuard'
-import { CURSOR_ROLES, CURSOR_THEME_PREFIX, cursorRoleVar, cursorThemeVars, migrateCursorSelection, clampNotifySeconds } from '@infra/shared'
+import {
+  BG_PRESET_OFF,
+  CURSOR_ROLES,
+  CURSOR_THEME_PREFIX,
+  clampNotifySeconds,
+  cursorRoleVar,
+  cursorThemeVars,
+  migrateCursorSelection,
+  resolveBackground,
+  type BgPresetId
+} from '@infra/shared'
+import { BG_PRESET_ART } from '../lib/backgroundArt'
 import { CURSOR_CUSTOM_MAX, currentAccent, isCustomCursor, resolveCursor, type CustomCursor } from '../lib/cursors'
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, isValidShortcut, type ShortcutAction } from '../lib/shortcuts'
 
@@ -59,6 +70,8 @@ const LAYOUT_KEY = 'infra.layout'
 const LANG_KEY = 'infra.lang'
 const ACCENT_KEY = 'infra.accent'
 const BG_IMAGE_KEY = 'infra.bg.image'
+/** Mã ảnh nền có sẵn đang dùng, hoặc `off` — xem `resolveBackground`. */
+const BG_PRESET_KEY = 'infra.bg.preset'
 const BG_OPACITY_KEY = 'infra.bg.opacity'
 const BG_BLUR_KEY = 'infra.bg.blur'
 const BG_POSITION_KEY = 'infra.bg.position'
@@ -135,8 +148,20 @@ function readAccent(): string | null {
   return v && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null
 }
 
-function readBgImage(): string | null {
-  return localStorage.getItem(BG_IMAGE_KEY)
+interface BgState {
+  backgroundImage: string | null
+  backgroundPreset: BgPresetId | null
+  backgroundCustom: string | null
+}
+
+function readBg(): BgState {
+  const custom = localStorage.getItem(BG_IMAGE_KEY)
+  const choice = resolveBackground(localStorage.getItem(BG_PRESET_KEY), custom !== null)
+  return {
+    backgroundImage: choice.kind === 'preset' ? BG_PRESET_ART[choice.id].url : choice.kind === 'custom' ? custom : null,
+    backgroundPreset: choice.kind === 'preset' ? choice.id : null,
+    backgroundCustom: custom
+  }
 }
 
 function readBgOpacity(): number {
@@ -416,8 +441,12 @@ interface SettingsState {
   language: Language
   /** Màu accent tùy chỉnh (#rrggbb) — null = mặc định theo theme. */
   accentColor: string | null
-  /** Ảnh nền dạng data URL (đã downscale) — null = không dùng. */
+  /** Ảnh nền ĐANG HIỆN: URL ảnh có sẵn, hoặc data URL ảnh riêng (đã downscale) — null = không dùng. */
   backgroundImage: string | null
+  /** Ảnh có sẵn đang chọn — null = đang dùng ảnh riêng hoặc không có ảnh. */
+  backgroundPreset: BgPresetId | null
+  /** Ảnh riêng user đã tải lên. Vẫn giữ khi đang dùng ảnh có sẵn, để quay lại được. */
+  backgroundCustom: string | null
   /** Độ hiện của ảnh nền (0–1). */
   backgroundOpacity: number
   /** Độ mờ (blur) ảnh nền tính bằng px — giúp chữ dễ đọc trên ảnh rối. */
@@ -469,7 +498,13 @@ interface SettingsState {
   setLanguage: (l: Language) => void
   setAccentColor: (c: string | null) => void
   /** Lưu/xoá ảnh nền. Trả về false nếu localStorage đầy (ảnh quá lớn). */
-  setBackgroundImage: (image: string | null) => boolean
+  /** Lưu ảnh riêng mới và dùng luôn. `false` = quá lớn để lưu. */
+  setBackgroundImage: (image: string) => boolean
+  setBackgroundPreset: (id: BgPresetId) => void
+  /** Quay lại ảnh riêng đã tải lên trước đó. */
+  restoreCustomBackground: () => void
+  /** Gỡ ảnh đang hiện. Đang dùng ảnh có sẵn thì ảnh riêng (nếu có) vẫn được giữ. */
+  removeBackground: () => void
   setBackgroundOpacity: (v: number) => void
   setBackgroundBlur: (v: number) => void
   setBackgroundPosition: (p: BgPosition) => void
@@ -529,7 +564,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   language: readLang(),
   accentColor: readAccent(),
   customColors: readCustomColors(),
-  backgroundImage: readBgImage(),
+  ...readBg(),
   backgroundOpacity: readBgOpacity(),
   backgroundBlur: readBgBlur(),
   backgroundPosition: readBgPosition(),
@@ -581,14 +616,37 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
   setBackgroundImage: (image) => {
     try {
-      if (image) localStorage.setItem(BG_IMAGE_KEY, image)
-      else localStorage.removeItem(BG_IMAGE_KEY)
+      localStorage.setItem(BG_IMAGE_KEY, image)
     } catch {
       return false // QuotaExceededError — ảnh sau khi nén vẫn quá lớn
     }
+    localStorage.removeItem(BG_PRESET_KEY)
     applyBackground(image)
-    set({ backgroundImage: image })
+    set(readBg())
     return true
+  },
+  setBackgroundPreset: (id) => {
+    localStorage.setItem(BG_PRESET_KEY, id)
+    const next = readBg()
+    applyBackground(next.backgroundImage)
+    set(next)
+  },
+  restoreCustomBackground: () => {
+    localStorage.removeItem(BG_PRESET_KEY)
+    const next = readBg()
+    applyBackground(next.backgroundImage)
+    set(next)
+  },
+  removeBackground: () => {
+    if (get().backgroundPreset && get().backgroundCustom) {
+      localStorage.setItem(BG_PRESET_KEY, BG_PRESET_OFF)
+    } else {
+      localStorage.removeItem(BG_PRESET_KEY)
+      localStorage.removeItem(BG_IMAGE_KEY)
+    }
+    const next = readBg()
+    applyBackground(next.backgroundImage)
+    set(next)
   },
   setBackgroundOpacity: (v) => {
     const opacity = Math.min(Math.max(v, 0.05), 1)
@@ -821,7 +879,7 @@ export const initialSettings = {
   theme: readTheme(),
   layout: readLayout(),
   language: readLang(),
-  backgroundImage: readBgImage(),
+  backgroundImage: readBg().backgroundImage,
   accentColor: readAccent(),
   customColors: readCustomColors(),
   mouseCursor: readMouseCursor(),

@@ -29,7 +29,6 @@ import artServices from '../assets/tools/tool-services.webp?inline'
 import artSettings from '../assets/tools/tool-settings.webp?inline'
 import artSnippets from '../assets/tools/tool-snippets.webp?inline'
 import artTunnels from '../assets/tools/tool-tunnels.webp?inline'
-import artWatcher from '../assets/tools/tool-watcher.webp?inline'
 import artWorkspaces from '../assets/tools/tool-workspaces.webp?inline'
 import artFeaturesBanner from '../assets/tools/features-banner.webp?inline'
 
@@ -39,8 +38,8 @@ export { artFeatures, artFeaturesBanner }
  * Hình + màu của từng công cụ ở theme Neon — dùng chung cho lưới công cụ trên Dashboard và tab
  * "Tất cả tính năng", để một công cụ chỉ có MỘT hình ở mọi nơi.
  *
- * Khoá = `toolKey()` (tên modal/tab, vd SFTP là `files`) cộng ba mục đặc biệt: `watcher` (toggle),
- * `localdev` (tab) và `all-features` (ô "Tất cả").
+ * Khoá = `toolKey()` (tên modal/tab, vd SFTP là `files`) cộng hai mục đặc biệt: `localdev` (tab)
+ * và `all-features` (ô "Tất cả").
  *
  * Hình cắt từ ảnh mẫu của user: WebP nền trong suốt 64–80px, ~2–5 KB mỗi hình. Công cụ chưa có
  * hình (`art` trống) vẫn dùng emoji trong `menu.*`, chỉ khung + màu đổi. Theme khác không dùng
@@ -58,7 +57,6 @@ export const TOOL_ART: Readonly<Record<string, { art?: string; tone: Tone }>> = 
   // Cả fleet
   bulk: { art: artBulk, tone: 'amber' },
   monitor: { art: artMonitor, tone: 'blue' },
-  watcher: { art: artWatcher, tone: 'pink' },
   notifications: { art: artNotifications, tone: 'amber' },
   'http-checks': { art: artHttpChecks, tone: 'blue' },
   inventory: { art: artInventory, tone: 'violet' },

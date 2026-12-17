@@ -8,7 +8,7 @@ import type { MetricSampleDto, WatcherStatusDto } from '@infra/shared'
 /**
  * Trạng thái một host theo những gì app ĐANG biết, không đoán:
  * - đang được monitoring → theo mẫu đo mới nhất (chưa có mẫu = đang kết nối);
- * - không thì theo "Theo dõi uptime" nếu đang bật và đã có kết quả;
+ * - không thì theo "Kiểm tra kết nối server" nếu đang bật và đã có kết quả;
  * - còn lại là `unknown` — KHÔNG ghi Online cho host chưa ai kiểm.
  */
 export type HostLive = 'monitoring' | 'connecting' | 'error' | 'online' | 'offline' | 'unknown'

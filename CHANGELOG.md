@@ -5,6 +5,38 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.12.3] — 2026-12-17
+
+### Added
+
+- **Labels on hosts.** Mark a host as **Production**, **Staging**, **Development**, **Test** or **Local**, or type a label of your own. Each label has its own colour, and a host can have up to 8.
+  - **See them where you work**: on the Hosts page, in the sidebar, in the server pickers and at the top of each terminal pane, so you know whether you are typing on production or staging.
+  - **Filter and search**: click a label on the Hosts page to list only its hosts, or type its name in a search box.
+  - **Label many hosts at once**: select them on the Hosts page and click **Label**. For a single host, use its `⋯` menu or the edit dialog.
+  - **Production makes the app more careful.** A dangerous command on that host asks you to retype its name, and the cron and Docker dialogs warn you, the same as for a group marked PRODUCTION. Hosts in such a group show the Production label by themselves, with a dashed border.
+  - Labels are synced and included in the CSV and JSON exports. The AI Assistant and MCP clients can read the labels of the hosts you share with them.
+- **Test connection** in the Add and Edit host dialogs, next to Cancel. It connects with what is typed in the form, then disconnects, so you can check a host before saving it. A password left empty uses the saved one.
+  - **SSH hosts are logged in to for real**, through their jump hosts. If it fails, the dialog names the machine that failed and the reason: wrong username, password or key, timeout, port refused, unknown host name, or a jump host that cannot reach the server.
+  - **Telnet, VNC and RDP hosts** are checked for an open port only, and serial hosts for the COM port. The result says that login was not tested.
+  - Nothing is saved and no command runs on the server. A login script is not run either, and the dialog tells you so.
+- **Export report** in Log analysis, next to *Result of …*. Save the report as **Markdown** (.md) to paste into an issue or keep editing, or as an **HTML page** (.html) with charts that opens in any browser and prints to PDF.
+  - Both contain the summary, every anomaly with what to check and the commands, the top lists and the error log. The AI answer is included if you asked for one. The text is in the language the app is using.
+  - Passwords and tokens that the app recognises are masked. The file itself is not encrypted and contains the server name, visitor IPs and paths, so review it before you share it.
+- **Nine built-in background images.** Open Settings → **Background image** and click a picture to use it right away. Five are dark and suit the Dark and Neon modes; four are bright and suit Light. If you already use an image of your own, it is kept: it appears as the first tile, **Your image**, so you can switch back at any time. The pictures come with the app, so they also work offline.
+
+### Changed
+
+- **The uptime watcher is now called Server connection check, and its switch is in Settings → Application.** It is an on/off switch rather than a tool, so it is no longer in *All features*, the `⋯` menu or the Dashboard tool row. You can still turn it on and off from the `⋮` menu of the Hosts page. If it was on, it stays on; if it was off, it stays off.
+  - **Its description now says what it does**: once a minute the app tries to connect to each saved server, without logging in, and shows a green or red dot next to its name. It also says what to expect: each try can leave a line in the server's SSH log, and a server you reach only through a jump host may show red even though it works.
+  - If you had pinned it to the Dashboard tool row, that pin is removed and the others keep their order.
+
+### Fixed
+
+- **VNC and RDP hosts without a username can be opened.** The app insisted on an SSH username that these hosts do not need, so they failed to open. The same happened with the key when their group used an SSH key.
+- **Esc closes only the dialog on top.** Pressing Esc in a password prompt also closed the host form behind it, and what you had typed was lost.
+
+---
+
 ## [0.12.2] — 2026-12-16
 
 ### Changed

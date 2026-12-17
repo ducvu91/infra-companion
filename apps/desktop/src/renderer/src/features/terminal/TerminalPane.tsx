@@ -10,7 +10,7 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { readBufferTail, registerTermReader, saveTermSnapshot, subscribeTermData, takeTermSnapshot } from '../../lib/termBus'
 import { matchGuard } from '../../lib/commandGuard'
 import { matchesCombo } from '../../lib/shortcuts'
-import { commandSucceeded, formatDuration, guardScope, parseOsc133, resolveProduction, stripPrompt, typePhraseMatches, type CommandTarget, type GuardScope } from '@infra/shared'
+import { commandSucceeded, formatDuration, guardScope, isProductionHost, parseOsc133, stripPrompt, typePhraseMatches, type CommandTarget, type GuardScope } from '@infra/shared'
 import { useShellMarksStore } from '../../stores/shellMarks'
 import { useTabsStore, type Pane } from '../../stores/tabs'
 import { useAiExplainStore } from '../../stores/aiExplain'
@@ -619,7 +619,7 @@ export function TerminalPane({ tabId, pane, paneActive, tabVisible, slot }: Term
   }
 
   /**
-   * F27 — những pane THẬT SỰ sẽ nhận lệnh này, kèm cờ production đã kế thừa từ chuỗi group.
+   * F27 — những pane THẬT SỰ sẽ nhận lệnh này, kèm cờ production (nhãn của host hoặc cờ của nhóm).
    *
    * Phải tính đúng lúc bấm Enter chứ không phải lúc mở pane: Broadcast bật/tắt được giữa
    * chừng, và một pane có thể đã thoát. Đây là khác biệt giữa "xác nhận chạy trên 1 máy" và
@@ -630,20 +630,13 @@ export function TerminalPane({ tabId, pane, paneActive, tabVisible, slot }: Term
     const broadcasting = tab?.broadcast === true && tab.panes.length > 1
     const targetPanes = broadcasting ? tab.panes.filter((p) => p.status !== 'exited') : [pane]
     const { hosts, groups } = useDataStore.getState()
-    const groupById = new Map(groups.map((g) => [g.id, g]))
     return targetPanes.map((p) => {
       const hostId = p.origin?.kind === 'host' ? p.origin.hostId : null
       const host = hostId ? hosts.find((h) => h.id === hostId) : undefined
       return {
         // Không phải pane nào cũng là host đã lưu (local shell, quick-connect) → dùng tiêu đề pane
         label: host?.label ?? p.title,
-        production: host
-          ? resolveProduction(
-              host.groupId,
-              (id) => groupById.get(id)?.production === true,
-              (id) => groupById.get(id)?.parentId ?? null
-            )
-          : false
+        production: host ? isProductionHost(host, groups) : false
       }
     })
   }

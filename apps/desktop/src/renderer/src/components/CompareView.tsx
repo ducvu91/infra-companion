@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { changedLineRefs, formatConfigDiff } from '@infra/shared'
+import { changedLineRefs, formatConfigDiff, hostTagsMatch } from '@infra/shared'
 import { useDataStore } from '../stores/data'
 import { useToastsStore } from '../stores/toasts'
 import { diffLines, type DiffResult, type DiffRow } from '../lib/lineDiff'
@@ -64,7 +64,7 @@ export function CompareView({ onCancel }: { onCancel?: () => void }) {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return hosts
-    return hosts.filter((h) => h.label.toLowerCase().includes(q) || h.hostname.toLowerCase().includes(q))
+    return hosts.filter((h) => h.label.toLowerCase().includes(q) || h.hostname.toLowerCase().includes(q) || hostTagsMatch(h, q))
   }, [hosts, query])
 
   const toggle = (id: string): void =>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   RUNBOOK_LIBRARY,
+  hostTagsMatch,
   type HostDto,
   type SecurityFindingDto,
   type SecurityFindingLevel,
@@ -215,7 +216,7 @@ export function SecurityAuditModal({ onClose, embedded }: { onClose?: () => void
       if (groupFilter.kind === 'group' && h.groupId !== groupFilter.id) return false
       if (onlineOnly && watcherOn && statuses[h.id]?.ok !== true) return false
       if (!q) return true
-      return h.label.toLowerCase().includes(q) || h.hostname.toLowerCase().includes(q)
+      return h.label.toLowerCase().includes(q) || h.hostname.toLowerCase().includes(q) || hostTagsMatch(h, q)
     })
   }, [hosts, query, groupFilter, onlineOnly, watcherOn, statuses])
 

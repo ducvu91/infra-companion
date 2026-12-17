@@ -23,6 +23,7 @@ import {
   officeTransfers,
   officeTunnels,
   OFFICE_AGENT_RECENT_MS,
+  hostTagsMatch,
   type AppEventDto,
   type McpActivityDto,
   type OfficeActor,
@@ -666,7 +667,7 @@ export function OfficePanel({
     .filter((room) => groupFilter === null || roomKey(room) === groupFilter)
     .flatMap((room) => room.desks)
     .filter((desk) => officeDeskMatches(desk, filter, onlineOf(desk.host.id)))
-    .filter((desk) => needle === '' || desk.host.label.toLowerCase().includes(needle))
+    .filter((desk) => needle === '' || desk.host.label.toLowerCase().includes(needle) || hostTagsMatch(desk.host, needle))
   const shownDesks = showAllHosts ? visibleDesks : visibleDesks.slice(0, HOSTS_SHOWN)
   // Màu đảo của từng máy — cùng công thức với IslandMap (màu nhóm, không có thì theo thứ tự đảo)
   const deskColor = new Map<string, string>()

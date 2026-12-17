@@ -9,13 +9,14 @@ import {
   hostTreeSections,
   HOST_PICKER_RECENT_MAX,
   HOST_PICKER_UNGROUPED,
-  HOST_TREE_FAVORITES
+  HOST_TREE_FAVORITES,
+  type HostPickerHost
 } from '@infra/shared'
 
 /** Logic hộp "Chọn server" — thực thi ở `packages/shared` (renderer không import được core). */
 
 const g = (id: string, name: string, parentId: string | null = null) => ({ id, name, parentId })
-const h = (id: string, label: string, groupId: string | null, lastConnectedAt: number | null = null) => ({
+const h = (id: string, label: string, groupId: string | null, lastConnectedAt: number | null = null): HostPickerHost => ({
   id,
   label,
   hostname: `${id}.example.net`,

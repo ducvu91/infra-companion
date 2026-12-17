@@ -4,7 +4,6 @@ import { useT, type I18nKey } from '../../i18n'
 import { useLocaldevStore } from '../../stores/localdev'
 import { useTabsStore } from '../../stores/tabs'
 import { useToolUsageStore, TOOL_GRID_SLOTS } from '../../stores/toolUsage'
-import { useWatcherStore } from '../../stores/watcher'
 import { TOOLS, openTool, splitMenuLabel, toolKey, type ToolEntry } from '../../lib/toolCatalog'
 import { toneStyle } from '../../components/surface'
 import { TOOL_ART } from '../../lib/toolArt'
@@ -39,7 +38,6 @@ const CATALOG_TOOLS: ReadonlyArray<{ key: I18nKey; tool: ToolEntry }> = TOOLS.ma
  * không) → khai bản NGẮN riêng. Mục không có trong bảng này dùng thẳng tên trong `menu.*`.
  */
 const SHORT_LABEL: Partial<Record<I18nKey, I18nKey>> = {
-  'menu.watcher': 'dashboard.toolWatcher',
   'menu.compare': 'dashboard.toolCompare',
   'menu.hostmap': 'dashboard.toolHostmap',
   'menu.recordings': 'dashboard.toolRecordings',
@@ -52,7 +50,6 @@ interface GridItem {
   icon: string
   label: string
   title: string
-  active?: boolean
   run: () => void
 }
 
@@ -61,7 +58,6 @@ function Tile({
   icon,
   label,
   title,
-  active,
   pinned,
   onClick
 }: {
@@ -69,7 +65,6 @@ function Tile({
   readonly icon: string
   readonly label: string
   readonly title: string
-  readonly active?: boolean
   readonly pinned?: boolean
   readonly onClick: () => void
 }) {
@@ -79,14 +74,9 @@ function Tile({
       type="button"
       title={title}
       aria-label={title}
-      aria-pressed={active}
       onClick={onClick}
       style={toneStyle(look?.tone)}
-      className={`ui-tool relative flex h-16 w-full min-w-0 flex-col items-center justify-center gap-1 rounded border px-1 ${
-        active
-          ? 'border-accent bg-accent-soft/40 text-content'
-          : 'border-edge bg-panel text-muted hover:bg-hover hover:text-content'
-      }`}
+      className="ui-tool border-edge bg-panel text-muted hover:bg-hover hover:text-content relative flex h-16 w-full min-w-0 flex-col items-center justify-center gap-1 rounded border px-1"
     >
       {/* Dấu ghim nhỏ ở góc: cho biết ô này ở đây vì user CHỐT, không phải vì đang dùng nhiều
           — nếu không thì thứ tự lưới trông như tự nhảy vô cớ. */}
@@ -107,8 +97,6 @@ function Tile({
 
 export function ToolGrid() {
   const t = useT()
-  const watcherEnabled = useWatcherStore((s) => s.enabled)
-  const setWatcherEnabled = useWatcherStore((s) => s.setEnabled)
   const localdevEnabled = useLocaldevStore((s) => s.enabled)
   const usage = useToolUsageStore((s) => s.usage)
   const pinned = useToolUsageStore((s) => s.pinned)
@@ -121,23 +109,11 @@ export function ToolGrid() {
     return { icon, title: name, label: short ? t(short) : name }
   }
 
-  // Dựng danh sách phẳng rồi mới xếp, để 2 mục đặc biệt (toggle watcher, tab Local dev)
-  // có mặt đúng chỗ thay vì bị nhồi ra cuối
+  // Dựng danh sách phẳng rồi mới xếp, để tab Local dev cũng được xếp theo mức dùng như mọi công cụ
   const items: GridItem[] = []
   for (const { key, tool } of CATALOG_TOOLS) {
     // id = khoá đếm mức dùng (modal hoặc tab) → `usage[id]` khớp với chỗ `setModal`/`openToolTab` ghi
     items.push({ id: toolKey(tool), ...read(key), run: () => openTool(tool) })
-    // Watcher là TOGGLE chứ không mở gì — chèn ngay sau Monitoring cho cùng nhóm "theo dõi"
-    if (tool.modal === 'monitor') {
-      const w = read('menu.watcher')
-      items.push({
-        id: 'watcher',
-        ...w,
-        title: watcherEnabled ? `✓ ${w.title}` : w.title,
-        active: watcherEnabled,
-        run: () => setWatcherEnabled(!watcherEnabled)
-      })
-    }
   }
   // Local dev chỉ hiện khi user đã bật ở Cài đặt (giống menu ⋯); nó mở TAB, không phải modal
   if (localdevEnabled) {
@@ -152,12 +128,12 @@ export function ToolGrid() {
    * `now` chốt MỘT lần cho mỗi lượt xếp: gọi `Date.now()` bên trong hàm so sánh thì hai ô
    * cùng điểm có thể được tính ở hai mốc thời gian khác nhau và sort mất tính bắc cầu.
    * Không đưa `items` vào deps: nó là mảng dựng mới mỗi lần render (đổi tham chiếu liên tục)
-   * — `usage`/`pinned`/`localdevEnabled`/`watcherEnabled` đã bao đủ mọi thứ làm đổi thứ tự.
+   * — `usage`/`pinned`/`localdevEnabled` đã bao đủ mọi thứ làm đổi thứ tự.
    */
   const ordered = useMemo(
     () => orderTools({ tools: items, id: (it) => it.id, usage, pinned, now: Date.now() }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [usage, pinned, localdevEnabled, watcherEnabled, t]
+    [usage, pinned, localdevEnabled, t]
   )
 
   const shown = ordered.slice(0, TOOL_GRID_SLOTS)
@@ -191,7 +167,6 @@ export function ToolGrid() {
             icon={it.icon}
             label={it.label}
             title={it.title}
-            active={it.active}
             pinned={pinnedSet.has(it.id)}
             onClick={it.run}
           />

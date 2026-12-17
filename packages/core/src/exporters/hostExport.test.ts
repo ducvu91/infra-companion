@@ -212,8 +212,15 @@ describe('toCsv', () => {
   test('có dòng tiêu đề và phân cách CRLF', () => {
     const csv = toCsv(resolveForExport([host({ id: 'h1', label: 'app-01' })], [], []))
     const [header, first] = csv.split('\r\n')
-    expect(header).toBe('alias,label,group,protocol,hostname,port,username,auth_type,key_label,proxy_jump')
+    expect(header).toBe('alias,label,group,protocol,hostname,port,username,auth_type,key_label,proxy_jump,tags')
     expect(first).toContain('app-01')
+  })
+
+  test('nhiều nhãn nằm trong một ô; host không nhãn thì ô rỗng', () => {
+    const csv = toCsv(resolveForExport([host({ id: 'h1', label: 'app-01', tags: ['production', 'web'] }), host({ id: 'h2', label: 'app-02' })], [], []))
+    const [, first, second] = csv.split('\r\n')
+    expect(first).toMatch(/,"production,web"$/)
+    expect(second).toMatch(/,$/)
   })
 
   test('nhãn có dấu phẩy/nháy kép được quote đúng RFC 4180', () => {

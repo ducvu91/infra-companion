@@ -17,8 +17,16 @@ export class NeedsDesktopError extends Error {
   }
 }
 
+/** User đóng hộp hỏi mật khẩu — tách khỏi lỗi kết nối thật để nơi gọi nói cho đúng. */
+export class ConnectCancelledError extends Error {
+  constructor() {
+    super('Đã huỷ kết nối')
+    this.name = 'ConnectCancelledError'
+  }
+}
+
 /** Phân giải 1 endpoint (đã resolve từ vault) thành ChainEndpoint — hỏi password nếu thiếu. */
-async function toChainEndpoint(sender: WebContents | null, endpoint: ResolvedEndpoint): Promise<ChainEndpoint> {
+export async function toChainEndpoint(sender: WebContents | null, endpoint: ResolvedEndpoint): Promise<ChainEndpoint> {
   let password = endpoint.password
   if (endpoint.secretRef) {
     // F11: lấy password từ secret manager (op/bw/vault) đúng lúc kết nối
@@ -28,7 +36,7 @@ async function toChainEndpoint(sender: WebContents | null, endpoint: ResolvedEnd
     const answer = await askRenderer<string | null>(sender, IPC.PROMPT_PASSWORD, {
       target: `${endpoint.username}@${endpoint.host}`
     })
-    if (!answer) throw new Error('Đã huỷ kết nối')
+    if (!answer) throw new ConnectCancelledError()
     password = answer
   }
   return {
@@ -127,7 +135,7 @@ export async function prepareConnection(
       const answer = await askRenderer<string | null>(sender, IPC.PROMPT_PASSWORD, {
         target: `login script — bước ${index + 1} (${step.expect || 'mật khẩu'})`
       })
-      if (!answer) throw new Error('Đã huỷ kết nối')
+      if (!answer) throw new ConnectCancelledError()
       loginSteps.push({ ...step, send: answer })
     } else {
       loginSteps.push(step)

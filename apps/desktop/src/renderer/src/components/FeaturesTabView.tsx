@@ -3,7 +3,6 @@ import { TOOLS, TOOL_CATEGORIES, openTool, splitMenuLabel, toolKey, type ToolCat
 import { TOOL_ART, artFeatures, artFeaturesBanner } from '../lib/toolArt'
 import { useLocaldevStore } from '../stores/localdev'
 import { useTabsStore } from '../stores/tabs'
-import { useWatcherStore } from '../stores/watcher'
 import { CategoryGlyph, SearchIcon } from './icons'
 import { toneStyle } from './surface'
 import { useT, type I18nKey } from '../i18n'
@@ -69,20 +68,18 @@ function FoldChevron({ open }: { open: boolean }) {
   )
 }
 
-/** Một thẻ công cụ. `id` = khoá trong `TOOL_ART` (toolKey, hoặc `watcher` / `localdev`). */
+/** Một thẻ công cụ. `id` = khoá trong `TOOL_ART` (toolKey, hoặc `localdev`). */
 function FeatureCard({
   id,
   icon,
   name,
   desc,
-  active,
   onClick
 }: {
   readonly id: string
   readonly icon: string
   readonly name: string
   readonly desc: string
-  readonly active?: boolean
   readonly onClick: () => void
 }) {
   const look = TOOL_ART[id]
@@ -91,11 +88,8 @@ function FeatureCard({
       type="button"
       onClick={onClick}
       title={desc}
-      aria-pressed={active}
       style={toneStyle(look?.tone)}
-      className={`ui-feature group flex w-full min-w-0 items-center gap-3 rounded-md border px-3 py-2.5 text-left ${
-        active ? 'border-accent bg-accent-soft/30' : 'border-edge bg-panel hover:border-accent/60 hover:bg-hover'
-      }`}
+      className="ui-feature group border-edge bg-panel hover:border-accent/60 hover:bg-hover flex w-full min-w-0 items-center gap-3 rounded-md border px-3 py-2.5 text-left"
     >
       <span className="ui-feature-icon flex size-10 shrink-0 items-center justify-center">
         {look?.art ? (
@@ -108,9 +102,7 @@ function FeatureCard({
         )}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="text-content block truncate text-[13px] font-semibold">
-          {name} {active && <span className="text-accent">✓</span>}
-        </span>
+        <span className="text-content block truncate text-[13px] font-semibold">{name}</span>
         <span className="text-subtle mt-0.5 line-clamp-2 text-[11px] leading-snug">{desc}</span>
       </span>
       <span className="text-subtle group-hover:text-content">
@@ -124,8 +116,6 @@ export function FeaturesTabView({ active }: { active: boolean }) {
   const t = useT()
   const openLocaldevTab = useTabsStore((s) => s.openLocaldevTab)
   const localdevEnabled = useLocaldevStore((s) => s.enabled)
-  const watcherEnabled = useWatcherStore((s) => s.enabled)
-  const setWatcherEnabled = useWatcherStore((s) => s.setEnabled)
   const [query, setQuery] = useState('')
   const [folded, setFolded] = useState<ToolCategory[]>(readFolded)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -169,13 +159,11 @@ export function FeaturesTabView({ active }: { active: boolean }) {
     })
   }))
 
-  const watcherName = splitMenuLabel(t('menu.watcher'))
-  const showWatcher = matches(watcherName.name, t('features.dWatcher'))
   const localdevName = splitMenuLabel(t('menu.localdev'))
   const showLocaldev = localdevEnabled && matches(localdevName.name, t('features.dLocaldev'))
-  // Hai mục đặc biệt không nằm trong danh mục (watcher là TOGGLE, local dev mở TAB) nhưng vẫn
-  // phải tìm thấy được ở đây → tính vào số mục của nhóm chúng thuộc về
-  const extra = (id: ToolCategory): number => (id === 'fleet' && showWatcher ? 1 : 0) + (id === 'app' && showLocaldev ? 1 : 0)
+  // Local dev không nằm trong danh mục (chỉ có khi đã bật ở Cài đặt) nhưng vẫn phải tìm thấy
+  // được ở đây → tính vào số mục của nhóm nó thuộc về
+  const extra = (id: ToolCategory): number => (id === 'app' && showLocaldev ? 1 : 0)
   const shown = groups.filter((g) => g.tools.length + extra(g.category.id) > 0)
 
   return (
@@ -250,16 +238,6 @@ export function FeaturesTabView({ active }: { active: boolean }) {
                         const { icon, name } = splitMenuLabel(t(tool.menuKey))
                         return <FeatureCard key={tool.id} id={toolKey(tool)} icon={icon} name={name} desc={t(tool.descKey)} onClick={() => openTool(tool)} />
                       })}
-                      {category.id === 'fleet' && showWatcher && (
-                        <FeatureCard
-                          id="watcher"
-                          icon={watcherName.icon}
-                          name={watcherName.name}
-                          desc={t('features.dWatcher')}
-                          active={watcherEnabled}
-                          onClick={() => setWatcherEnabled(!watcherEnabled)}
-                        />
-                      )}
                       {category.id === 'app' && showLocaldev && (
                         <FeatureCard id="localdev" icon={localdevName.icon} name={localdevName.name} desc={t('features.dLocaldev')} onClick={() => openLocaldevTab()} />
                       )}

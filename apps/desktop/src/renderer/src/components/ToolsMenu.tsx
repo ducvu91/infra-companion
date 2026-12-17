@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { TOOLS, TOOL_CATEGORIES, openTool, splitMenuLabel } from '../lib/toolCatalog'
 import { useTabsStore } from '../stores/tabs'
 import { useUiStore, type AppModal } from '../stores/ui'
-import { useWatcherStore } from '../stores/watcher'
 import { useT, type I18nKey } from '../i18n'
 
 /**
@@ -48,8 +47,6 @@ export function ToolsMenu({
 }) {
   const t = useT()
   const setModal = useUiStore((s) => s.setModal)
-  const watcherEnabled = useWatcherStore((s) => s.enabled)
-  const setWatcherEnabled = useWatcherStore((s) => s.setEnabled)
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -68,8 +65,6 @@ export function ToolsMenu({
   const needle = query.trim().toLowerCase()
   const searching = needle !== ''
 
-  const watcherName = splitMenuLabel(t('menu.watcher'))
-
   const sections = useMemo(() => {
     const hit = (label: string): boolean => !searching || label.toLowerCase().includes(needle)
     // Không tìm kiếm → CHỈ nhóm `common` (menu là đường vào nhanh, không phải danh mục đầy đủ).
@@ -84,11 +79,10 @@ export function ToolsMenu({
     })).filter((section) => section.tools.length > 0)
   }, [needle, searching, t])
 
-  const showWatcher = !searching || watcherName.name.toLowerCase().includes(needle)
   const shownActions = actions.filter(
     (a) => !searching || `${t(a.labelKey)} ${a.keywords ?? ''}`.toLowerCase().includes(needle)
   )
-  const nothing = sections.length === 0 && !showWatcher && shownActions.length === 0
+  const nothing = sections.length === 0 && shownActions.length === 0
 
   if (!open) return null
 
@@ -136,27 +130,8 @@ export function ToolsMenu({
             {tools.map(({ tool, icon, name }) => (
               <MenuItem key={tool.id} icon={icon} label={name} onClick={() => pick(() => openTool(tool))} />
             ))}
-            {/* Watcher là TOGGLE chứ không mở gì — thuộc nhóm "cả fleet" cùng Monitoring */}
-            {category.id === 'fleet' && showWatcher && (
-              <MenuItem
-                icon={watcherName.icon}
-                label={`${watcherEnabled ? '✓ ' : ''}${watcherName.name}`}
-                active={watcherEnabled}
-                onClick={() => pick(() => setWatcherEnabled(!watcherEnabled))}
-              />
-            )}
           </div>
         ))}
-
-        {/* Watcher vẫn phải tìm thấy được khi nhóm 'fleet' bị lọc mất hoàn toàn */}
-        {showWatcher && !sections.some((s) => s.category.id === 'fleet') && (
-          <MenuItem
-            icon={watcherName.icon}
-            label={`${watcherEnabled ? '✓ ' : ''}${watcherName.name}`}
-            active={watcherEnabled}
-            onClick={() => pick(() => setWatcherEnabled(!watcherEnabled))}
-          />
-        )}
 
         {/* Hành động QUẢN LÝ danh bạ — khối riêng: chúng sửa dữ liệu, không phải mở công cụ.
             Trộn lẫn vào danh sách công cụ như bản cũ thì "Tạo group" nằm cạnh "Monitoring"
@@ -204,21 +179,17 @@ export function ToolsMenu({
 function MenuItem({
   icon,
   label,
-  active,
   className = '',
   onClick
 }: {
   readonly icon?: string
   readonly label: string
-  readonly active?: boolean
   readonly className?: string
   readonly onClick: () => void
 }) {
   return (
     <button
-      className={`hover:bg-hover hover:text-content flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs whitespace-nowrap ${
-        active ? 'text-accent-fg' : 'text-muted'
-      } ${className}`}
+      className={`text-muted hover:bg-hover hover:text-content flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs whitespace-nowrap ${className}`}
       onClick={onClick}
     >
       {icon && <span className="shrink-0 text-sm leading-none">{icon}</span>}

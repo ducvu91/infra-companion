@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import type { AuthType, HostDto, HostInput, HostProtocol, LoginStep, SerialPortInfo } from '@infra/shared'
+import { normalizeHostTags, type AuthType, type HostDto, type HostInput, type HostProtocol, type HostTestResult, type LoginStep, type SerialPortInfo } from '@infra/shared'
 import { useDataStore } from '../stores/data'
+import { errorMessage } from '../stores/toasts'
 import { envToText, textToEnv } from '../lib/env'
 import { Button, ConfirmModal, Modal, Select, TextArea, TextInput } from './ui'
 import { HeaderWave } from './HeaderWave'
@@ -9,6 +10,8 @@ import { PanelGlyph, type PanelGlyphId } from './workbench/PanelGlyph'
 import { Switch } from './SettingsParts'
 import { RevealSecretModal } from './RevealSecretModal'
 import { CopyIdModal } from './CopyIdModal'
+import { HostTestNote } from './HostTestNote'
+import { HostTagField, withDraftTag } from './HostTags'
 import { useT } from '../i18n'
 
 const NEW_GROUP = '__new__'
@@ -85,6 +88,9 @@ export function HostEditorModal({
   const [groupId, setGroupId] = useState(host?.groupId ?? defaultGroupId ?? '')
   const [newGroupName, setNewGroupName] = useState('')
   const [notes, setNotes] = useState(host?.notes ?? '')
+  const [tags, setTags] = useState<string[]>(() => normalizeHostTags(host?.tags))
+  /** Chữ đang gõ dở ở ô Nhãn — bấm Lưu thì cũng thành nhãn. */
+  const [tagDraft, setTagDraft] = useState('')
   const [jumpChain, setJumpChain] = useState<string[]>(host?.jumpChain ?? [])
   const [jumpToAdd, setJumpToAdd] = useState('')
   const [envText, setEnvText] = useState(envToText(host?.env ?? null))
@@ -108,6 +114,10 @@ export function HostEditorModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<HostTestResult | null>(null)
+  /** Tăng mỗi lần thử và mỗi lần sửa form: kết quả về muộn của thông tin CŨ thì bỏ. */
+  const testSeq = useRef(0)
 
   const hostLabel = (id: string): string => hosts.find((h) => h.id === id)?.label ?? t('host.deleted')
   const jumpCandidates = hosts.filter((h) => h.id !== host?.id && !jumpChain.includes(h.id))
@@ -157,38 +167,38 @@ export function HostEditorModal({
     if (Object.values(DEFAULT_PORT).includes(cur) || !port) setPort(String(DEFAULT_PORT[next]))
   }
 
-  const submit = async (): Promise<void> => {
+  // Sửa bất kỳ ô nào ảnh hưởng tới việc nối thì kết quả thử trước đó không còn đúng nữa → bỏ đi
+  useEffect(() => {
+    testSeq.current += 1
+    setTesting(false)
+    setTestResult(null)
+  }, [protocol, hostname, port, username, authType, password, clearPassword, keyId, secretRef, groupId, jumpChain, agentForward, loginSteps])
+
+  /** Kiểm form rồi dựng dữ liệu host (dùng chung cho Lưu và Thử kết nối). Sai thì báo lỗi và trả null. */
+  const buildInput = (finalGroupId: string | null): HostInput | null => {
+    const fail = (message: string): null => {
+      setError(message)
+      return null
+    }
     setError(null)
-    if (!hostname.trim()) return setError(isSerial ? t('host.errCom') : t('host.errHostname'))
+    if (!hostname.trim()) return fail(isSerial ? t('host.errCom') : t('host.errHostname'))
     const portNum = Number(port)
     if (isSerial) {
-      if (!Number.isInteger(portNum) || portNum < 50) return setError(t('host.errBaud'))
+      if (!Number.isInteger(portNum) || portNum < 50) return fail(t('host.errBaud'))
     } else if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65_535) {
-      return setError(t('host.errPort'))
+      return fail(t('host.errPort'))
     }
     // NEW_KEY = panel thêm key đang mở dở — nhắc hoàn tất thay vì lưu host với keyId sentinel
-    if (isSsh && usesKey && keyId === NEW_KEY) return setError(t('host.errKeyPending'))
-    if (isSsh && usesKey && !keyId) return setError(t('host.errKey'))
-    if (isSsh && authType === 'secret' && !secretRef.trim()) return setError(t('host.errSecret'))
+    if (isSsh && usesKey && keyId === NEW_KEY) return fail(t('host.errKeyPending'))
+    if (isSsh && usesKey && !keyId) return fail(t('host.errKey'))
+    if (isSsh && authType === 'secret' && !secretRef.trim()) return fail(t('host.errSecret'))
     // TOTP seed: chuẩn hoá (bỏ space/gạch/=, viết hoa) rồi validate base32 — duplicate tối giản
     // từ core (import @infra/core vào renderer kéo ssh2 vỡ bundle)
     const normalizedTotp = totpSecret.replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase()
-    if (isSsh && normalizedTotp && !/^[A-Z2-7]{8,}$/.test(normalizedTotp)) return setError(t('host.errTotp'))
-
-    setBusy(true)
-    let finalGroupId: string | null = groupId || null
-    if (groupId === NEW_GROUP) {
-      if (!newGroupName.trim()) {
-        setBusy(false)
-        return setError(t('host.errGroupName'))
-      }
-      const group = await saveGroup({ name: newGroupName.trim() })
-      if (!group) return setBusy(false)
-      finalGroupId = group.id
-    }
+    if (isSsh && normalizedTotp && !/^[A-Z2-7]{8,}$/.test(normalizedTotp)) return fail(t('host.errTotp'))
 
     const sshOnly = isSsh
-    const input: HostInput = {
+    return {
       id: isEdit ? host!.id : undefined,
       groupId: finalGroupId,
       protocol,
@@ -208,13 +218,46 @@ export function HostEditorModal({
       agentForward: sshOnly ? agentForward : false,
       tmux: sshOnly ? tmux : false,
       notes: notes.trim() || null,
+      tags: withDraftTag(tags, tagDraft),
       // undefined = giữ nguyên seed cũ; null = xoá; string = đặt mới (đã chuẩn hoá base32)
       totpSecret: sshOnly ? (clearTotp ? null : normalizedTotp || undefined) : null,
       loginSteps: sshOnly && loginSteps.filter((s) => s.send || s.secret).length > 0 ? loginSteps : null
     }
+  }
+
+  const submit = async (): Promise<void> => {
+    const input = buildInput(groupId && groupId !== NEW_GROUP ? groupId : null)
+    if (!input) return
+    setBusy(true)
+    if (groupId === NEW_GROUP) {
+      if (!newGroupName.trim()) {
+        setBusy(false)
+        return setError(t('host.errGroupName'))
+      }
+      const group = await saveGroup({ name: newGroupName.trim() })
+      if (!group) return setBusy(false)
+      input.groupId = group.id
+    }
     const ok = await saveHost(input)
     setBusy(false)
     if (ok) onClose()
+  }
+
+  /** Nối thử bằng thông tin đang gõ rồi đóng ngay; không lưu gì. Nhóm chưa tạo thì chưa có gì để kế thừa. */
+  const testConnection = async (): Promise<void> => {
+    const input = buildInput(groupId && groupId !== NEW_GROUP ? groupId : null)
+    if (!input) return
+    const seq = ++testSeq.current
+    setTesting(true)
+    setTestResult(null)
+    try {
+      const result = await window.infra.data.testHost(input)
+      if (seq === testSeq.current) setTestResult(result)
+    } catch (err) {
+      if (seq === testSeq.current) setTestResult({ ok: false, kind: 'login', ms: 0, via: [], loginSteps: 0, error: { code: 'other', detail: errorMessage(err) } })
+    } finally {
+      if (seq === testSeq.current) setTesting(false)
+    }
   }
 
   // ── Bố cục: menu trái chỉ tới từng khối, khối phụ gập/mở được ─────────────────────────────
@@ -345,8 +388,18 @@ export function HostEditorModal({
           {t('hostEd.vaultNote')}
         </span>
       )}
-      {error && <p className="text-danger min-w-0 flex-1 text-xs">{error}</p>}
+      {error ? <p className="text-danger min-w-0 grow basis-64 text-xs">{error}</p> : <HostTestNote testing={testing} result={testResult} port={port} />}
       <div className="ml-auto flex gap-2">
+        <button
+          type="button"
+          onClick={() => void testConnection()}
+          disabled={testing || busy}
+          title={t('hostTest.title')}
+          className="ui-tbtn border-accent/50 text-content hover:bg-hover flex items-center gap-1.5 rounded-lg border px-4 py-2 text-sm whitespace-nowrap disabled:cursor-default disabled:opacity-60"
+        >
+          <MonGlyph id="bolt" size={14} className={testing ? 'text-accent animate-pulse' : 'text-accent'} />
+          {testing ? t('hostTest.running') : t('hostTest.button')}
+        </button>
         <button
           type="button"
           onClick={onClose}
@@ -431,6 +484,10 @@ export function HostEditorModal({
                   <TextInput className="!rounded-lg" autoFocus value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} />
                 </Lbl>
               )}
+
+              <Lbl group label={t('hostTag.field')} className="md:col-span-2">
+                <HostTagField tags={tags} draft={tagDraft} groupId={groupId && groupId !== NEW_GROUP ? groupId : null} onChange={setTags} onDraft={setTagDraft} />
+              </Lbl>
 
               <Lbl label={t('host.protocol')} required className="md:col-span-2">
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label={t('host.protocol')}>
@@ -871,15 +928,29 @@ function Sect({
   )
 }
 
-function Lbl({ label, required, className = '', children }: { readonly label: string; readonly required?: boolean; readonly className?: string; readonly children: ReactNode }) {
+/** `group`: bên trong có nhiều nút — thẻ <label> sẽ bấm hộ nút đầu tiên khi người dùng bấm vào chữ hoặc chỗ trống. */
+function Lbl({
+  label,
+  required,
+  group = false,
+  className = '',
+  children
+}: {
+  readonly label: string
+  readonly required?: boolean
+  readonly group?: boolean
+  readonly className?: string
+  readonly children: ReactNode
+}) {
+  const Tag = group ? 'div' : 'label'
   return (
-    <label className={`block min-w-0 ${className}`}>
+    <Tag className={`block min-w-0 ${className}`} role={group ? 'group' : undefined} aria-label={group ? label : undefined}>
       <span className="text-muted mb-1 block text-xs font-medium">
         {label}
         {required && <span className="text-danger ml-0.5">*</span>}
       </span>
       {children}
-    </label>
+    </Tag>
   )
 }
 

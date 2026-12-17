@@ -14,6 +14,7 @@ import { useT } from '../i18n'
 import { useDataStore } from '../stores/data'
 import { useFavoritesStore } from '../stores/favorites'
 import { useWatcherStore } from '../stores/watcher'
+import { HostTagChips } from './HostTags'
 import { HostGlyph } from './icons'
 import { ServerStack } from './ServerStack'
 
@@ -348,7 +349,6 @@ export function HostPickerPopover({
               const chain = groupChain(groups, h.groupId)
               const leaf = chain.at(-1) ?? null
               const color = [...chain].reverse().find((g) => g.color)?.color ?? null
-              const prod = chain.some((g) => g.production)
               const user = h.username ?? [...chain].reverse().find((g) => g.username)?.username ?? null
               const port = h.port !== DEFAULT_PORT[h.protocol] && h.protocol !== 'serial' ? `:${h.port}` : ''
               const mark = marks.get(h.id)
@@ -399,9 +399,9 @@ export function HostPickerPopover({
                   {/* Nhãn: lý do khoá dòng đứng đầu và không bao giờ bị cắt; tên nhóm co lại trước */}
                   <span className="flex max-w-[52%] min-w-0 shrink-0 items-center justify-end gap-1 overflow-hidden">
                     {mark && <span className="hp-chip hp-chip-mark">{mark}</span>}
-                    {!compact && prod && !(leaf && leaf.name.trim().toLowerCase() === 'production') && (
-                      <span className="hp-chip hp-chip-prod shrink-0">{t('hosts.production')}</span>
-                    )}
+                    {/* Nhóm đã tên "Production" thì chip nhóm nói đủ, không nhắc lại phần kế thừa. Khung hẹp
+                        không có chip nhóm nên luôn hiện, bản viết tắt. */}
+                    <HostTagChips host={h} inherited={compact || leaf?.name.trim().toLowerCase() !== 'production'} short={compact} max={compact ? 1 : 2} />
                     {!compact && h.protocol !== 'ssh' && <span className="hp-chip shrink-0">{h.protocol.toUpperCase()}</span>}
                     {!compact && leaf && <GroupChip group={leaf} color={color} />}
                   </span>

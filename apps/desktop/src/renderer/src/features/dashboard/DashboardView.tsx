@@ -819,8 +819,8 @@ function TerminalGlyph() {
 /**
  * Nhãn tình trạng ở đầu trang. Ba mức, và chỉ nói điều app THẬT SỰ biết:
  * - có mục "Cần chú ý" → đỏ kèm số mục (chi tiết là dải ngay bên dưới đầu trang);
- * - không có mục nào + đang bật Theo dõi uptime → "Hệ thống ổn định";
- * - không có mục nào nhưng Theo dõi uptime TẮT → "Không có cảnh báo": app không biết máy nào đã
+ * - không có mục nào + đang bật Kiểm tra kết nối server → "Hệ thống ổn định";
+ * - không có mục nào nhưng Kiểm tra kết nối server TẮT → "Không có cảnh báo": app không biết máy nào đã
  *   ngừng trả lời, nên không được nói là "ổn định".
  * Đường nhịp tim là ICON, không phải biểu đồ — đằng sau nó không có số liệu nào.
  */

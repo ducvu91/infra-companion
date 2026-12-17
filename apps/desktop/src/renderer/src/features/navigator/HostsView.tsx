@@ -12,6 +12,7 @@ import { GroupMenuButton } from '../../components/GroupMenuButton'
 import { CopyIcon, FolderIcon, NoteIcon, PencilIcon, SplitIcon, StarIcon } from '../../components/icons'
 import { GroupEditorModal } from '../../components/GroupEditorModal'
 import { HostEditorModal } from '../../components/HostEditorModal'
+import { HostTagChips } from '../../components/HostTags'
 import { NotesModal } from '../../components/NotesModal'
 import { useT } from '../../i18n'
 
@@ -629,6 +630,7 @@ function HostRow({
           {host.jumpChain?.length ? (
             <span className="text-warning/80 shrink-0 text-[9px]">⛓{host.jumpChain.length}</span>
           ) : null}
+          <HostTagChips host={host} inherited={false} max={2} />
         </div>
         <div className="text-subtle truncate font-mono text-[10px]">
           {host.username ? `${host.username}@` : ''}

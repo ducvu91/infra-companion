@@ -15,6 +15,8 @@ export const IPC = {
   HOSTS_LIST: 'hosts:list',
   HOSTS_SAVE: 'hosts:save',
   HOSTS_DELETE: 'hosts:delete',
+  HOSTS_TEST: 'hosts:test',
+  HOSTS_TAG: 'hosts:tag',
 
   KEYS_LIST: 'keys:list',
   KEYS_GENERATE: 'keys:generate',
@@ -308,6 +310,7 @@ export const IPC = {
   LOG_REPORT_LOAD: 'log-report:load',
   LOG_REPORT_SAVE_AI: 'log-report:save-ai',
   LOG_REPORT_DELETE: 'log-report:delete',
+  LOG_REPORT_EXPORT: 'log-report:export',
   /** F36/F37 — chẩn đoán chỉ-đọc trên host: đĩa đầy ở đâu, máy nào cần vá gì. */
   DIAG_DISK: 'diag:disk',
   DIAG_DISK_FILES: 'diag:diskFiles',

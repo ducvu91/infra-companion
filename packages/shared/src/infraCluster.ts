@@ -1,3 +1,4 @@
+import { PRODUCTION_TAG, normalizeHostTags } from './hostTags'
 import {
   mapEdgeTone,
   type InfraGraph,
@@ -97,6 +98,7 @@ export function hostRoles(services: ReadonlyArray<Pick<MapService, 'name' | 'por
 
 const STAGING_RE = /(^|[^a-z])(stg|stage|staging|dev|develop|development|test|testing|uat|qa|sandbox|preprod|pre-prod)([^a-z]|$)/i
 const PROD_RE = /(^|[^a-z])(prod|production|prd|live)([^a-z]|$)/i
+const STAGING_TAGS: ReadonlySet<string> = new Set(['staging', 'development', 'test'])
 
 export interface ClusterGroup {
   id: string
@@ -108,8 +110,13 @@ export interface ClusterGroup {
 /**
  * Môi trường đoán từ tên host + tên các nhóm chứa nó + cờ "production" của nhóm. Tên staging thắng
  * cờ production: nhóm "Production" chứa thư mục con "staging" là chuyện có thật.
+ *
+ * Nhãn user tự gắn lên host (`tags`) thắng mọi phần đoán.
  */
-export function detectEnv(label: string, groupId: string | null, groups: ReadonlyArray<ClusterGroup>): MapEnv {
+export function detectEnv(label: string, groupId: string | null, groups: ReadonlyArray<ClusterGroup>, tags?: readonly string[]): MapEnv {
+  const own = normalizeHostTags(tags)
+  if (own.includes(PRODUCTION_TAG)) return 'prod'
+  if (own.some((tag) => STAGING_TAGS.has(tag))) return 'staging'
   const byId = new Map(groups.map((g) => [g.id, g]))
   const chain: ClusterGroup[] = []
   let cur = groupId ? byId.get(groupId) : undefined
@@ -199,6 +206,8 @@ export interface ClusterInput {
   edits?: MapClusterEdits
   /** Màu một đường (renderer truyền vào để tính cả trạng thái host đích). Mặc định: coi đích ổn. */
   toneOf?: (e: MapEdge) => MapEdgeTone
+  /** Nhãn user gắn trên host, để biết môi trường mà không phải đoán theo tên. */
+  tagsOf?: (hostId: string) => readonly string[] | undefined
 }
 
 /** Loại cạnh gộp vào cụm: phụ thuộc của service. Jump/tunnel là đường quản trị, vào sơ đồ cụm chỉ thêm rối. */
@@ -314,7 +323,7 @@ export function clusterInfraGraph(graph: InfraGraph, input: ClusterInput = {}): 
   for (const n of graph.nodes) {
     if (n.kind !== 'host') continue
     const roles = rolesOf.get(n.id) ?? []
-    const env = detectEnv(n.label, n.groupId, groups)
+    const env = detectEnv(n.label, n.groupId, groups, n.hostId ? input.tagsOf?.(n.hostId) : undefined)
     const lane = laneOfRoles(roles, callsData.has(n.id))
     facts.set(n.id, { node: n, env, roles, lane, key: `${n.groupId ?? '-'}.${env}.${roles.join('-') || 'none'}` })
   }

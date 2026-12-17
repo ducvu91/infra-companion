@@ -24,6 +24,7 @@ import {
   parseDockerPorts,
   rememberDockerPresence,
   stripDockerHealth,
+  isProductionHost,
   type ComposeCommandKind,
   type ComposeProject,
   type DockerActionDto,
@@ -530,20 +531,7 @@ export function DockerPage({ active = true }: { active?: boolean }) {
   const topoItems: TopoItem[] = projects.map((p) => ({ key: keyOf(p), name: nameOf(p), color: colorOf(keyOf(p)), standalone: p.project === null, p }))
   const curProj = projects.find((p) => keyOf(p) === projKey) ?? (projClosed ? null : (projects[0] ?? null))
 
-  // Cờ production kế thừa qua chuỗi group — chỉ cần MỘT nhóm trên đường lên gốc bật là tính
-  const isProduction = ((): boolean => {
-    const byId = new Map(groups.map((g) => [g.id, g]))
-    const seen = new Set<string>()
-    let current = host?.groupId ?? null
-    while (current && !seen.has(current)) {
-      seen.add(current)
-      const group = byId.get(current)
-      if (!group) break
-      if (group.production) return true
-      current = group.parentId
-    }
-    return false
-  })()
+  const isProduction = host ? isProductionHost(host, groups) : false
   const groupName = (groupId: string | null): string => groups.find((g) => g.id === groupId)?.name ?? ''
 
   // ───────── hành động ─────────

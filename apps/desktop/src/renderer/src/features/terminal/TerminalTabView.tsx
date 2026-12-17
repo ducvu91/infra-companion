@@ -14,6 +14,7 @@ import { useSettingsStore, PANE_LAYOUTS, type PaneLayout } from '../../stores/se
 import { hostColor, paneHostId } from '../../lib/groupColor'
 import { useT } from '../../i18n'
 import { LayoutGlyph } from '../../components/LayoutGlyph'
+import { HostTagChips } from '../../components/HostTags'
 import { TerminalPane } from './TerminalPane'
 import { ConnectingScreen } from './ConnectingScreen'
 import { TermGlyph } from './TermGlyph'
@@ -27,6 +28,13 @@ function statusDot(status: string): string {
   if (status === 'connected') return 'bg-success'
   if (status === 'exited') return 'bg-danger'
   return 'bg-warning animate-pulse'
+}
+
+/** Nhãn của host mà pane đang nối tới: gõ lệnh ở đâu thì phải thấy đó là production hay staging. */
+function PaneTags({ pane, short = true }: { readonly pane: Pane | undefined; readonly short?: boolean }) {
+  const id = paneHostId(pane)
+  const host = useDataStore((s) => (id ? s.hosts.find((h) => h.id === id) : undefined))
+  return host ? <HostTagChips host={host} short={short} max={2} /> : null
 }
 
 /** Vị trí (grid-column/grid-row) của 1 pane, undefined = để grid tự xếp. */
@@ -460,6 +468,8 @@ export function TerminalTabView({ tab, active }: { tab: AppTab; active: boolean 
           {activeRecording ? t('tabs.recording') : t('tabs.record')}
         </button>
         {multi && <span className="text-subtle">{t('tabs.panes', { n: count })}</span>}
+        {/* Chia pane có thanh tiêu đề thì nhãn nằm ở từng pane; còn lại hiện nhãn của pane đang gõ */}
+        {(!multi || (paneFrame !== 'bar' && paneFrame !== 'mac')) && <PaneTags pane={activePane} short={false} />}
         {tab.broadcast && multi && (
           <span className="text-warning">{t('tabs.broadcastHint', { n: count })}</span>
         )}
@@ -547,9 +557,11 @@ export function TerminalTabView({ tab, active }: { tab: AppTab; active: boolean 
                   style={color ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined}
                 >
                   <span className={`size-1.5 shrink-0 rounded-full ${statusDot(pane.status)}`} />
-                  <span className="min-w-0 flex-1 truncate" title={pane.subtitle ?? pane.title}>
+                  <span className="min-w-0 truncate" title={pane.subtitle ?? pane.title}>
                     {pane.title}
                   </span>
+                  <PaneTags pane={pane} />
+                  <span className="flex-1" />
                   <button
                     className="text-subtle hover:bg-edge-strong hover:text-content rounded px-1 leading-none"
                     title={t('tabs.paneMenu')}
@@ -588,8 +600,9 @@ export function TerminalTabView({ tab, active }: { tab: AppTab; active: boolean 
                   >
                     <span className="opacity-0 group-hover/close:opacity-100">✕</span>
                   </button>
-                  <span className="min-w-0 flex-1 truncate text-center" title={pane.subtitle ?? pane.title}>
-                    {pane.title}
+                  <span className="flex min-w-0 flex-1 items-center justify-center gap-1.5" title={pane.subtitle ?? pane.title}>
+                    <span className="truncate">{pane.title}</span>
+                    <PaneTags pane={pane} />
                   </span>
                   <button
                     className="text-subtle hover:bg-edge-strong hover:text-content rounded px-1 leading-none"
