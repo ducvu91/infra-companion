@@ -58,6 +58,21 @@ export function armSignFor(metaVersion: string): 1 | -1 {
  */
 export const VRM_WIDTH_MARGIN = 2.2
 
+/** Tâm thẻ nhân vật (nơi người đứng) phải cách mép cửa sổ ít nhất chừng này px. */
+export const VRM_CENTER_MARGIN = 40
+
+/**
+ * Giữ TÂM thẻ trong cửa sổ theo chiều ngang; lề trong suốt hai bên được phép tràn ra ngoài.
+ *
+ * Dùng cho cả lúc kéo lẫn lúc đặt lại vị trí đã lưu: vị trí lưu ở cửa sổ lớn mà mở ở cửa sổ nhỏ, hay
+ * nhân vật được phóng to hơn trước, thì cùng một `left` có thể đưa người ra hẳn ngoài màn hình —
+ * không thấy đâu để mà kéo lại.
+ */
+export function clampVrmLeft(left: number, cardWidth: number, viewportW: number): number {
+  const half = cardWidth / 2
+  return Math.min(Math.max(left, VRM_CENTER_MARGIN - half), viewportW - VRM_CENTER_MARGIN - half)
+}
+
 /**
  * Chỗ đặt bảng cài đặt nổi cạnh nhân vật (`VrmMiniPanel`).
  *

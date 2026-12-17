@@ -11,6 +11,7 @@ import {
   summarizeResults
 } from '@infra/core'
 import { IPC, type HttpCheckDto, type HttpCheckInput, type HttpCheckResultDto, type HttpCheckSummaryDto } from '@infra/shared'
+import { openMainWindow } from '../mainWindow'
 import { recordEvent } from './events'
 import { postWebhook, readMonitorSettings } from './monitorSettings'
 
@@ -95,14 +96,7 @@ function notify(check: HttpCheckDto, kind: 'alert' | 'recover', reason: string |
   const settings = readMonitorSettings()
   if (kind === 'alert' && settings.osNotify && Notification.isSupported()) {
     const n = new Notification({ title: 'Infra Companion — theo dõi URL', body: text })
-    n.on('click', () => {
-      const win = BrowserWindow.getAllWindows()[0]
-      if (win) {
-        if (win.isMinimized()) win.restore()
-        win.show()
-        win.focus()
-      }
-    })
+    n.on('click', openMainWindow)
     n.show()
   }
   if (settings.webhookUrl) {

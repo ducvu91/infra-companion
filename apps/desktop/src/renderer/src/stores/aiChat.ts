@@ -69,6 +69,11 @@ interface AiChatState {
   send: (text: string) => Promise<void>
   stop: () => void
   newChat: () => void
+  /**
+   * Mở cuộc trò chuyện MỚI bắt đầu bằng các tin cho sẵn (vd báo cáo log + câu trả lời AI đã có, xem
+   * `logReportChatSeed`) rồi trả id của nó. Gửi câu hỏi tiếp theo bằng `send` như thường.
+   */
+  startChat: (messages: AiChatMessageDto[], pinnedHostIds: string[]) => string
   openChat: (id: string) => Promise<void>
   openDiagnosis: (id: string) => Promise<void>
   deleteChat: (id: string) => Promise<void>
@@ -166,6 +171,13 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
     newChat: () => {
       get().stop()
       set({ chatId: newId(), messages: [], live: null, running: false, pinnedHostIds: [] })
+    },
+
+    startChat: (messages, pinnedHostIds) => {
+      get().stop()
+      const chatId = newId()
+      set({ chatId, messages, live: null, running: false, pinnedHostIds })
+      return chatId
     },
 
     openChat: async (id) => {

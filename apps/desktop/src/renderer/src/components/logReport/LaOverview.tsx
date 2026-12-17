@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { logSourceLabel, overallSeverity, splitLogAiAnswer, type AccessReport, type ErrorReport, type LogFinding, type LogReportDto } from '@infra/shared'
-import { useT } from '../../i18n'
+import { useT, type I18nKey } from '../../i18n'
 import { useSettingsStore } from '../../stores/settings'
+import { useDataStore } from '../../stores/data'
 import { useLogReportStore } from '../../stores/logReport'
+import { useToastsStore } from '../../stores/toasts'
 import { MiniMarkdown } from '../../lib/miniMarkdown'
-import { Button } from '../ui'
+import { Button, TextInput } from '../ui'
 import { DIcon } from '../docker/DockerArt'
 import { Card, StatTile } from '../replication/ReplParts'
 import { fmtBytes } from '../replication/replFormat'
 import { Donut, ShareBar, StackedBars, type ChartMark } from './LaCharts'
 import { AccessSourcesTable, CommandBlock, ErrorSourcesTable, FindingCard, SevBadge } from './LaParts'
 import { SEV_COLOR, SEV_KEY, deltaPct, findingRec, findingTitle, fmtCompact, fmtDelta, fmtN, fmtPct, LEVEL_COLOR } from './laFormat'
+import { fmtRunTime } from './LaHistory'
 import type { LaTab } from './LogReportPage'
 
 const LANG_NAME: Record<string, string> = { vi: 'Vietnamese', en: 'English', ja: 'Japanese' }
@@ -321,6 +324,7 @@ function AiCard({ dto, analysis, hasFix }: { readonly dto: LogReportDto; readonl
           </div>
         </div>
       )}
+      {ai?.text && !ai.loading && <FollowUp dto={dto} />}
       {ai?.text && (
         <div className="mt-2 flex items-center justify-end gap-3">
           {ai.truncated && <span className="text-warning mr-auto text-[11px]">{t('la.ai.truncated')}</span>}
@@ -330,6 +334,47 @@ function AiCard({ dto, analysis, hasFix }: { readonly dto: LogReportDto; readonl
         </div>
       )}
     </Card>
+  )
+}
+
+/**
+ * Hỏi tiếp câu trả lời AI. Câu trả lời của câu hỏi tiếp hiện ở khung Trợ lý AI (cột bên phải) chứ
+ * không chen vào thẻ này: ở đó AI gọi được công cụ — chạy lệnh chỉ-đọc trên chính host này để kiểm
+ * tra điều nó vừa đoán từ số tổng — và cuộc trò chuyện được lưu vào lịch sử như mọi cuộc khác.
+ */
+function FollowUp({ dto }: { readonly dto: LogReportDto }) {
+  const t = useT()
+  const followUp = useLogReportStore((s) => s.followUp)
+  const hostLabel = useDataStore((s) => s.hosts.find((h) => h.id === dto.hostId)?.label ?? '')
+  const [question, setQuestion] = useState('')
+  const submit = (e: React.FormEvent): void => {
+    e.preventDefault()
+    const result = followUp(question, {
+      askText: (host) => t('la.ai.followSeed', { host }),
+      fixHeading: t('la.ai.fixTitle'),
+      range: t(`la.range.${dto.range}` as I18nKey),
+      time: fmtRunTime(dto.finishedAt)
+    })
+    if (result === 'busy') useToastsStore.getState().push(t('la.ai.followBusy'), 'info')
+    if (result === 'sent') setQuestion('')
+  }
+  return (
+    <form className="la-follow mt-3 grid grid-cols-[minmax(0,1fr)] gap-1" onSubmit={submit}>
+      <div className="flex items-center gap-2">
+        <TextInput
+          className="!text-xs"
+          value={question}
+          maxLength={2000}
+          placeholder={t('la.ai.followPh')}
+          aria-label={t('la.ai.followPh')}
+          onChange={(e) => setQuestion(e.target.value)}
+        />
+        <Button type="submit" variant="primary" className="shrink-0 !text-xs" disabled={!question.trim()}>
+          {t('la.ai.followSend')}
+        </Button>
+      </div>
+      <p className="text-subtle text-[10.5px] leading-snug">{t('la.ai.followNote', { host: hostLabel })}</p>
+    </form>
   )
 }
 

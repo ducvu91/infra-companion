@@ -588,6 +588,10 @@ export const IPC = {
   VRM_OVERLAY_OPEN: 'vrm:overlay-open',
   VRM_OVERLAY_HOLD: 'vrm:overlay-hold',
   VRM_OVERLAY_RELEASE: 'vrm:overlay-release',
+  /** Main → cửa sổ nhân vật ngoài desktop: vẽ tiếp / ngừng vẽ / gỡ hẳn cảnh 3D (`VrmOverlayStage`). */
+  VRM_OVERLAY_STAGE: 'vrm:overlay-stage',
+  /** Main → cửa sổ chính: `true` = ở khay đủ lâu, gỡ nhân vật 3D để trả GPU; `false` = dựng lại. */
+  VRM_PARK: 'vrm:park',
   /**
    * MCP server của app (F50): cổng HTTP loopback cho AI bên ngoài gọi vào. GET trả cấu hình +
    * trạng thái thật của cổng; mọi lệnh đổi cấu hình trả lại đúng cặp đó. Token chỉ rời main đúng

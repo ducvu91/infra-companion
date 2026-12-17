@@ -276,12 +276,20 @@ export function useVrmMotion(stage: VrmStage | null, enabled: boolean): VrmMotio
     }
   }, [])
 
-  // Panel đóng giữa lúc đang chạy clip → dọn hẹn giờ, không để nó nổ vào một stage đã biến mất
+  /**
+   * Sân khấu bị gỡ (panel đóng, đổi model, app ở khay lâu) giữa lúc đang chạy clip → dọn hẹn giờ và
+   * quên clip đó đi. Sân khấu mới không chạy gì cả: giữ `playing` cũ là đi dạo, ló ra chào và clip
+   * lúc rảnh đều tưởng đang bận và đứng chờ mãi (clip lặp và lượt đi bộ không có hẹn giờ kết thúc).
+   */
   useEffect(
     () => () => {
       if (stopTimer.current !== null) clearTimeout(stopTimer.current)
+      stopTimer.current = null
+      current.current = null
+      walking.current = false
+      setPlaying(null)
     },
-    []
+    [stage]
   )
 
   return { installed, clips: VRM_MOTIONS, downloading, download, play, playById, stop, playing, started, walk, isWalking, currentRole }

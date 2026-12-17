@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { BrowserWindow, ipcMain, screen } from 'electron'
-import { IPC, type AppEventDto } from '@infra/shared'
+import { createIdleRelease, IPC, VRM_RELEASE, type AppEventDto, type VrmOverlayStage } from '@infra/shared'
 import { readSettings } from './ipc/vrm'
 
 /**
@@ -13,8 +13,10 @@ import { readSettings } from './ipc/vrm'
  * bong bóng thoại + preload sẵn có; cửa sổ này chỉ dựng model và nói, main quyết định hiện/ẩn.
  *
  * Vòng đời: tạo LƯỜI ở thông báo đầu tiên lúc app đang ẩn — không phải lúc ẩn: user thu app vào
- * khay cả ngày không có cảnh báo thì không tốn một context WebGL nào. Sau đó GIỮ và chỉ ẩn/hiện
- * (nạp model 40 MB mất vài giây, không nạp lại mỗi lần). Huỷ khi cửa sổ chính đóng thật.
+ * khay cả ngày không có cảnh báo thì không tốn một context WebGL nào. Ẩn đi thì NGỪNG VẼ ngay
+ * (`backgroundThrottling: false` khiến trang ẩn vẫn vẽ đều nếu không ai bảo dừng), giữ thêm vài phút
+ * cho đợt cảnh báo kế tiếp hiện được liền, rồi gỡ cảnh 3D và đóng hẳn (`retireOverlay`). Cảnh báo sau đó
+ * dựng lại từ đầu như lần đầu tiên. Cửa sổ chính đóng thật thì huỷ luôn.
  *
  * `focusable: false`: hiện lên không cướp focus khỏi thứ user đang gõ ở app khác — một cảnh báo
  * làm mất chữ đang gõ là lý do để tắt tính năng ngay. Click chuột vẫn nhận được bình thường.
@@ -43,6 +45,44 @@ let ready = false
 let pending: AppEventDto[] = []
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 let held = false
+/** Cửa sổ đã thôi dùng, đang chờ renderer gỡ xong cảnh 3D để đóng. */
+const retiring = new Set<BrowserWindow>()
+/** Ẩn đủ lâu mà không có cảnh báo mới → đóng hẳn. */
+const rest = createIdleRelease({ afterMs: VRM_RELEASE.overlayMs, onRelease: retireOverlay })
+
+function tellStage(w: BrowserWindow, cmd: VrmOverlayStage): void {
+  if (!w.isDestroyed()) w.webContents.send(IPC.VRM_OVERLAY_STAGE, cmd)
+}
+
+/** Cửa sổ đang ẩn: ngừng vẽ và bắt đầu đếm giờ đóng. */
+function sleep(w: BrowserWindow): void {
+  tellStage(w, 'pause')
+  rest.hidden()
+}
+
+/**
+ * Thôi dùng cửa sổ này: gỡ cảnh 3D TRƯỚC, đóng sau. Đóng thẳng thì tiến trình GPU giữ lại hơn 130 MB.
+ * Gọi khi ẩn đủ lâu không có cảnh báo mới, và khi cửa sổ chính hiện lại (nó có nhân vật riêng).
+ *
+ * Nhả `win` ngay chứ không đợi đóng xong: cảnh báo tới đúng lúc này thì dựng cửa sổ mới, không gửi
+ * vào cửa sổ sắp chết.
+ */
+export function retireOverlay(): void {
+  const w = win
+  win = null
+  ready = false
+  pending = []
+  held = false
+  clearHide()
+  rest.cancel()
+  if (!w || w.isDestroyed()) return
+  if (w.isVisible()) w.hide()
+  retiring.add(w)
+  tellStage(w, 'dispose')
+  setTimeout(() => {
+    if (!w.isDestroyed()) w.destroy()
+  }, VRM_RELEASE.overlayDisposeMs)
+}
 
 /** Cửa sổ chính đang KHÔNG hiện với user: đã ẩn vào khay hoặc thu nhỏ xuống taskbar. */
 function mainHidden(): boolean {
@@ -77,15 +117,23 @@ function armHide(ms: number): void {
   }, ms)
 }
 
-/** Ẩn (không huỷ) — gọi khi cửa sổ chính hiện lại, khi user bấm vào nhân vật, hoặc hết giờ. */
-export function hideOverlay(): void {
+/** Ẩn (không huỷ) — gọi khi user bấm vào nhân vật, hoặc hết giờ. */
+function hideOverlay(): void {
   clearHide()
-  if (win && !win.isDestroyed() && win.isVisible()) win.hide()
+  // Ẩn ngay dưới con trỏ (user vừa bấm vào) thì không có `pointerleave` nào tới: giữ cờ này là lần
+  // hiện sau không bao giờ tự ẩn
+  held = false
+  if (!win || win.isDestroyed()) return
+  if (win.isVisible()) win.hide()
+  // Đang dựng dở thì để dựng xong, `READY` sẽ quyết
+  if (ready) sleep(win)
 }
 
 /** Đẩy các thông báo đang chờ sang renderer rồi hiện cửa sổ (không cướp focus). */
 function flush(): void {
   if (!win || win.isDestroyed() || !ready) return
+  rest.shown()
+  tellStage(win, 'run')
   for (const ev of pending) win.webContents.send(IPC.VRM_OVERLAY_EVENT, ev)
   pending = []
   if (!win.isVisible()) {
@@ -145,6 +193,10 @@ function create(d: OverlayDeps): BrowserWindow {
     if (!w.isDestroyed()) w.destroy()
   })
   w.on('closed', () => {
+    retiring.delete(w)
+    // Cửa sổ cũ đóng muộn (xem `retireOverlay`) thì không được xoá trạng thái của cửa sổ mới
+    if (win !== w) return
+    rest.cancel()
     win = null
     ready = false
     pending = []
@@ -153,6 +205,8 @@ function create(d: OverlayDeps): BrowserWindow {
   })
   place(w)
   d.loadRenderer(w, 'vrm-overlay')
+  // Đếm từ lúc dựng: nạp hỏng thì không bao giờ có `READY`, cửa sổ vô hình đó cũng phải được đóng
+  rest.hidden()
   return w
 }
 
@@ -210,7 +264,10 @@ export function initOverlay(d: OverlayDeps): void {
     ready = true
     // Nạp xong mà user đã mở app lên rồi → bỏ hàng đợi, cửa sổ chính đã tự nói những cái đó
     if (mainHidden()) flush()
-    else pending = []
+    else {
+      pending = []
+      sleep(win)
+    }
   })
   ipcMain.on(IPC.VRM_OVERLAY_OPEN, () => {
     hideOverlay()
@@ -231,6 +288,9 @@ export function destroyOverlay(): void {
   clearHide()
   pending = []
   ready = false
+  rest.cancel()
   if (win && !win.isDestroyed()) win.destroy()
   win = null
+  // Đang chờ gỡ cảnh 3D mà app đóng → khỏi chờ, kẻo cửa sổ vô hình giữ app sống thêm
+  for (const w of [...retiring]) if (!w.isDestroyed()) w.destroy()
 }

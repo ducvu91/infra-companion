@@ -154,6 +154,11 @@ export interface VrmStage {
   /** Gọi khi kích thước khung đổi (kéo grip resize / bấm ⛶). */
   resize(width: number, height: number): void
   setFpsCap(cap: FpsCap): void
+  /**
+   * Ngừng / chạy lại vòng vẽ, giữ nguyên mọi tài nguyên. Cho cửa sổ ẩn mà Chromium vẫn gọi rAF
+   * (`backgroundThrottling: false`); cửa sổ thường thì ẩn đi là rAF tự đứng, không cần gọi.
+   */
+  setPaused(on: boolean): void
   setSpringBones(on: boolean): void
   /**
    * Tỉ lệ ngang/dọc THẬT của model (bề ngang ÷ chiều cao), đo sau khi đã hạ tay.
@@ -712,6 +717,8 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
   let springOn = opts.springBones
   let frameMs = 1000 / opts.fpsCap
   let raf = 0
+  let paused = false
+  let disposed = false
   let last = performance.now()
   let acc = 0
   const clock = new THREE.Clock()
@@ -2170,6 +2177,18 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
     setFpsCap(cap) {
       frameMs = 1000 / cap
     },
+    setPaused(on) {
+      if (disposed || paused === on) return
+      paused = on
+      if (on) {
+        cancelAnimationFrame(raf)
+        return
+      }
+      // Bỏ khoảng đã ngừng khỏi đồng hồ: `dt` cả phút ở frame đầu làm tóc/váy và tay văng đi
+      clock.getDelta()
+      last = performance.now()
+      raf = requestAnimationFrame(tick)
+    },
     gaitSpeed() {
       return gait
     },
@@ -2407,6 +2426,7 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
       }
     },
     dispose() {
+      disposed = true
       cancelAnimationFrame(raf)
       mixer?.stopAllAction()
       mixer = null

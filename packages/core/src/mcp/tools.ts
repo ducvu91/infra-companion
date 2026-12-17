@@ -207,12 +207,20 @@ const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g
 
 /** Xoá địa chỉ khỏi một chuỗi sắp trả cho AI (thông báo lỗi kết nối, tiêu đề sự kiện…). */
 export function scrubAddresses(text: string, hostnames: readonly string[]): string {
+  return scrubHostnames(text, hostnames).replaceAll(IPV4, '[address]')
+}
+
+/**
+ * Chỉ xoá địa chỉ của các host đã lưu, GIỮ mọi IPv4 khác. Dùng cho chỗ mà IP lạ chính là thứ cần
+ * hỏi (báo cáo log: IP khách), còn địa chỉ máy của mình thì AI vẫn không cần biết.
+ */
+export function scrubHostnames(text: string, hostnames: readonly string[]): string {
   let out = text
   // Dài trước ngắn sau, để `app-01.example.com` không bị `app-01` cắt đôi
   for (const hostname of [...hostnames].sort((a, b) => b.length - a.length)) {
     if (hostname.length >= 4) out = out.replaceAll(hostname, '[address]')
   }
-  return out.replaceAll(IPV4, '[address]')
+  return out
 }
 
 function num(value: unknown): number | undefined {

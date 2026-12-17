@@ -3200,6 +3200,8 @@ export interface InfraApi {
     downloadMotions(): Promise<{ ok: boolean; installed: string[]; failed: string[] }>
     /** Đọc bytes một clip đã tải — renderer không đọc đĩa được. */
     readMotion(id: string): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; reason: string }>
+    /** App ở khay đủ lâu → `true`: gỡ nhân vật 3D để trả GPU. Cửa sổ hiện lại → `false`: dựng lại. */
+    onPark(cb: (parked: boolean) => void): () => void
   }
   /**
    * Cửa sổ nhân vật NGOÀI desktop (app đang ở khay / thu nhỏ). Chỉ renderer route `#vrm-overlay`
@@ -3214,6 +3216,8 @@ export interface InfraApi {
     hold(): void
     release(): void
     onEvent(cb: (ev: AppEventDto) => void): () => void
+    /** Cửa sổ vừa ẩn / sắp hiện / sắp đóng hẳn → ngừng vẽ, vẽ tiếp, gỡ cảnh 3D. */
+    onStage(cb: (cmd: import('./vrmRelease').VrmOverlayStage) => void): () => void
   }
   ai: {
     getConfig(): Promise<AiConfigDto | null>

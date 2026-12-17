@@ -33,6 +33,7 @@ import { getLatestSample } from './monitor'
 import { askRenderer } from './prompts'
 import type { SetupMcpExtension } from './setup'
 import { getVault } from './vault'
+import { revealWindow } from '../mainWindow'
 
 /**
  * MCP server của app (F50) — phần main: giữ cấu hình, mở/đóng cổng, và nối bộ tool thuần ở
@@ -199,7 +200,7 @@ export function registerMcpIpc(mainWindow: () => BrowserWindow | null, setup?: S
       // chỗ khác không được rơi vào hộp hỏi.
       const win = getMainWindow()
       if (win && !win.isDestroyed()) {
-        if (win.isMinimized()) win.restore()
+        if (win.isMinimized()) revealWindow(win, { focus: false })
         win.flashFrame(true)
       }
       try {

@@ -12,6 +12,14 @@ const resultOf = (m: AiChatMessageDto | undefined, step = 0): string | undefined
   m?.role === 'assistant' ? m.steps[step]?.calls[0]?.result : undefined
 
 describe('compactForModel', () => {
+  it('báo cáo log đính kèm được tính vào ngân sách', () => {
+    const seed: AiChatMessageDto = { role: 'user', text: 'a', ts: 1, context: { logReport: { title: '', brief: 'x'.repeat(900) } } }
+    const out = compactForModel([seed, user('b'.repeat(100))], 500)
+    // Quá ngân sách chỉ vì bản tóm tắt → tin mở đầu bị bỏ, câu đang hỏi giữ nguyên
+    expect(out).toHaveLength(1)
+    expect(out[0]).toEqual(user('b'.repeat(100)))
+  })
+
   it('vừa ngân sách → giữ nguyên', () => {
     const messages = [user('a'), answer('x'.repeat(100)), user('b')]
     expect(compactForModel(messages, 1000)).toEqual(messages)

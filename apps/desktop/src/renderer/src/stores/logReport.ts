@@ -4,6 +4,7 @@ import {
   applyProgressEvent,
   defaultLogSelection,
   logReportBrief,
+  logReportChatSeed,
   newRunProgress,
   LOG_RANGES,
   type LogDetectResult,
@@ -15,6 +16,9 @@ import {
   type LogReportDto,
   type LogRunProgress
 } from '@infra/shared'
+import { useAiChatStore } from './aiChat'
+import { useDataStore } from './data'
+import { useUiStore } from './ui'
 
 /**
  * Trang Phân tích log. Báo cáo giữ trong bộ nhớ theo từng host (đổi qua máy khác rồi quay lại
@@ -89,6 +93,11 @@ interface LogReportState {
   ai: Record<string, LogAiState>
   /** Các lần chạy đã lưu theo máy (undefined = chưa tải). */
   history: Record<string, LogHistoryItem[]>
+  /**
+   * Cuộc trò chuyện "hỏi tiếp" đã mở cho từng lần chạy (theo `runId`), kèm câu trả lời AI lúc mở.
+   * Chỉ trong bộ nhớ: mất thì lần hỏi sau mở cuộc mới, cuộc cũ vẫn nằm trong lịch sử của khung AI.
+   */
+  follow: Record<string, { answer: string; chatId: string }>
   setHost: (hostId: string) => void
   setRange: (range: LogRange) => void
   setPaths: (hostId: string, paths: LogPaths) => void
@@ -97,10 +106,24 @@ interface LogReportState {
   cancel: () => void
   onProgress: (runId: string, kind: LogKind, ev: LogProgressEvent) => void
   askAi: (lang: string) => Promise<void>
+  /**
+   * Hỏi tiếp câu trả lời AI của báo cáo đang xem, trong khung Trợ lý AI (gọi được công cụ trên host).
+   * Lần đầu mở cuộc trò chuyện mới có sẵn báo cáo + câu trả lời; các lần sau hỏi tiếp cuộc đó nếu
+   * nó vẫn là cuộc đang mở và câu trả lời chưa đổi. `'busy'` = trợ lý đang trả lời câu khác.
+   */
+  followUp: (question: string, labels: LogFollowLabels) => 'sent' | 'busy' | 'none'
   /** Tải danh sách đã lưu; `openLatest` = chưa có báo cáo nào đang hiện thì mở lần gần nhất. */
   loadHistory: (hostId: string, openLatest: boolean) => Promise<void>
   openReport: (hostId: string, id: string) => Promise<boolean>
   deleteReport: (hostId: string, id: string) => Promise<void>
+}
+
+/** Chữ theo ngôn ngữ giao diện cho tin mở đầu cuộc trò chuyện hỏi tiếp — store không gọi `t()`. */
+export interface LogFollowLabels {
+  askText: (host: string) => string
+  fixHeading: string
+  range: string
+  time: string
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -138,6 +161,7 @@ export const useLogReportStore = create<LogReportState>((set, get) => ({
   reports: {},
   ai: {},
   history: {},
+  follow: {},
 
   setHost: (hostId) => {
     set({ hostId })
@@ -199,6 +223,38 @@ export const useLogReportStore = create<LogReportState>((set, get) => ({
 
   onProgress: (runId, kind, ev) => {
     set((s) => (s.run?.runId === runId ? { run: { ...s.run, progress: applyProgressEvent(s.run.progress, kind, ev, Date.now()) } } : {}))
+  },
+
+  followUp: (question, labels) => {
+    const hostId = get().hostId
+    const rep = hostId ? get().reports[hostId] : undefined
+    const answer = hostId ? get().ai[hostId]?.text : null
+    const q = question.trim()
+    if (!hostId || !rep || !answer || !q) return 'none'
+    const chat = useAiChatStore.getState()
+    // send() bỏ qua im lặng khi đang chạy — báo ra để user biết vì sao không có gì xảy ra
+    if (chat.running) return 'busy'
+    const runId = rep.dto.runId
+    const link = get().follow[runId]
+    if (!link || link.answer !== answer || link.chatId !== chat.chatId) {
+      const host = useDataStore.getState().hosts.find((h) => h.id === hostId)
+      const hostLabel = host?.label ?? hostId
+      const seed = logReportChatSeed({
+        hostLabel,
+        title: `${hostLabel} · ${labels.range} · ${labels.time}`,
+        brief: logReportBrief(rep.dto, rep.findings),
+        answer,
+        askText: labels.askText(hostLabel),
+        fixHeading: labels.fixHeading,
+        ts: Date.now()
+      })
+      // Ghim host của báo cáo: AI chạy được lệnh chỉ-đọc trên đó để kiểm tra điều nó vừa đoán
+      const chatId = chat.startChat(seed, host ? [hostId] : [])
+      set((s) => ({ follow: { ...s.follow, [runId]: { answer, chatId } } }))
+    }
+    void useAiChatStore.getState().send(q)
+    useUiStore.getState().setModal('ai')
+    return 'sent'
   },
 
   askAi: async (lang) => {

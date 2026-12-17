@@ -44,6 +44,7 @@ import {
 import { makeHostKeyVerifier, prepareConnection } from './connection'
 import { reauthorize } from './reveal'
 import { getVault, onVaultLocked } from './vault'
+import { revealWindow } from '../mainWindow'
 
 /**
  * MCP Installer — phần main: nối `SetupManager` (thuần, ở core) với SSH thật, cửa sổ, đĩa.
@@ -245,7 +246,7 @@ export function registerSetupIpc(mainWindow: () => BrowserWindow | null): { mcp:
     attention() {
       const win = mainWindow()
       if (!win || win.isDestroyed() || win.isFocused()) return
-      if (win.isMinimized()) win.restore()
+      if (win.isMinimized()) revealWindow(win, { focus: false })
       win.flashFrame(true)
       win.once('focus', () => {
         if (!win.isDestroyed()) win.flashFrame(false)

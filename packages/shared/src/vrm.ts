@@ -238,7 +238,8 @@ export interface VrmSettingsDto {
   /** Góc xoay quanh trục đứng, radian (Shift + kéo chuột). */
   rotationY: number
   /**
-   * Vị trí user đã kéo nhân vật tới, theo **tỉ lệ** cửa sổ (0..1), `null` = chưa kéo lần nào.
+   * Vị trí user đã kéo nhân vật tới, theo **tỉ lệ** cửa sổ, `null` = chưa kéo lần nào. Là góc trên
+   * trái của THẺ, nên `posX` có thể âm (xem `VRM_POS_X_MIN`).
    *
    * Lưu tỉ lệ chứ không pixel: user đổi cỡ cửa sổ hoặc cắm màn hình khác thì toạ độ pixel cũ trỏ
    * ra ngoài màn hình và nhân vật biến mất. Tỉ lệ thì luôn nằm trong khung.
@@ -291,7 +292,16 @@ export const DEFAULT_VRM_SETTINGS: VrmSettingsDto = {
   peek: true
 }
 
-/** Đọc một toạ độ tỉ lệ đã lưu: phải là số trong [0,1], ngoài ra coi như chưa có. */
-export function cleanPos(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null
+/**
+ * `posX` được phép ÂM: nó là mép trái của THẺ, mà thẻ rộng hơn người nhiều (lề trong suốt cho clip
+ * giang tay). Đứng sát mép trái cửa sổ là mép thẻ nằm ngoài cửa sổ. Chặn ở 0 thì vị trí đó bị coi là
+ * "chưa kéo lần nào": không được nhớ, và nhân vật nhảy về góc mặc định ngay lúc thả tay.
+ *
+ * Sàn này chỉ để loại số rác; giữ người trong cửa sổ là việc của `clampVrmLeft`.
+ */
+export const VRM_POS_X_MIN = -1.5
+
+/** Đọc một toạ độ tỉ lệ đã lưu: phải là số trong [min, 1], ngoài ra coi như chưa có. */
+export function cleanPos(v: unknown, min = 0): number | null {
+  return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= 1 ? v : null
 }

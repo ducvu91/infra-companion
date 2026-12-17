@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent, type RefObject } from 'react'
+import { clampVrmLeft } from '@infra/shared'
 
 export interface DraggablePanel {
   /** Gắn vào phần tử panel (khung ngoài cùng cần định vị). */
@@ -8,6 +9,8 @@ export interface DraggablePanel {
   pos: { x: number; y: number } | null
   /** Trả panel về vị trí neo mặc định (className), quên chỗ user đã kéo tới. */
   resetPos: () => void
+  /** Đặt panel vào chỗ đã lưu từ phiên trước. Không gọi `onCommit`: chẳng có gì mới để ghi. */
+  moveTo: (pos: { x: number; y: number }) => void
   /** Spread vào phần tử "nắm để kéo" (thường là header). */
   headerHandlers: {
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => void
@@ -23,8 +26,6 @@ export interface DraggablePanel {
  *  Dùng chung cho AiExplainPanel / MonitorDock / PluginPanelModal — kết hợp CSS
  *  `resize` (grip góc dưới-phải của Chromium) để vừa kéo vừa chỉnh cỡ. */
 export function useDraggablePanel(opts?: {
-  /** Vị trí ban đầu (đã lưu từ phiên trước). */
-  initial?: { x: number; y: number } | null
   /** Gọi khi user THẢ TAY — nơi gọi ghi xuống đĩa. Không gọi mỗi lần di chuột. */
   onCommit?: (pos: { x: number; y: number }) => void
   /**
@@ -45,14 +46,14 @@ export function useDraggablePanel(opts?: {
   clampCenter?: boolean
 }): DraggablePanel {
   const panelRef = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(opts?.initial ?? null)
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const drag = useRef<{ pointerId: number; offX: number; offY: number } | null>(null)
   // Giữ trong ref: callback thường là hàm mới mỗi lần render, đóng gói vào handler là bắt nơi
   // gọi phải `useCallback` mới không lỡ mất lượt ghi
   const commitRef = useRef(opts?.onCommit)
   commitRef.current = opts?.onCommit
   /** Vị trí mới nhất, đọc được ngay trong handler (state thì phải chờ render). */
-  const lastPos = useRef<{ x: number; y: number } | null>(opts?.initial ?? null)
+  const lastPos = useRef<{ x: number; y: number } | null>(null)
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>): void => {
     /**
@@ -82,9 +83,8 @@ export function useDraggablePanel(opts?: {
     const rect = panel.getBoundingClientRect()
     // Kẹp trong khung app: không cho văng mất — header luôn còn với tới được.
     // `clampCenter` (nhân vật VRM): chỉ giữ TÂM thẻ trong khung, lề trong suốt được tràn.
-    const half = rect.width / 2
     const x = opts?.clampCenter
-      ? Math.min(Math.max(e.clientX - pr.left - d.offX, 40 - half), pr.width - 40 - half)
+      ? clampVrmLeft(e.clientX - pr.left - d.offX, rect.width, pr.width)
       : Math.min(Math.max(e.clientX - pr.left - d.offX, 0), Math.max(0, pr.width - rect.width))
     const y = Math.min(Math.max(e.clientY - pr.top - d.offY, 0), Math.max(0, pr.height - 40))
     lastPos.current = { x, y }
@@ -106,5 +106,10 @@ export function useDraggablePanel(opts?: {
     setPos(null)
   }
 
-  return { panelRef, pos, resetPos, headerHandlers: { onPointerDown, onPointerMove, onPointerUp } }
+  const moveTo = (next: { x: number; y: number }): void => {
+    lastPos.current = next
+    setPos(next)
+  }
+
+  return { panelRef, pos, resetPos, moveTo, headerHandlers: { onPointerDown, onPointerMove, onPointerUp } }
 }

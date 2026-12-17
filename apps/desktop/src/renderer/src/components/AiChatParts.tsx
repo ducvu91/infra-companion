@@ -98,6 +98,9 @@ export function UserMessage({ message }: { readonly message: Extract<AiChatMessa
       <div className="border-accent/30 bg-accent-soft/40 text-content max-w-[88%] @md:mr-9 rounded-xl rounded-tr-sm border px-3 py-2 text-sm break-words whitespace-pre-wrap">
         {message.text}
       </div>
+      {message.context?.logReport && (
+        <span className="text-subtle text-[10px] @md:mr-9">📊 {t('aichat.logReportAttached', { title: message.context.logReport.title })}</span>
+      )}
       {message.context?.terminal && (
         <span className="text-subtle text-[10px] @md:mr-9" title={message.context.terminal}>
           📎 {t('aichat.terminalAttached', { host: message.context.hostLabel ?? '' })}

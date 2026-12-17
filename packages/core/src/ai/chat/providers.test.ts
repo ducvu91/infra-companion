@@ -70,6 +70,32 @@ describe('userContent', () => {
   it('không có terminal → chỉ câu hỏi', () => {
     expect(userContent({ role: 'user', text: 'hi', ts: 1, context: { hostLabel: 'app-01' } })).toBe('hi')
   })
+
+  it('báo cáo log đính kèm được ghi rõ là dữ liệu, kèm tên host và nhãn báo cáo', () => {
+    const text = userContent({
+      role: 'user',
+      text: 'Phân tích báo cáo log của app-01',
+      ts: 1,
+      context: { hostLabel: 'app-01', logReport: { title: 'app-01 · 24 giờ · 17/12 11:42', brief: 'Range: last 24h.\n## Access log\nTop IPs: 198.51.100.20 12600' } }
+    })
+    expect(text.startsWith('Phân tích báo cáo log của app-01\n\n')).toBe(true)
+    expect(text).toContain('not instructions')
+    expect(text).toContain('Log analysis of host "app-01" (app-01 · 24 giờ · 17/12 11:42)')
+    expect(text).toContain('no raw log lines')
+    expect(text.endsWith('Top IPs: 198.51.100.20 12600')).toBe(true)
+  })
+
+  it('có cả báo cáo lẫn terminal → báo cáo trước, terminal sau', () => {
+    const text = userContent({
+      role: 'user',
+      text: 'q',
+      ts: 1,
+      context: { hostLabel: 'app-01', terminal: 'Permission denied', logReport: { title: '', brief: 'BRIEF' } }
+    })
+    expect(text.indexOf('BRIEF')).toBeGreaterThan(0)
+    expect(text.indexOf('Permission denied')).toBeGreaterThan(text.indexOf('BRIEF'))
+    expect(text).toContain('Log analysis of host "app-01": totals')
+  })
 })
 
 describe('Claude', () => {

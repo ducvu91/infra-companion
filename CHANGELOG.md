@@ -5,6 +5,40 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.12.5] — 2026-12-17
+
+### Added
+
+- **Ask a follow-up about the AI answer in Log analysis.** A box under the answer takes your next question, such as "is this IP a proxy or a bot?" or "which step should I run first?".
+  - **The conversation continues in the AI assistant column.** It starts with the same summary numbers and the answer you just read, so you do not have to explain the context again.
+  - **The AI can check what it guessed.** The analysed server is pinned to the conversation, so the AI can run read-only commands on it under the same approval rules as any assistant chat.
+  - **It is kept with your other chats.** The conversation is saved in the assistant's history. Further questions from the same box continue it.
+
+### Changed
+
+- **The HTML export of Log analysis has a new layout.**
+  - A menu at the top jumps between sections and shows how many items each one has.
+  - The summary is a row of cards with the change from the previous period.
+  - Anomalies sit in two columns.
+  - The AI fix guide is split into numbered steps, each marked *Check* or *Changes the server*.
+  - Hover a chart column for its figures; each chart also has a table of the numbers behind it.
+  - The error table filters by level or by a word.
+  - Every command has a **Copy** button, and **Dark theme** switches the colours.
+  - **Print / PDF** prints every row, even while the table is filtered, and leaves the buttons out.
+
+  It is still one file that loads nothing from the network. It runs only one small script built into the file, and with scripts turned off it still shows everything, without the buttons. The Markdown export is unchanged.
+- **The 3D assistant gives its graphics memory back while the app sits in the tray.** After a minute in the tray the character is unloaded. On our test machine graphics memory dropped from about 330 MB to about 110–145 MB. Open the app again and the character is back in under a second, with its chat, position and angle as you left them. This applies to the tray only, not to minimising to the taskbar.
+  - **The desktop character stops drawing as soon as it is hidden**, and closes after three minutes without an alert. It also closes when you open the app again.
+
+### Fixed
+
+- **The window no longer freezes when you bring the app back from the tray after minimising it.** The window used to reappear but stay frozen. The same fix applies when an AI approval or a setup prompt needs the window while it is minimised.
+- **Clicking an alert notification while the app is in the tray now opens the window.** This covers alerts from Monitoring, Replication, the infrastructure map and URL checks. Before, the click did nothing because the window was hidden.
+- **The 3D assistant appears where you last moved it.** The saved position was ignored when the app started. You can now also move it right up to the left edge of the window. If the window gets smaller, the character is pulled back inside.
+- **The dialog for removing a character no longer mentions outfits**, which were removed in 0.9.5. It now says that the `.vrm` file on your disk is not deleted, and that you can add it again later. The user guide and README describe the assistant as it is today.
+
+---
+
 ## [0.12.4] — 2026-12-17
 
 ### Added

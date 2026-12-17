@@ -14,7 +14,7 @@ import { errorMessage, useToastsStore } from '../stores/toasts'
 import { useVrmChatStore } from '../stores/vrmChat'
 
 /**
- * F70 — menu VÒNG TRÒN quanh nhân vật + bảng hai bên để chọn biểu cảm/trang phục.
+ * F70 — menu VÒNG TRÒN quanh nhân vật + bảng hai bên để chọn biểu cảm / đổi nhân vật.
  *
  * Thay cho menu xổ dọc: danh sách biểu cảm của một model thật lên tới 30–40 mục, xổ thẳng ra
  * thì dài quá màn hình và không đọc nổi. Vòng tròn chỉ giữ **6 hành động chính**, còn các danh
@@ -229,7 +229,7 @@ export function VrmSidePanel({
   /**
    * Bỏ một mục khỏi danh sách. Không truyền = danh sách không xoá được.
    *
-   * Chỉ bảng "Nhân vật" dùng: biểu cảm và trang phục là thứ model khai ra, không xoá được.
+   * Chỉ bảng "Nhân vật" dùng: biểu cảm là thứ model khai ra, không xoá được.
    */
   readonly onRemove?: (id: string) => void
   readonly onClose: () => void

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   expressionForEvent,
@@ -26,6 +26,7 @@ import {
   sampleErrorMessage,
   statusForEvent,
   vrmBodyRect,
+  clampVrmLeft,
   vrmLeftBesideDock,
   vrmSideMargin,
   VRM_ZOOM_DEFAULT,
@@ -179,6 +180,27 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
    * `ref` cho phép đẩy thẳng vào sân khấu rồi chỉ ghi vào settings lúc thả tay.
    */
   const rotationRef = useRef(0)
+  /**
+   * App ở khay đủ lâu (main đếm giờ) → gỡ sân khấu 3D, trả ~190 MB GPU; mở lại thì dựng lại.
+   *
+   * Chỉ gỡ SÂN KHẤU, không đóng panel: khung chat, vị trí, góc xoay đều nằm ngoài nó nên còn nguyên.
+   * Nghe thêm `visibilitychange` làm chốt chặn: lỡ mất tín hiệu từ main là nhân vật không bao giờ trở
+   * lại, mà không có gì báo. (`?.`: chạy `pnpm dev` mà preload còn bản cũ thì chưa có hàm này.)
+   */
+  const [parked, setParked] = useState(false)
+  useEffect(() => {
+    const off = window.infra.vrm.onPark?.(setParked)
+    const onVisible = (): void => {
+      if (!document.hidden) setParked(false)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      off?.()
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [])
+  /** Model của lần dựng gần nhất — dựng lại đúng model đó thì số đo cũ vẫn dùng được. */
+  const builtFor = useRef<string | null>(null)
   /** Biểu cảm model khai — đọc từ stage sau khi dựng, mỗi model một khác. */
   const [expressions, setExpressions] = useState<string[]>([])
 
@@ -213,15 +235,19 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
    * và cái nạp xong sau đè lên cái trước, còn cái trước ở lại trong VRAM không ai dọn.
    */
   useEffect(() => {
-    if (!active || active.missing || !settings) return
+    if (parked || !active || active.missing || !settings) return
     const container = boxRef.current
     if (!container) return
 
     const ac = new AbortController()
     setLoad({ kind: 'loading', ratio: 0 })
-    // Quên mấy dòng này thì đổi model xong khung vẫn giữ tỉ lệ và biểu cảm của model CŨ
-    setStageAspect(null)
-    setExpressions([])
+    // Quên mấy dòng này thì đổi model xong khung vẫn giữ tỉ lệ và biểu cảm của model CŨ. Dựng lại
+    // đúng model đó (từ khay về) thì giữ, để khung không co giãn một nhịp trước khi người hiện.
+    if (builtFor.current !== active.id) {
+      setStageAspect(null)
+      setExpressions([])
+    }
+    builtFor.current = active.id
 
     void (async () => {
       try {
@@ -285,7 +311,7 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
     // Cố ý chỉ phụ thuộc id model: đổi FPS thì đẩy vào sân khấu đang chạy (setter dưới đây),
     // KHÔNG nạp lại 44 MB.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id, active?.missing])
+  }, [active?.id, active?.missing, parked])
 
   useEffect(() => {
     if (settings) stageRef.current?.setFpsCap(settings.fpsCap)
@@ -487,8 +513,7 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
    * Bỏ một model khỏi danh sách.
    *
    * **Không xoá file `.vrm` gốc** — app chỉ lưu đường dẫn, file là của user. Hỏi lại một lần vì
-   * thêm lại phải đi tìm file trong máy, và mọi bộ trang phục đã lưu cho model đó cũng mất theo
-   * (id sinh mới mỗi lần thêm nên không khớp lại được).
+   * thêm lại phải đi tìm file trong máy.
    *
    * Xoá model ĐANG hiện thì `activeId` do main tự đặt về `null`; đọc lại settings rồi tự chọn
    * model còn lại đầu danh sách — để `null` thì nhân vật biến mất và user tưởng app hỏng.
@@ -545,8 +570,9 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
       restRotationRef={rotationRef}
       bubble={bubble}
       onSpeak={speak}
+      // `undefined` = chưa đọc xong cấu hình, khác với `null` = chưa kéo lần nào (xem chỗ dùng)
       savedPos={
-        settings?.posX != null && settings?.posY != null ? { x: settings.posX, y: settings.posY } : null
+        !settings ? undefined : settings.posX != null && settings.posY != null ? { x: settings.posX, y: settings.posY } : null
       }
       onSavePos={(x, y) => void patch({ posX: x, posY: y })}
       zoom={settings?.zoom ?? VRM_ZOOM_DEFAULT}
@@ -705,8 +731,8 @@ function RemoveModelConfirm({
       <div className="bg-elevated border-edge-strong flex w-full max-w-sm flex-col gap-3 rounded-xl border p-5 shadow-2xl">
         <h3 className="text-content text-sm font-semibold">Bỏ &ldquo;{model.label}&rdquo; khỏi danh sách?</h3>
         <p className="text-subtle text-xs leading-relaxed">
-          File .vrm gốc trong máy <b className="text-content">không</b> bị xoá. Các bộ trang phục đã lưu cho nhân vật
-          này sẽ mất.
+          File .vrm gốc trong máy <b className="text-content">không</b> bị xoá. Muốn dùng lại thì thêm file đó vào
+          danh sách lần nữa.
         </p>
         <div className="flex justify-end gap-2">
           <button autoFocus className="border-edge hover:bg-input rounded border px-3 py-1.5 text-xs" onClick={onCancel}>
@@ -829,7 +855,8 @@ function VrmStageShell({
   /** Cho nhân vật nói một câu trong bong bóng thoại. */
   readonly onSpeak: (text: string) => void
   /** Vị trí đã lưu theo tỉ lệ cửa sổ (0..1); `null` = chưa kéo lần nào. */
-  readonly savedPos: { x: number; y: number } | null
+  /** Vị trí đã lưu (tỉ lệ cửa sổ); `null` = chưa kéo lần nào, `undefined` = chưa đọc xong cấu hình. */
+  readonly savedPos: { x: number; y: number } | null | undefined
   /** Ghi vị trí mới (tỉ lệ) — chỉ gọi lúc user thả tay. */
   readonly onSavePos: (x: number, y: number) => void
   /**
@@ -848,20 +875,24 @@ function VrmStageShell({
    * Lưu theo **tỉ lệ** cửa sổ rồi đổi ra pixel lúc dựng: user đổi cỡ cửa sổ hay cắm màn hình
    * khác thì toạ độ pixel cũ trỏ ra ngoài màn hình và nhân vật biến mất không dấu vết.
    *
-   * Tính MỘT lần lúc mount (`useState` khởi tạo lười): đọc lại mỗi render thì mỗi lần đổi cỡ
-   * cửa sổ lại giật nhân vật về chỗ đã lưu, kể cả khi user vừa kéo nó đi.
+   * Áp MỘT lần, lúc cấu hình vừa đọc xong: áp lại mỗi render thì mỗi lần đổi cỡ cửa sổ lại giật
+   * nhân vật về chỗ đã lưu, kể cả khi user vừa kéo nó đi. Không áp lúc mount được: shell mount trước
+   * khi cấu hình về, đọc lúc đó luôn ra "chưa có" và vị trí đã lưu không bao giờ được dùng.
    */
-  const [initialPos] = useState(() =>
-    savedPos ? { x: savedPos.x * window.innerWidth, y: savedPos.y * window.innerHeight } : null
-  )
-  const { panelRef, pos, resetPos, headerHandlers } = useDraggablePanel({
-    initial: initialPos,
+  const { panelRef, pos, resetPos, moveTo, headerHandlers } = useDraggablePanel({
     onCommit: (p) => onSavePos(p.x / window.innerWidth, p.y / window.innerHeight),
     // Kéo trần nay là "níu nhân vật" (thả ra bật về chỗ cũ), nên DỜI khung phải giữ Ctrl
     requireCtrl: true,
     // Thẻ rộng gấp `VRM_WIDTH_MARGIN` lần người: kẹp theo tâm, không để lề vô hình "đụng tường"
     clampCenter: true
   })
+  const posLoaded = savedPos !== undefined
+  // Layout effect: đặt xong TRƯỚC lần vẽ đầu có cấu hình, nhân vật không loé lên ở góc mặc định rồi nhảy
+  useLayoutEffect(() => {
+    if (savedPos) moveTo({ x: savedPos.x * window.innerWidth, y: savedPos.y * window.innerHeight })
+    // Chỉ theo `posLoaded`: `savedPos` đổi sau mỗi lần user thả tay, áp lại lúc đó là thừa
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [posLoaded])
 
   /**
    * Cột dock AI bên phải đang mở → nhân vật **né sang trái đúng bề rộng dock**.
@@ -996,7 +1027,7 @@ function VrmStageShell({
     setChatOpen(true)
     useVrmChatStore.getState().setMini(false)
   }, [openReq])
-  /** Bảng hai bên đang mở: biểu cảm / trang phục / model; `null` = không mở. */
+  /** Bảng hai bên đang mở: biểu cảm / đổi nhân vật; `null` = không mở. */
   const [side, setSide] = useState<'expr' | 'models' | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   /** Vòng sáng dưới chân có đang vẽ không, và nó thò dưới đáy khung bao nhiêu px (xem `VrmGroundRing`). */
@@ -1382,15 +1413,18 @@ function VrmStageShell({
                 transform: settingsSlot.scale < 1 ? `scale(${settingsSlot.scale})` : undefined,
                 transformOrigin: 'bottom center'
               }
-            : pos
+            : pos && chromeless
               ? /**
                  * Đã kéo tay: giữ đúng chỗ user đặt, CHỈ đẩy sang trái khi chỗ đó lọt vào vùng dock.
+                 *
+                 * Chỉ khi KHÔNG khung. Có khung (mất file, nạp lỗi) thì đứng ở góc mặc định: chỗ đã
+                 * lưu có thể sát mép, khung chữ đặt ở đó bị cắt mất nút "Chọn lại file".
                  *
                  * Cộng lại `sideMargin`: giới hạn phải tính theo mép **THÂN NGƯỜI**, không phải mép
                  * thẻ. Thiếu nó thì nhân vật dừng khi người còn cách cột dock 158px — user chụp được
                  * và mô tả đúng: "cho model gần sát lại khung chat".
                  */
-                { left: vrmLeftBesideDock(pos.x, width, dockW, window.innerWidth), top: pos.y }
+                { left: vrmLeftBesideDock(clampVrmLeft(pos.x, width, window.innerWidth), width, dockW, window.innerWidth), top: pos.y }
               : chromeless
                 ? /**
                    * Vị trí MẶC ĐỊNH (chưa kéo tay).
@@ -1427,7 +1461,7 @@ function VrmStageShell({
          * của một cha có `transform: scale()` sẽ bị co và dời theo cha — đúng lỗi user chụp được.
          */
         className={`absolute z-40 flex flex-col ${
-          showSettings && chromeless ? '' : pos ? '' : chromeless ? 'bottom-3' : 'right-3'
+          showSettings && chromeless ? '' : !chromeless ? 'right-3' : pos ? '' : 'bottom-3'
         } ${
           chromeless
             ? /**

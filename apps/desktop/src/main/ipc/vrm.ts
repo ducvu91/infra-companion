@@ -20,6 +20,7 @@ import {
   VRM_MAX_BYTES,
   VRM_MAX_MODELS,
   VRM_MOTIONS,
+  VRM_POS_X_MIN,
   VRM_SAMPLE_MODELS,
   VRM_ZOOM_DEFAULT_VERSION,
   readVrmZoom,
@@ -148,7 +149,7 @@ async function readSettingsRaw(): Promise<VrmSettingsDto> {
       zoom: readVrmZoom(raw.zoom, raw.zoomDefaultVersion),
       reactToEvents: raw.reactToEvents !== false,
       rotationY: Number.isFinite(raw.rotationY) ? Number(raw.rotationY) : 0,
-      posX: cleanPos(raw.posX),
+      posX: cleanPos(raw.posX, VRM_POS_X_MIN),
       posY: cleanPos(raw.posY),
       desktopOverlay: raw.desktopOverlay !== false,
       clickThrough: raw.clickThrough === true,
@@ -780,7 +781,7 @@ export function registerVrmIpc(): () => void {
       // Gói về [-π, π]: kéo xoay nhiều vòng thì số cứ lớn mãi, lưu ra file rồi đọc lại là
       // một con số vô nghĩa
       rotationY: Number.isFinite(next.rotationY) ? Math.atan2(Math.sin(next.rotationY), Math.cos(next.rotationY)) : 0,
-      posX: cleanPos(next.posX),
+      posX: cleanPos(next.posX, VRM_POS_X_MIN),
       posY: cleanPos(next.posY),
       desktopOverlay: next.desktopOverlay !== false,
       clickThrough: next.clickThrough === true,

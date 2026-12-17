@@ -20,11 +20,13 @@ const HEAD_ROOM_PX = 56
 export function VrmOverlayApp() {
   const boxRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<VrmStage | null>(null)
+  const buildRef = useRef<AbortController | null>(null)
   const [bubble, setBubble] = useState<{ id: number; text: string; severity: AppEventDto['severity'] } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const ac = new AbortController()
+    buildRef.current = ac
     let stage: VrmStage | null = null
     void (async () => {
       try {
@@ -60,10 +62,31 @@ export function VrmOverlayApp() {
     })()
     return () => {
       ac.abort()
-      stage?.dispose()
+      // Qua ref, không qua biến `stage`: main có thể đã cho gỡ từ trước (`dispose` bên dưới)
+      stageRef.current?.dispose()
       stageRef.current = null
     }
   }, [])
+
+  /**
+   * Cửa sổ này ẩn đi vẫn vẽ đều (main tắt `backgroundThrottling`), nên main phải nói khi nào dừng.
+   * `dispose` = sắp đóng hẳn: trả GPU ngay tại đây, đóng cửa sổ không thôi thì không trả hết.
+   * (`?.`: chạy `pnpm dev` mà preload còn bản cũ thì chưa có hàm này.)
+   */
+  useEffect(
+    () =>
+      window.infra.vrmOverlay.onStage?.((cmd) => {
+        if (cmd !== 'dispose') {
+          stageRef.current?.setPaused(cmd === 'pause')
+          return
+        }
+        // Bị gọi lúc còn đang nạp model (user mở app ngay sau cảnh báo) → huỷ luôn lượt dựng dở
+        buildRef.current?.abort()
+        stageRef.current?.dispose()
+        stageRef.current = null
+      }),
+    []
+  )
 
   // Thông báo tới: biểu cảm tức thời + dáng người giữ theo mức độ + bong bóng nói CHUYỆN GÌ.
   // Luôn hiện cái mới nhất, ghi đè cái đang hiện — cùng luật chống bão với `VrmPanel`.

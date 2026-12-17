@@ -11,7 +11,7 @@ import {
   type McpHostAccess,
   type MetricSampleDto
 } from '@infra/shared'
-import { MCP_TOOLS, createMcpToolRunner, scrubAddresses, type McpBackend, type McpExecResult } from './tools'
+import { MCP_TOOLS, createMcpToolRunner, scrubAddresses, scrubHostnames, type McpBackend, type McpExecResult } from './tools'
 
 const HOSTS = [
   { id: 'h-auto', label: 'web-01', group: 'Production', protocol: 'ssh', hostname: 'app-01.example.com' },
@@ -370,6 +370,11 @@ describe('run_command — chờ duyệt không giữ lời gọi', () => {
 describe('hàm thuần dùng chung (shared/mcp)', () => {
   it('scrubAddresses xoá hostname dài trước, rồi mọi IPv4', () => {
     expect(scrubAddresses('ssh app-01.example.com (10.20.30.40) via app-01', ['app-01', 'app-01.example.com'])).toBe('ssh [address] ([address]) via [address]')
+  })
+
+  it('scrubHostnames chỉ xoá địa chỉ host đã lưu, giữ IP khác (IP khách trong báo cáo log)', () => {
+    const text = 'proxy to 203.0.113.10 failed; 198.51.100.20 sent 12,600 requests to app-01.example.com'
+    expect(scrubHostnames(text, ['203.0.113.10', 'app-01.example.com', 'db'])).toBe('proxy to [address] failed; 198.51.100.20 sent 12,600 requests to [address]')
   })
 
   it('normalizeMcpPort / normalizeMcpHosts rơi về mặc định an toàn', () => {

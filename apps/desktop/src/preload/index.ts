@@ -4,6 +4,7 @@ import {
   IPC,
   type AiChatEventDto,
   type AppEventDto,
+  type VrmOverlayStage,
   type VrmSampleProgress,
   type FolderSyncEventDto,
   type HttpCheckResultDto,
@@ -458,14 +459,16 @@ const api: InfraApi = {
     onSampleProgress: (cb) => subscribe<VrmSampleProgress>(IPC.VRM_SAMPLE_PROGRESS, cb),
     listMotions: () => ipcRenderer.invoke(IPC.VRM_MOTION_LIST),
     downloadMotions: () => ipcRenderer.invoke(IPC.VRM_MOTION_DOWNLOAD),
-    readMotion: (id) => ipcRenderer.invoke(IPC.VRM_MOTION_READ, id)
+    readMotion: (id) => ipcRenderer.invoke(IPC.VRM_MOTION_READ, id),
+    onPark: (cb) => subscribe<boolean>(IPC.VRM_PARK, cb)
   },
   vrmOverlay: {
     ready: () => ipcRenderer.send(IPC.VRM_OVERLAY_READY),
     open: () => ipcRenderer.send(IPC.VRM_OVERLAY_OPEN),
     hold: () => ipcRenderer.send(IPC.VRM_OVERLAY_HOLD),
     release: () => ipcRenderer.send(IPC.VRM_OVERLAY_RELEASE),
-    onEvent: (cb) => subscribe<AppEventDto>(IPC.VRM_OVERLAY_EVENT, cb)
+    onEvent: (cb) => subscribe<AppEventDto>(IPC.VRM_OVERLAY_EVENT, cb),
+    onStage: (cb) => subscribe<VrmOverlayStage>(IPC.VRM_OVERLAY_STAGE, cb)
   },
   ai: {
     getConfig: () => ipcRenderer.invoke(IPC.AI_GET_CONFIG),

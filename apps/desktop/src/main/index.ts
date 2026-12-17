@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, shell } from 'electron'
 import { join } from 'node:path'
-import { IPC } from '@infra/shared'
+import { createIdleRelease, IPC, VRM_RELEASE } from '@infra/shared'
 import { registerUpdaterIpc } from './ipc/updater'
 import { registerAiIpc } from './ipc/ai'
 import { registerAiChatIpc } from './ipc/aiChat'
@@ -42,7 +42,8 @@ import { flushSyncOnQuit, registerSyncIpc } from './ipc/sync'
 import { registerPromptIpc, setPromptVisibilityHook } from './ipc/prompts'
 import { createTray, notifyHiddenOnce, shouldHideOnClose } from './tray'
 import { closeTrayNotice } from './trayNotice'
-import { destroyOverlay, hideOverlay, initOverlay } from './overlay'
+import { destroyOverlay, initOverlay, retireOverlay } from './overlay'
+import { revealWindow, setMainWindowOpener } from './mainWindow'
 import { registerSftpIpc } from './ipc/sftp'
 import { registerVncIpc } from './ipc/vnc'
 import { registerRdpIpc } from './ipc/rdp'
@@ -94,10 +95,10 @@ function showMainWindow(): void {
   closeTrayNotice()
   const win = mainWin && !mainWin.isDestroyed() ? mainWin : BrowserWindow.getAllWindows()[0]
   if (!win) return
-  if (win.isMinimized()) win.restore()
-  if (!win.isVisible()) win.show()
-  win.focus()
+  revealWindow(win, { focus: true })
 }
+// Cho các nơi khác trong main (bấm thông báo của Monitoring, Replication…) mở đúng cửa sổ chính
+setMainWindowOpener(showMainWindow)
 
 /**
  * Con trỏ có đang ở trong một terminal không — renderer đẩy lên mỗi lần đổi focus.
@@ -436,10 +437,32 @@ void app.whenReady().then(() => {
   })
   createTray({ getWindow: () => mainWin, showWindow: showMainWindow, quit: () => app.quit() })
   // F70 — nhân vật nói NGOÀI desktop khi app ở khay/thu nhỏ mà có thông báo. Cửa sổ chính hiện
-  // lại (từ khay, từ taskbar, từ chính nhân vật) là overlay ẩn — hai nhân vật cùng lúc là thừa.
+  // lại (từ khay, từ taskbar, từ chính nhân vật) là đóng overlay — hai nhân vật cùng lúc là thừa,
+  // và là gấp đôi bộ nhớ GPU.
   initOverlay({ getMainWindow: () => mainWin, showMainWindow, loadRenderer })
-  win.on('show', hideOverlay)
-  win.on('restore', hideOverlay)
+  win.on('show', retireOverlay)
+  win.on('restore', retireOverlay)
+  /**
+   * Ở khay đủ lâu thì bảo renderer gỡ nhân vật 3D: ẩn cửa sổ chỉ làm Chromium ngừng vẽ, bộ nhớ GPU
+   * vẫn giữ nguyên (số đo ở `vrmRelease.ts`). Chỉ tính vào khay (`hide`), không tính thu nhỏ xuống
+   * taskbar. Đếm giờ ở main vì hẹn giờ của trang đang ẩn bị Chromium bóp nhịp.
+   *
+   * Nghe cả `restore`: cửa sổ bị thu nhỏ rồi mới vào khay thì `showMainWindow` mở bằng `restore()`,
+   * lỡ sự kiện này là nhân vật không bao giờ trở lại.
+   */
+  const park = createIdleRelease({
+    afterMs: VRM_RELEASE.trayMs,
+    onRelease: () => {
+      if (!win.isDestroyed()) win.webContents.send(IPC.VRM_PARK, true)
+    },
+    onRestore: () => {
+      if (!win.isDestroyed()) win.webContents.send(IPC.VRM_PARK, false)
+    }
+  })
+  win.on('hide', park.hidden)
+  win.on('show', park.shown)
+  win.on('restore', park.shown)
+  win.on('closed', park.cancel)
   // Câu hỏi từ main (host key mới, mật khẩu) gửi tới cửa sổ chính đang ẩn → hiện nó lên, không
   // thì câu hỏi hết giờ trong im lặng và tunnel bật từ khay "không lên" không rõ vì sao.
   setPromptVisibilityHook((target) => {

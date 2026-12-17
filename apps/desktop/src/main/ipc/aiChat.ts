@@ -7,6 +7,7 @@ import {
   createAiChatToolRunner,
   runChatTurn,
   scrubAddresses,
+  scrubHostnames,
   type AiProvider
 } from '@infra/core'
 import {
@@ -16,6 +17,7 @@ import {
   IPC,
   chatForSave,
   chatScopeHostIds,
+  cleanLogReportContext,
   redactOutput,
   type AiChatAssistantMessageDto,
   type AiChatMessageDto,
@@ -50,6 +52,9 @@ const running = new Map<string, AbortController>()
  *
  * Kèm theo: xoá địa chỉ host (`hostnames` + IPv4) như mọi công cụ MCP đã làm — terminal hay có
  * "Connecting to …", banner đăng nhập có IP. AI chỉ cần tên host, không cần địa chỉ của nó.
+ *
+ * Báo cáo Phân tích log đính kèm (hỏi tiếp từ trang đó) cũng che bí mật lại, nhưng chỉ xoá địa chỉ
+ * host đã lưu: IP khách trong báo cáo là thứ user đang hỏi, và nút "Hỏi AI" của trang đã gửi y nguyên.
  */
 function sanitizeMessages(raw: unknown, hostnames: readonly string[] = []): AiChatMessageDto[] {
   if (!Array.isArray(raw)) return []
@@ -65,11 +70,15 @@ function sanitizeMessages(raw: unknown, hostnames: readonly string[] = []): AiCh
         typeof ctx?.terminal === 'string' && ctx.terminal.trim()
           ? scrubAddresses(redactOutput(ctx.terminal).text, hostnames).slice(-AI_CHAT_TERMINAL_CHARS)
           : undefined
+      const report = cleanLogReportContext(ctx?.logReport)
+      const logReport = report ? { title: report.title, brief: scrubHostnames(redactOutput(report.brief).text, hostnames) } : undefined
       out.push({
         role: 'user',
         text: message.text,
         ts: Number(message.ts) || 0,
-        ...(hostLabel || terminal ? { context: { ...(hostLabel ? { hostLabel } : {}), ...(terminal ? { terminal } : {}) } } : {})
+        ...(hostLabel || terminal || logReport
+          ? { context: { ...(hostLabel ? { hostLabel } : {}), ...(terminal ? { terminal } : {}), ...(logReport ? { logReport } : {}) } }
+          : {})
       })
     } else if (message.role === 'assistant' && Array.isArray(message.steps)) {
       out.push({

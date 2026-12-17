@@ -1,4 +1,4 @@
-import { BrowserWindow, Notification, ipcMain, type WebContents } from 'electron'
+import { Notification, ipcMain, type WebContents } from 'electron'
 import { recordEvent } from './events'
 import {
   COLUMNS_SQL,
@@ -58,6 +58,7 @@ import { makeHostKeyVerifier, prepareConnection } from './connection'
 import { postReplWebhook, readReplSettings, registerReplicationSettingsIpc } from './replicationSettings'
 import { ensureTunnelRunning } from './tunnels'
 import { getVault, touchActivity } from './vault'
+import { openMainWindow } from '../mainWindow'
 
 /**
  * F55 — IPC cho theo dõi bất đồng bộ master ↔ slave. Cấu trúc sao y `monitor.ts`:
@@ -141,13 +142,7 @@ export function registerReplicationIpc(): () => void {
         title: 'Infra Companion — replication',
         body: dto.text
       })
-      notification.on('click', () => {
-        const win = BrowserWindow.getAllWindows()[0]
-        if (win) {
-          if (win.isMinimized()) win.restore()
-          win.focus()
-        }
-      })
+      notification.on('click', openMainWindow)
       notification.show()
     }
     if (settings.webhookUrl) postReplWebhook(settings.webhookUrl, dto)

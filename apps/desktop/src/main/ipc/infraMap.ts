@@ -33,6 +33,7 @@ import { latestInventory } from './inventory'
 import { getLatestSample, monitoredHostIds } from './monitor'
 import { readMonitorSettings } from './monitorSettings'
 import { getVault, touchActivity } from './vault'
+import { openMainWindow } from '../mainWindow'
 
 /**
  * Sơ đồ hạ tầng — phần main: chạy lệnh quét (chỉ ĐỌC) trên từng host qua kênh exec riêng (xuyên
@@ -155,13 +156,7 @@ function dispatchMapEvents(): void {
   const text = mapNotificationText(recorded)
   if (text && readMonitorSettings().osNotify && Notification.isSupported()) {
     const notification = new Notification({ title: 'Infra Companion — sơ đồ hạ tầng', body: text })
-    notification.on('click', () => {
-      const win = BrowserWindow.getAllWindows()[0]
-      if (win) {
-        if (win.isMinimized()) win.restore()
-        win.focus()
-      }
-    })
+    notification.on('click', openMainWindow)
     notification.show()
   }
 }

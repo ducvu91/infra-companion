@@ -23,6 +23,7 @@ import { touchActivity } from './vault'
 import { makeHostKeyVerifier, prepareConnection } from './connection'
 import { recordEvent } from './events'
 import { postWebhook, readMonitorSettings, registerMonitorSettingsIpc } from './monitorSettings'
+import { openMainWindow } from '../mainWindow'
 
 /** AlertRules cho engine = settings bỏ phần webhook/osNotify. */
 function toRules(s: MonitorSettingsDto): AlertRules {
@@ -94,13 +95,7 @@ export function registerMonitorIpc(): () => void {
     })
     if (dto.kind === 'breach' && settings.osNotify && Notification.isSupported()) {
       const notification = new Notification({ title: 'Infra Companion — cảnh báo', body: formatAlertText(dto) })
-      notification.on('click', () => {
-        const win = BrowserWindow.getAllWindows()[0]
-        if (win) {
-          if (win.isMinimized()) win.restore()
-          win.focus()
-        }
-      })
+      notification.on('click', openMainWindow)
       notification.show()
     }
     if (settings.webhookUrl) {
