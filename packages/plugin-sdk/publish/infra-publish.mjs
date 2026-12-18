@@ -1,8 +1,9 @@
-#!/usr/bin/env node
 /**
  * infra-publish — publish Infra Companion plugins from your own source (plugin API v2).
  *
  * One file, Node 20+, no dependencies. Copy it next to your plugins (like infra-plugin.js).
+ * Run it with `node`. It has no `#!` line on purpose: on a Windows checkout with CRLF line endings,
+ * test runners that import this file cannot strip that line and fail with a syntax error.
  *
  *   node infra-publish.mjs init --name "Your name" --dist-repo you/plugins-dist [--github-repo you/plugins --github-client-id Iv23...]
  *   node infra-publish.mjs pack <built-plugin-dir> [--access restricted|public]

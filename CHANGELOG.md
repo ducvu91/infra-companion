@@ -5,6 +5,26 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.13.1] — 2026-12-18
+
+This is 0.13.0 for Windows. The Windows build of 0.13.0 stopped at an automated check and was never published, so Windows goes straight from 0.12.6 to this version. On macOS and Linux nothing changes from 0.13.0.
+
+### Added (from 0.13.0)
+
+- **Plugin Center replaces the Plugins dialog.** **⋯ → 🧩 Plugins** opens it as a tab, with your plugins, recent activity, the Marketplace, Updates and an SDK page.
+- **Sandboxed plugins.** Each plugin runs in its own process, cut off from the app, your files, the network and other plugins. Before it runs it shows its permissions and the full text of every script it may run on a server, and it only reaches the hosts you pick for it.
+- **Install plugins from sources** that a publisher shares as a link, with signed catalogs and an **Updates** tab. **Restricted plugins** unlock with an activation code made for your computer, or by signing in with GitHub.
+- **A plugin SDK for developers** in `packages/plugin-sdk`.
+- **Older plugins keep working** and are marked *Not isolated*.
+
+The full list is under 0.13.0 below.
+
+### Fixed
+
+- **The plugin publishing tool** (`packages/plugin-sdk/publish/infra-publish.mjs`) **no longer starts with a `#!` line.** On a Windows checkout with CRLF line endings, that line kept the tool from loading in tests, and that is what stopped the Windows build. Run it with `node` as before.
+
+---
+
 ## [0.13.0] — 2026-12-18
 
 ### Added

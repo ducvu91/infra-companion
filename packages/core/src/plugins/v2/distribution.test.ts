@@ -315,4 +315,15 @@ describe('gói mã hoá', () => {
     if (!h.ok) throw new Error(h.error)
     expect(verifyPackage(buf, h.header, ck!)).toEqual({ ok: true })
   })
+
+  // CI Windows checkout ra CRLF (không có .gitattributes). Dòng shebang `#!` kết thúc bằng CRLF thì
+  // bộ nạp module của vitest không bỏ được, cả file test đỏ "Invalid or unexpected token" và 26 test
+  // bị skip: đã chặn bản Windows của v0.13.0. `node infra-publish.mjs` thì vẫn chạy, nên chỉ test bắt được.
+  test('công cụ phát hành nạp được cả khi git checkout ra CRLF (máy Windows bật autocrlf)', async () => {
+    const src = readFileSync(join(SDK_DIR, 'publish', 'infra-publish.mjs'), 'utf8').replace(/\r?\n/g, '\r\n')
+    const copy = join(work, 'infra-publish-crlf.mjs')
+    writeFileSync(copy, src)
+    const mod = (await import(pathToFileURL(copy).href)) as Partial<Tool>
+    expect(typeof mod.initPublisher).toBe('function')
+  })
 })
