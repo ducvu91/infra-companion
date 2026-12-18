@@ -1394,15 +1394,66 @@ Type to reach any action (keyboard-first): SSH/SFTP/Split to any host, open a lo
 
 ## 16B. Plugins (extend the app) — `⋯` → 🧩 Plugins
 
-**What it is**: extend the app with **JavaScript plugins** without touching the core — add Command Palette commands, observe/automate terminal output, and show info panels.
+**What it is**: add tools to the app without touching its core. There are two kinds of plugin:
+- **Sandboxed plugins** (since v0.13.0): a small web page that runs in its own process, cut off from the app, your files, the network and other plugins. It can open its own tabs, add Command Palette commands, run commands on the hosts you pick for it and use your AI, always through the app and within the permissions you approved. This is the kind to write and install from now on.
+- **Older plugins (v1)**: JavaScript that runs in Node with full access to your computer, marked **Not isolated**. They still work; see §16B-F.
 
-> **Trust model**: a plugin is JS that runs with the app's trust. Each plugin runs in a shared Node `worker_thread` — **fault-isolated**, so a crashing plugin can't take down the app — and **only reaches the app through the `api`** object; a plugin **cannot** read the vault or secrets. The sandbox does not defend against deliberately malicious code → only install plugins you trust.
+### A. Plugin Center
 
-### A0. Marketplace (one-click install)
+`⋯` → **🧩 Plugins** (or *Plugins* in the Command Palette) opens the **Plugin Center** as a tab:
+- **Overview**: counts, plugins by category, recent activity (installed, updated, enabled, disabled, allowed, removed), and a card for each plugin with its permissions, a ⭐ to keep it on top, a **⋯** menu (open its folder, remove) and an on/off switch. Filter by state or category, search, and switch between grid and list.
+- **Installed**: every plugin on this computer, including one whose manifest has errors (the errors are listed, so a plugin author can see why it did not load).
+- **Marketplace**: plugins from the sources you have added (§16B-C), and the older v1 list at the bottom.
+- **Updates**: newer versions from your sources, one click each.
+- **SDK & development**: where to start writing a plugin.
+- **Install from folder**: the steps for a plugin you have as a folder (§16B-E).
 
-The Plugins modal has a **🛒 Marketplace tab**: it lists plugins from a public registry (a static JSON on GitHub Pages — no account, no server) and installs or updates them with one click. Safety measures: every catalog entry is **signed with ed25519** and verified against a public key **embedded in the app** (unsigned or tampered entries are dropped before they're even shown — a compromised registry/CDN can't forge them), every file has a **SHA-256 checksum verified before anything is written**, file names are strictly validated, and the plugin's `manifest.json` must pass the same validation as a locally installed plugin. Installed plugins land in the same `<userData>/plugins/` folder and behave exactly like manually copied ones (the trust model above still applies — the current catalog contains only the maintainer's sample plugins).
+A plugin that needs attention says so on its card: *permissions changed* after an update, *vault locked*, *needs a newer app*, or why a restricted plugin is locked.
 
-### A. Install & manage (manual)
+### B. Sandboxed plugins: what they can and cannot do
+
+- **You see what a plugin asks for before it runs.** Turning it on for the first time opens **Allow plugin…**, which lists its permissions and the full text of every script it may run on a server. Click a script to read it. An update that adds a permission or changes a script turns the plugin off until you allow it again, with the new items marked.
+- **Servers only when you pick them** (`hosts.exec`). The plugin sees only the hosts you choose in the app's host picker, with their label and environment tag, and never their address, user or key. Commands it sends follow the AI assistant's rules: familiar read-only commands run, others wait in the approval dialog under the name *&lt;plugin&gt; (plugin)*, and commands that change a server are refused. Its bundled scripts are run exactly as you read them: the plugin passes only the script name and its values, and the app builds the command.
+- **AI** (`ai`): the plugin can ask the AI you configured, with the same masking of secrets as everywhere else (this costs whatever your AI provider charges), and open the AI assistant with its findings attached as a chip.
+- **Terminal** (`terminal.read`, `terminal.insert`): reading terminal output comes with a red warning, because output can contain secrets. Inserting text never presses Enter: you read the line and run it yourself.
+- **Without asking**, a plugin can keep its own data (encrypted in your vault), show notifications, copy to the clipboard **while you are working in it**, and save a file through the system **Save** dialog.
+- It **cannot** load anything from the network, read your files, see the app's windows or other plugins, or open new windows.
+- Plugin tabs follow the app's theme and language. Plugin commands appear in the Command Palette, hinted `plugin`.
+
+### C. Installing from a source
+
+A **source** is a signed list of plugins that a publisher puts online. The app checks the signature against the key in the source link, refuses a tampered list or an older one served in its place, and checks each package before installing it. There is no account and no server of ours in between.
+1. Get a **source link** (it starts with `IPS1.`) from the publisher.
+2. **Marketplace → 🔑 Enter code / add source** → paste it. The source appears as a card with its plugins.
+3. Click **Install** on a plugin, read **Allow plugin…**, then **Allow**.
+
+**Reload catalogs** checks all sources now; the app also checks them in the background every six hours. **Remove source** deletes the source with its activation codes and GitHub sign-in from this computer. Plugins installed from it stay, but restricted ones stop working.
+
+### D. Restricted plugins: activation code or GitHub
+
+A publisher can limit a plugin to the people they choose. Its package stays **encrypted**, also on your disk, and is decrypted only while the app is serving it. You unlock it in one of two ways, depending on what the publisher offers:
+- **Activation code for this computer.** Open **🔑 Enter code / add source**, copy **This computer's code** (it holds nothing personal or secret) and send it to the publisher. Paste the code they send back (`IPL1.…`) into the same dialog, then **Install**. The code works on this computer only: after a new computer or a reinstall of the OS, ask for a new code. You do not need the source link, because the code carries it.
+- **Sign in with GitHub**, on the source card, if the publisher lets the members of a GitHub repository use the plugin. The app shows a short code to enter at github.com, then checks your access to that repository every twelve hours. Without a connection it keeps working for thirty days from the last good check. If your sign-in expires, sign in again: the plugin does not need reinstalling.
+
+Codes, sign-in tokens and decryption keys are kept in the encrypted vault, so a restricted plugin stops while the vault is locked and starts again when you unlock it. If the publisher withdraws your code, or you lose access to the repository, the plugin locks the next time the app checks.
+
+> **What this protects, and what not**: a restricted plugin cannot be used by someone who only has the package, a source link or a code made for another computer. It is not copy-proof: someone who **has** been given access and knows how can still extract the plugin on their own computer. Publishers should only grant access to people they trust.
+
+### E. Installing from a folder, and writing plugins
+
+For plugin authors, or a plugin you received as a folder: **Install from folder** in the Plugin Center lists the steps (open the plugins folder, copy the folder that holds `manifest.json`, **Rescan**, then enable it and allow its permissions). A plugin installed this way is marked **Unsigned**, so only do this with plugins you trust.
+
+Writing a sandboxed plugin, packing it, signing a catalog and issuing activation codes are covered in the SDK guide: [packages/plugin-sdk/README.md](../packages/plugin-sdk/README.md), with a starter template and three sample plugins next to it.
+
+### F. Older plugins (v1)
+
+> **Trust model**: a v1 plugin is JS that runs with the app's trust. Each plugin runs in a shared Node `worker_thread` — **fault-isolated**, so a crashing plugin can't take down the app — and **only reaches the app through the `api`** object; a plugin **cannot** read the vault or secrets. The sandbox does not defend against deliberately malicious code → only install plugins you trust. The Plugin Center marks them **Not isolated**.
+
+#### Marketplace (v1)
+
+The bottom of the **Marketplace** tab lists v1 plugins from a public registry (a static JSON on GitHub Pages — no account, no server) and installs or updates them with one click. Safety measures: every catalog entry is **signed with ed25519** and verified against a public key **embedded in the app** (unsigned or tampered entries are dropped before they're even shown — a compromised registry/CDN can't forge them), every file has a **SHA-256 checksum verified before anything is written**, file names are strictly validated, and the plugin's `manifest.json` must pass the same validation as a locally installed plugin. Installed plugins land in the same `<userData>/plugins/` folder and behave exactly like manually copied ones (the trust model above still applies — the current catalog contains only the maintainer's sample plugins).
+
+#### Install & manage (manual)
 
 Each plugin is a folder under `<userData>/plugins/<plugin-id>/`:
 ```
@@ -1414,18 +1465,18 @@ Each plugin is a folder under `<userData>/plugins/<plugin-id>/`:
 `<userData>`: Windows `%APPDATA%\<app name>\plugins` · macOS `~/Library/Application Support/<app name>/plugins` · Linux `~/.config/<app name>/plugins`.
 
 **Quick install of the 3 sample plugins** (in the repo at `docs/examples/`):
-1. `⋯` → **🧩 Plugins** → **📂 Open plugins folder** (opens the exact folder — don't guess the path).
+1. `⋯` → **🧩 Plugins** → **📂 Open plugins folder** in the Plugin Center (opens the exact folder — don't guess the path).
 2. Copy `docs/examples/hello-world`, `docs/examples/output-highlighter` and `docs/examples/access-log-analyzer` into it.
-3. Click **↻ Rescan** (or close/reopen the modal) — **no app restart needed**.
+3. Click **↻ Rescan** — **no app restart needed**. (The sandboxed versions of the same three samples are in `packages/plugin-sdk/examples/`.)
 
-**The Plugins modal** (`⋯` → 🧩 Plugins): each plugin has a status badge (**Active** / Disabled / Failed / Crashed / Loading), plus:
+**In the Plugin Center** (`⋯` → 🧩 Plugins), each v1 plugin has a status badge (**Active** / Disabled / Failed / Crashed / Loading), plus:
 - **Enable / Disable** — disabling removes the plugin's commands from the Palette; remembered across launches (`state.json`).
-- **↻ Rescan** — detect newly copied-in plugins (opening the modal rescans too).
+- **↻ Rescan** — detect newly copied-in plugins (opening the Plugin Center rescans too).
 - **Reload** — reload the **code** after you edit a file (no restart).
 - **📂 Open plugins folder**.
 - The **▼** arrow expands to view the plugin's latest **Error** + **logs**.
 
-### B. Using plugins
+#### Using v1 plugins
 
 - **Commands**: `Ctrl+Shift+P` → type a plugin command name (hinted `plugin`) → Enter. E.g. the sample *Hello World*: the **"Hello: Say hi"** command opens a markdown **panel**.
 - **Panel**: markdown/text content a plugin produces (reports, tables…) — docks to the **top-right corner**, translucent (hover to focus), and doesn't block the terminal: keep typing while reading. Close with **✕**, or minimize with **–** to a small `🧩` pill (click to restore; it also restores automatically when the plugin pushes new content). Esc is left to the terminal.
@@ -1433,7 +1484,7 @@ Each plugin is a folder under `<userData>/plugins/<plugin-id>/`:
 - **Light automation**: a plugin can listen to terminal output and write a command into the open session (e.g. the "Highlighter: send echo to active session" command).
 - **Real-world sample — *Access Log Analyzer***: SSH into a web server (root helps for reading the log), then run **"Access log: Phân tích 7 thông số"** from the Palette. It types one visible shell one-liner into the session and opens a panel with 7 stats: top 15 IPs, requests/minute, top URLs, top User-Agents, status codes, what the most suspicious IP is calling, and — when the log carries GeoIP enrichment (`… | ASN_NUMBER: 45899 | ASN_ORGANIZATION: VNPT Corp`) — the **top 15 network organizations (ASN)** behind the traffic (logs without that field just show a skip note) — plus a short how-to-read guide. When invoked it first asks for the **log path** in a small dialog — leave it empty to use the default (`/etc/httpd/logs/ssl_access_log`), or type e.g. `/var/log/nginx/access.log`; the last entered path is remembered for next time. It handles both the standard combined format and custom formats with a **leading vhost** (`www.site.com:443 1.2.3.4 - - [...]`) — the column offset is auto-detected from the first line, and with a vhost present the top-URL sections print `vhost/path` (one file often aggregates many domains). Each panel section shows the exact shell pipeline it ran and has **↻ re-run** / **✎ edit-command** buttons: edit opens a dialog pre-filled with the current command (clear it to restore the default), and only that section re-runs and updates in place; edited commands persist and are reused by the next full analysis. The default path, sample size (50 000 lines) and a `FIELD_OFFSET` override live at the top of its `index.js` — edit + **Reload** for exotic formats.
 
-### C. Writing a plugin
+#### Writing a v1 plugin
 
 `index.js` (CommonJS) exports `activate(api)` (required) and `deactivate()` (optional):
 ```js
@@ -1498,8 +1549,8 @@ module.exports.deactivate = () => { if (off) off() }
 - Need external libraries? The plugin must **bundle its own `node_modules`**.
 - Output is only forwarded to a plugin while one is subscribed (nobody listening → zero cost).
 
-### D. Out of scope for v1 (planned for v2)
-New connection protocols (pluggable SessionKind) · permission enforcement + consent dialogs · transforming the output stream (currently observe-only) · arbitrary React panels / a marketplace.
+### G. Not supported yet
+Network access for sandboxed plugins · installing a sandboxed plugin from a downloaded package file (only through a source, or from a folder) · sandboxed plugins in the official Marketplace · new connection protocols (pluggable SessionKind) · transforming the terminal output stream (plugins can only read it).
 
 ---
 
@@ -1717,7 +1768,7 @@ Hair and skirt physics, cursor following and strolling have no switch: they are 
 - **Bulk / Monitor / SFTP / Local-forward tunnels over a login script** rebuild the path non-interactively: `ssh` hops (password hops need `sshpass` on the gate) and `su`/`sudo` steps are supported; setups that force a TTY password prompt may still fail. Login-script tunnels additionally need `nc` on the innermost hop.
 - **Sync** currently has only the **folder** backend (Google Drive/Dropbox/Syncthing/network share); WebDAV, S3, Git are planned.
 - **Secrets manager** supports 1Password, Bitwarden, HashiCorp Vault via CLI; KeePassXC is planned.
-- **Plugin system** is at **v1** (commands + observe/write output + panel + storage + Marketplace tab with ed25519-signed entries); no new protocols, permission enforcement, or output transform yet — see §16B-D.
+- **Plugins**: sandboxed plugins have no network access yet and install only through a source or from a folder; the official Marketplace has no sandboxed plugins yet; a restricted plugin is not copy-proof for someone who has been given access — see §16B-D and §16B-G.
 - **Phone remote** (§14F) has not yet been tried with a real Cloudflare account in *Fixed* mode. In *Quick* mode the address changes whenever the tunnel restarts, so phones must pair again, and Cloudflare offers that mode for testing only. The phone cannot run snippets, transfer files or receive push notifications. On the phone, the reason shown for a command that changes something (`systemctl restart`…) is in Vietnamese only,.
 - **Remote desktop (VNC/RDP)** tunnels through **jump-host chains** only; a target reachable solely via an interactive **login-script gate** is not yet supported. **RDP** launches the OS client through a tunnel (not embedded); embedded FreeRDP isn't planned. VNC requires a real VNC server on the target and network reachability (LAN or SSH tunnel).
 - **AI Assistant** runs **read-only** commands only: commands that change a server are refused, unusual ones ask you first. To apply a fix you insert it into the terminal and run it yourself. The model must support tool calls.

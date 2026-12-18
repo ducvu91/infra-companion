@@ -34,7 +34,7 @@ All screenshots show the real app filled with sample servers.
 | No session recording | Full asciinema-compatible recording & replay |
 | No secrets manager integration | Pull credentials live from 1Password, Bitwarden, HashiCorp Vault |
 | SFTP can't reach internal hosts via jump chain | SFTP tunneled over nested SSH — works with login-script hosts |
-| Closed-source, no plugin system | Auditable core; plugin system on the roadmap |
+| Closed-source, no plugin system | Auditable core; sandboxed plugins with a public SDK |
 
 ---
 
@@ -88,11 +88,13 @@ All screenshots show the real app filled with sample servers.
 - **Session recording & replay** — asciinema v2 format; player with play/pause, seek bar, 1×/2×/4×/8× speed; export `.cast` for `asciinema play`
 - **Help centre** — `F1`, the version line in the status bar, ⓘ next to `⋯`, or the palette. Version, build date and commit, Electron/Chromium/Node and OS; **Check for updates that answers in words every time** (available / already latest / here's the error / this is a dev build); the shortcut list reachable from inside a terminal (`Ctrl+/`) showing your **current** terminal bindings; the changelog entry for the build you're running, embedded so it works offline; and one-click access to the app data, log and recording folders plus **Copy system information** for bug reports — which carries the app and OS versions and nothing about your hosts
 
-### Plugins (v1)
-- **Trusted JS plugins** — drop a plugin folder (`manifest.json` + `index.js`) into `<userData>/plugins/`; runs in an isolated Node worker so a crash can't take down the app
-- **Capabilities** — add Command Palette commands, observe terminal output & write to a session, show a markdown/text panel, store per-plugin data, notify — all via a controlled API that never exposes the vault
-- **Manager** — ⋯ → 🧩 Plugins: enable/disable, reload after editing, Rescan for new plugins (no restart), view per-plugin logs/errors
-- See the **Plugins** section in [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and examples in [docs/examples/](docs/examples/)
+### Plugins
+- **Plugin Center** — ⋯ → 🧩 Plugins opens a tab: overview and recent activity, installed plugins with search, category filters and favourites, Marketplace, Updates, SDK page
+- **Sandboxed plugins** — each plugin is a web page in its own process, cut off from the app, your files, the network and other plugins; it asks for permissions at install time and shows the full text of every script it may run on a server. It reaches only the hosts you pick for it (never their addresses or keys), its commands follow the AI assistant's read-only rules, and its data is stored encrypted in the vault
+- **Sources** — install from signed catalogs a publisher shares as a link; packages are checksummed, tampered or rolled-back catalogs are refused. **Restricted plugins** stay encrypted on disk and unlock with an activation code made for one computer, or by signing in with GitHub as a member of the publisher's repository
+- **SDK** — one-file library, TypeScript types, guide, starter template, publishing tool and three samples in [packages/plugin-sdk/](packages/plugin-sdk/)
+- **Older plugins (v1)** still run, marked *Not isolated* (trusted Node.js plugins, see [docs/examples/](docs/examples/))
+- See the **Plugins** section in [docs/USER-GUIDE.md](docs/USER-GUIDE.md)
 
 ### Host & Vault Management
 - **Encrypted vault** — master password → argon2id → AES-256-GCM field-level encryption; all secrets (passwords, private keys, env vars) are encrypted at rest
@@ -431,7 +433,7 @@ infra-companion/
 - Sync backends: **folder, Google Drive, WebDAV and S3** (Git planned — see [ROADMAP.md](ROADMAP.md)); moving the blob by hand is covered by export/import to a file. There is no conflict-resolution UI — the merge is Last-Write-Wins and it does not ask. The folder backend's passphrase minimum is 8 characters (remote backends require 12, since that blob lives off-machine holding your keys and host passwords behind that one passphrase). Cloud import reads only the first page on accounts with thousands of machines (a warning says so)
 - Secrets Manager: 1Password, Bitwarden, HashiCorp Vault via CLI (KeePassXC planned)
 - **Remote desktop tunneling** reaches targets via **jump-host chains** (SSH `-J` style); a target reachable only through an interactive **login-script gate** is not yet supported. **RDP** opens the OS client through a tunnel (not embedded); embedded FreeRDP is not planned. VNC needs a real VNC server on the target and network reachability (LAN or SSH tunnel)
-- No team server or Kubernetes browser (Docker over SSH is covered by the Docker tab); **cloud import covers DigitalOcean only** for now (AWS EC2 / GCP / Azure / Hetzner planned), it is a one-shot pull with no periodic refresh — see [ROADMAP.md](ROADMAP.md); plugin system is at **v1** (🛒 Marketplace tab installs from a static registry, entries are ed25519-signed; no permission enforcement / output transform yet)
+- No team server or Kubernetes browser (Docker over SSH is covered by the Docker tab); **cloud import covers DigitalOcean only** for now (AWS EC2 / GCP / Azure / Hetzner planned), it is a one-shot pull with no periodic refresh — see [ROADMAP.md](ROADMAP.md); sandboxed plugins have no network access yet, cannot be installed from a downloaded package file (only through a source or from a folder), and the official Marketplace has no sandboxed plugins yet. A restricted plugin is not copy-proof: someone who has been given access and knows how can still extract it on their own computer
 - The **sensitive command guard** matches by text pattern, not by parsing the shell — it errs toward asking (e.g. `grep reboot` triggers the `reboot` rule) rather than staying silent, since a false prompt is safer than a missed `rm -rf`; tune the list in Settings to taste
 - **Split layout** and **pane frame style** are global settings (applied to every split tab), not yet per-tab or per-pane
 - **Custom mouse cursors** are limited by what a browser engine can do: **animated cursors (`.ani`) are impossible** and an animated GIF keeps only its first frame; images are capped at **128×128** (Chromium silently ignores anything larger, so the app scales down on import). The hover state of a cursor you add is a second image you supply, and it shares the normal image's hotspot. Cursors are stored per machine and not synced, and no third-party cursor theme is bundled — the popular ones (Bibata, Breeze, Capitaine) are GPL/LGPL, so download one and add it yourself
@@ -443,7 +445,7 @@ infra-companion/
 
 See [ROADMAP.md](ROADMAP.md) for the full list of planned features, including:
 
-- Plugin system (F16)
+- Plugins: network permission for sandboxed plugins, install from a package file, official catalog
 - Sync backends: Git (WebDAV and S3 shipped in v0.2.16)
 - Cloud host import — remaining providers (Hetzner; AWS EC2 / GCP / Azure shipped in v0.2.16, DigitalOcean in v0.2.13)
 - Kubernetes browser; Docker follow-ups (networks, removing containers and images from the app, Docker on the local machine)

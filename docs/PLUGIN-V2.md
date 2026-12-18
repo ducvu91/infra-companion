@@ -399,10 +399,12 @@ cần Marketplace và SDK có trước.
 
 ## Các bước
 
+Đã thử trong app thật (`pnpm dev`, trước v0.13.0): plugin v2 chạy trên host thật, cài plugin hạn chế qua đăng nhập GitHub thật và qua mã kích hoạt. Chưa thử với app thật: thu hồi mã, bản cài đặt đã đóng gói.
+
 0. ✅ **Module thuần ở core + test**: manifest v2, quyền + đồng ý, ghép lệnh script, phân giải
    file gói + CSP, kiểm message và tham số. (Registry v2 dạng từng file của bước này đã được thay
    bằng danh mục ở bước 5.)
-1. ✅ **Main** (chưa test GUI; rào chắn đã kiểm bằng harness, xem trên):
+1. ✅ **Main** (rào chắn đã kiểm bằng harness, xem trên):
    - core: quét thư mục (`discover.ts`), trạng thái + nhật ký (`state.ts`), `PluginBroker`
      (`broker.ts`), DTO + hộp đồng ý (`overview.ts`), `AiService.askPlugin`;
    - vault v25 `plugin_data` (giá trị mã hoá bằng DEK, trần 50 MiB / 10 000 khoá mỗi plugin, không sync);
@@ -411,7 +413,7 @@ cần Marketplace và SDK có trước.
      `<tên plugin> (plugin)`); lời gọi của plugin **không** gia hạn auto-lock của vault;
    - IPC `plugins-v2:*`, preload `window.infra.pluginsV2`, CSP renderer thêm `frame-src` / `img-src`
      cho `infra-plugin:`.
-2. ✅ **Renderer** (chưa test GUI trong app thật; luồng chính đã kiểm bằng harness, xem dưới):
+2. ✅ **Renderer** (luồng chính đã kiểm bằng harness, xem dưới):
    - `lib/pluginBridge.ts`: đăng ký frame, kiểm `event.source` + origin `"null"`, gắn `pluginId`, đo focus,
      giữ lời gọi tới khi `verifyFrame` đạt, truyền theme / ngôn ngữ / `tab.opened`, gửi lệnh palette;
    - `components/plugins/`: `PluginFrames` (lớp tab + lớp nền), `PluginCenter` (thay `PluginsModal`, mở
@@ -421,7 +423,7 @@ cần Marketplace và SDK có trước.
    - chat AI nhận ngữ cảnh plugin (`AiChatContextDto.plugin`): hiện thành chip trong ô soạn, che ở cả
      renderer lẫn main, lưu cùng lịch sử chat;
    - `ai.openChat` chuyển sang **cần người dùng đang thao tác**.
-3. ✅ **SDK** `packages/plugin-sdk` (chưa test GUI trong app thật; 3 plugin mẫu đã chạy trong harness):
+3. ✅ **SDK** `packages/plugin-sdk` (3 plugin mẫu đã chạy trong harness):
    - `infra-plugin.js`: một file, không module, không phụ thuộc. Người viết plugin chép vào gói (trang
      plugin không nạp được script từ nơi khác). Bọc mọi method thành hàm trả Promise, lỗi thành
      `InfraPluginError` có `code`, tự áp theme thành biến CSS `--infra-*`, gửi lại theme / ngôn ngữ /
@@ -440,7 +442,7 @@ cần Marketplace và SDK có trước.
      log sinh ra lúc test, kể cả tham số độc như `5; rm -rf /`).
 4. ✅ **Chuyển một tính năng có sẵn ra plugin** để thử nền tảng ở quy mô thật. Đã lộ ra một chỗ nền
    tảng thiếu: form trong sandbox không phát `submit` (SDK đã sửa, xem "Trang plugin KHÔNG có gì").
-5. ✅ **Phân phối** (chưa test GUI trong app thật):
+5. ✅ **Phân phối** (harness 49/49 với GitHub giả, rồi thử với GitHub thật, xem đầu mục):
    - core: `distCodec`, `license`, `catalog`, `container`, `sources` + `distribution.test.ts`,
      `sources.test.ts`; `discover.ts` nhận thư mục có `package.ipkg`;
    - vault v26 `plugin_secrets` (mã kích hoạt, token GitHub, khoá nội dung; mã hoá bằng DEK, không sync);

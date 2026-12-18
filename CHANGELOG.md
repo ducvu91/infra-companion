@@ -5,6 +5,31 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.13.0] — 2026-12-18
+
+### Added
+
+- **Plugin Center replaces the Plugins dialog.** It opens as a tab, from **⋯ → 🧩 Plugins** or the Command Palette. It has an overview with counts and recent activity, your installed plugins with search, category filters and ⭐ favourites, the Marketplace, Updates, an SDK page and steps to install a plugin from a folder.
+- **A new kind of plugin that runs in a sandbox.** Each plugin is a small web page running in its own process, cut off from the app, your files, the network and other plugins. Everything it does goes through the app:
+  - **You see what it asks for before it runs.** Installing shows its permissions and the full text of every script it may run on a server. An update that adds a permission or changes a script turns the plugin off until you approve it again.
+  - **It only reaches the servers you pick.** A plugin that works on servers sees only the hosts you choose for it in the app's host picker, and never their addresses, users or keys. Its commands follow the same rules as the AI assistant: familiar read-only commands run, others wait for your approval under the plugin's name, and commands that change a server are refused.
+  - **It can use the AI you have set up**, with the same masking of secrets as everywhere else, and open the AI assistant with its findings attached.
+  - **Its data is stored encrypted in your vault.** It can copy to the clipboard while you are working in it and save files through the system Save dialog.
+  - Plugin tabs follow the app's theme and language, and plugin commands appear in the Command Palette.
+- **Install plugins from sources.** Paste a source link from a publisher under **Marketplace → 🔑 Enter code / add source**, then install with one click. Each source's catalog is signed: the app refuses a tampered catalog, or an older one served in its place, and checks every package before installing it. The **Updates** tab lists newer versions.
+- **Plugins limited to the people a publisher chooses.** A restricted plugin stays encrypted, even on your disk. You unlock it in one of two ways:
+  - **An activation code made for this computer.** The same 🔑 dialog shows *This computer's code* for you to send to the publisher, and the code they send back works on this computer only.
+  - **Sign in with GitHub**, when the publisher lets members of a GitHub repository use the plugin.
+
+  Codes, sign-in tokens and decryption keys are kept in the encrypted vault, and a restricted plugin stops while the vault is locked. If the publisher withdraws access, the plugin locks the next time the app checks its sources, which it does every few hours.
+- **A plugin SDK for developers**, in `packages/plugin-sdk`: a one-file library with TypeScript types, an English guide, a starter template, a publishing tool that packs, signs and issues activation codes, and the three sample plugins rewritten for the sandbox (Hello World, Output Highlighter, Access Log Analyzer).
+
+### Changed
+
+- **Older plugins keep working and are marked *Not isolated*.** They run with full access to your computer, so only keep the ones whose author you trust. The old Marketplace list is still at the bottom of the Marketplace tab.
+
+---
+
 ## [0.12.6] — 2026-12-18
 
 ### Added
