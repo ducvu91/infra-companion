@@ -3501,5 +3501,22 @@ export interface InfraApi {
     onPickHost(cb: (q: import('./pluginsV2').PluginV2PickHostQuestion) => void): () => void
     onNotify(cb: (n: import('./pluginsV2').PluginV2NotifyDto) => void): () => void
     onOpenChat(cb: (c: import('./pluginsV2').PluginV2OpenChatDto) => void): () => void
+    /** Nguồn + danh mục đã lưu (không gọi mạng). */
+    marketplace(): Promise<import('./pluginsV2').MarketplaceV2Dto>
+    /** Tải lại danh mục của mọi nguồn. */
+    refreshSources(): Promise<import('./pluginsV2').MarketplaceV2Dto>
+    /** Link nguồn (IPS1.…) hoặc mã kích hoạt (IPL1.…) người dùng dán vào. */
+    addCode(text: string): Promise<import('./pluginsV2').PluginV2CodeResult>
+    removeSource(sourceId: string): Promise<import('./pluginsV2').MarketplaceV2Dto>
+    removeLicense(lid: string): Promise<import('./pluginsV2').MarketplaceV2Dto>
+    /** Cài / cập nhật một plugin từ danh mục của nguồn. */
+    install(sourceId: string, pluginId: string): Promise<import('./pluginsV2').PluginV2InstallResult>
+    githubStart(sourceId: string): Promise<import('./pluginsV2').PluginV2GithubStart>
+    /** Chờ người dùng nhập mã ở GitHub (tới khi xong / hết hạn / huỷ). */
+    githubWait(sourceId: string): Promise<import('./pluginsV2').PluginV2GithubResult>
+    githubCancel(sourceId: string): void
+    githubSignOut(sourceId: string): Promise<import('./pluginsV2').MarketplaceV2Dto>
+    /** Mở trang nhập mã thiết bị của GitHub trong trình duyệt. */
+    githubOpen(): void
   }
 }

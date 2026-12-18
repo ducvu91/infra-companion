@@ -76,6 +76,9 @@ import {
 } from '@infra/shared'
 import { openDatabase } from './db'
 import { PLUGIN_STORAGE_MAX_BYTES, PLUGIN_STORAGE_MAX_KEYS, PluginStorageQuotaError } from '../plugins/v2/rpc'
+
+/** Loại bí mật của phân phối plugin v2 (bảng `plugin_secrets`). */
+export type PluginSecretScope = 'license' | 'github' | 'ck'
 import { ed25519ToOpenSshPrivate } from './sshKeyFormat'
 import type { ReplRunCounts, ReplRunPayload } from '../replication/history'
 
@@ -1675,6 +1678,40 @@ export class VaultService {
   pluginDataClear(pluginId: string): void {
     this.requireDek()
     this.ensureDb().prepare('DELETE FROM plugin_data WHERE plugin_id = ?').run(pluginId)
+  }
+
+  // -------------------------------------------------------------------------
+  // Plugin v2 — bí mật của phân phối (vault v26): mã kích hoạt, token GitHub, khoá nội dung.
+  // Chỉ main đọc; không có đường nào đưa giá trị ra renderer hay plugin.
+  // -------------------------------------------------------------------------
+
+  pluginSecretGet(scope: PluginSecretScope, key: string): string | null {
+    const dek = this.requireDek()
+    const row = this.ensureDb().prepare('SELECT value_enc FROM plugin_secrets WHERE scope = ? AND key = ?').get(scope, key) as
+      | { value_enc: string }
+      | undefined
+    return row ? decryptField(dek, row.value_enc) : null
+  }
+
+  pluginSecretSet(scope: PluginSecretScope, key: string, value: string): void {
+    const dek = this.requireDek()
+    this.ensureDb()
+      .prepare(
+        `INSERT INTO plugin_secrets (scope, key, value_enc, updated_at) VALUES (?,?,?,?)
+         ON CONFLICT(scope, key) DO UPDATE SET value_enc = excluded.value_enc, updated_at = excluded.updated_at`
+      )
+      .run(scope, key, encryptField(dek, value), Date.now())
+  }
+
+  pluginSecretDelete(scope: PluginSecretScope, key: string): void {
+    this.requireDek()
+    this.ensureDb().prepare('DELETE FROM plugin_secrets WHERE scope = ? AND key = ?').run(scope, key)
+  }
+
+  pluginSecretKeys(scope: PluginSecretScope): string[] {
+    this.requireDek()
+    const rows = this.ensureDb().prepare('SELECT key FROM plugin_secrets WHERE scope = ? ORDER BY key').all(scope) as Array<{ key: string }>
+    return rows.map((r) => r.key)
   }
 
   // -------------------------------------------------------------------------

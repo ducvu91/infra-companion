@@ -44,7 +44,9 @@ export function pluginV2Dto(d: DiscoveredPluginV2, entry: PluginEntryState | und
         : null,
     grantedHosts: consent?.hosts.length ?? 0,
     compatible: isCompatibleWithApp(m, appVersion),
-    minAppVersion: m.minAppVersion
+    minAppVersion: m.minAppVersion,
+    // Main gắn nguồn sau (nó giữ danh sách nguồn + khoá); core chỉ biết thư mục trên đĩa
+    origin: null
   }
 }
 

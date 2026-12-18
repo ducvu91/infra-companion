@@ -650,7 +650,18 @@ const api: InfraApi = {
     onChanged: (cb) => subscribe<PluginsV2OverviewDto>(IPC.PLUGINS_V2_CHANGED, cb),
     onPickHost: (cb) => subscribe<PluginV2PickHostQuestion>(IPC.PLUGINS_V2_PICK_HOST, cb),
     onNotify: (cb) => subscribe<PluginV2NotifyDto>(IPC.PLUGINS_V2_NOTIFY, cb),
-    onOpenChat: (cb) => subscribe<PluginV2OpenChatDto>(IPC.PLUGINS_V2_OPEN_CHAT, cb)
+    onOpenChat: (cb) => subscribe<PluginV2OpenChatDto>(IPC.PLUGINS_V2_OPEN_CHAT, cb),
+    marketplace: () => ipcRenderer.invoke(IPC.PLUGINS_V2_MARKETPLACE),
+    refreshSources: () => ipcRenderer.invoke(IPC.PLUGINS_V2_REFRESH_SOURCES),
+    addCode: (text) => ipcRenderer.invoke(IPC.PLUGINS_V2_ADD_CODE, text),
+    removeSource: (sourceId) => ipcRenderer.invoke(IPC.PLUGINS_V2_REMOVE_SOURCE, sourceId),
+    removeLicense: (lid) => ipcRenderer.invoke(IPC.PLUGINS_V2_REMOVE_LICENSE, lid),
+    install: (sourceId, pluginId) => ipcRenderer.invoke(IPC.PLUGINS_V2_INSTALL, sourceId, pluginId),
+    githubStart: (sourceId) => ipcRenderer.invoke(IPC.PLUGINS_V2_GITHUB_START, sourceId),
+    githubWait: (sourceId) => ipcRenderer.invoke(IPC.PLUGINS_V2_GITHUB_WAIT, sourceId),
+    githubCancel: (sourceId) => ipcRenderer.send(IPC.PLUGINS_V2_GITHUB_CANCEL, sourceId),
+    githubSignOut: (sourceId) => ipcRenderer.invoke(IPC.PLUGINS_V2_GITHUB_SIGNOUT, sourceId),
+    githubOpen: () => ipcRenderer.send(IPC.PLUGINS_V2_GITHUB_OPEN)
   }
 }
 

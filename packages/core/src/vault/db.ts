@@ -416,6 +416,19 @@ const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (plugin_id, key)
   );
+  `,
+  // v26 — Bí mật của phân phối plugin v2 (docs/PLUGIN-V2.md, mục "Phân phối"): mã kích hoạt
+  // (scope 'license', khoá = mã giấy phép), token GitHub (scope 'github', khoá = id nguồn), khoá nội
+  // dung của plugin hạn chế đã cài (scope 'ck', khoá = id plugin). Giá trị mã hoá bằng DEK.
+  // KHÔNG sync: mã gắn với máy này, khoá nội dung chép sang máy khác là mở được plugin ở đó.
+  `
+  CREATE TABLE plugin_secrets (
+    scope      TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    value_enc  TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (scope, key)
+  );
   `
 ]
 

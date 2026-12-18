@@ -9,6 +9,7 @@ const AUTO_LOCK_MS = 15 * 60 * 1000
 let vault: VaultService | null = null
 let autoLockTimer: NodeJS.Timeout | null = null
 const lockListeners = new Set<() => void>()
+const unlockListeners = new Set<() => void>()
 
 /** Gọi `cb` mỗi khi vault bị khoá (tự khoá hoặc người dùng khoá). Trả về hàm huỷ đăng ký. */
 export function onVaultLocked(cb: () => void): () => void {
@@ -22,6 +23,22 @@ function notifyLocked(): void {
       cb()
     } catch (error) {
       console.error('[vault] lock listener failed:', error instanceof Error ? error.message : error)
+    }
+  }
+}
+
+/** Gọi `cb` mỗi khi vault vừa mở (mở bằng mật khẩu, tạo mới, hay tự mở nhờ ghi nhớ). Trả về hàm huỷ đăng ký. */
+export function onVaultUnlocked(cb: () => void): () => void {
+  unlockListeners.add(cb)
+  return () => unlockListeners.delete(cb)
+}
+
+function notifyUnlocked(): void {
+  for (const cb of unlockListeners) {
+    try {
+      cb()
+    } catch (error) {
+      console.error('[vault] unlock listener failed:', error instanceof Error ? error.message : error)
     }
   }
 }
@@ -84,7 +101,9 @@ export function touchActivity(): void {
 
 export function registerVaultIpc(): void {
   ipcMain.handle(IPC.VAULT_STATUS, () => {
+    const wasUnlocked = getVault().state() === 'unlocked'
     tryAutoUnlock()
+    if (!wasUnlocked && getVault().state() === 'unlocked') notifyUnlocked()
     touchActivity()
     return status()
   })
@@ -92,6 +111,7 @@ export function registerVaultIpc(): void {
   ipcMain.handle(IPC.VAULT_SETUP, (_event, masterPassword: string, remember: boolean) => {
     getVault().setup(masterPassword)
     if (remember) rememberDek()
+    notifyUnlocked()
     touchActivity()
     return status()
   })
@@ -102,6 +122,7 @@ export function registerVaultIpc(): void {
     }
     if (remember) rememberDek()
     else forgetDek()
+    notifyUnlocked()
     touchActivity()
     return status()
   })

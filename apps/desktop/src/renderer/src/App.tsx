@@ -54,6 +54,7 @@ import { PluginBackgroundLayer, PluginTabsLayer } from './components/plugins/Plu
 import { PluginConsentDialog, PluginHostPickPrompt } from './components/plugins/PluginDialogs'
 import { invokePluginCommand, startPluginBridge } from './lib/pluginBridge'
 import { pluginRunnable, pluginText, setPluginActionErrorText, usePluginsV2Store } from './stores/pluginsV2'
+import { setMarketTexts } from './stores/pluginMarket'
 import { useAiChatStore } from './stores/aiChat'
 import { PluginPanelModal } from './components/PluginPanelModal'
 import { AiExplainPanel } from './components/AiExplainPanel'
@@ -332,6 +333,13 @@ export default function App() {
   // Câu báo lỗi thao tác plugin theo ngôn ngữ đang dùng (store không gọi được hook i18n)
   useEffect(() => {
     setPluginActionErrorText((error) => translate(language, `pv2.err.${error}` as I18nKey))
+    const tr = (key: string, params?: Record<string, string | number>): string => translate(language, key as I18nKey, params)
+    setMarketTexts({
+      install: (r) => tr(`pv2.mk.ierr.${r.error}`, { detail: r.detail ?? '' }),
+      installed: (name, version, updated) => (updated ? tr('pv2.mk.updatedToast', { name, v: version }) : tr('pv2.mk.installedToast', { name })),
+      githubStart: (error, detail) => tr(`pv2.gh.err.${error}`, { detail: detail ?? '' }),
+      githubResult: (r) => (r.ok ? tr('pv2.gh.ok', { login: r.login ?? 'GitHub' }) : tr(`pv2.gh.err.${r.error}`, { detail: r.detail ?? '' }))
+    })
   }, [language])
 
   useEffect(() => {

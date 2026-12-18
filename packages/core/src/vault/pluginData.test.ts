@@ -80,3 +80,40 @@ describe.skipIf(VaultService === null)('vault — kho dữ liệu plugin v2', ()
     expect(() => vault.pluginDataDelete('disk-report', 'k')).toThrow()
   })
 })
+
+describe.skipIf(VaultService === null)('vault — bí mật phân phối plugin v2 (v26)', () => {
+  test('ghi, đọc, liệt kê theo loại, xoá; các loại không lẫn nhau', () => {
+    const vault = vaults!.make()
+    vault.pluginSecretSet('license', 'LIC0000000000001', 'IPL1.ma-kich-hoat')
+    vault.pluginSecretSet('ck', 'log-tool', '{"version":"1.0.0"}')
+    vault.pluginSecretSet('license', 'LIC0000000000001', 'IPL1.ma-moi')
+    expect(vault.pluginSecretGet('license', 'LIC0000000000001')).toBe('IPL1.ma-moi')
+    expect(vault.pluginSecretKeys('license')).toEqual(['LIC0000000000001'])
+    expect(vault.pluginSecretKeys('github')).toEqual([])
+    vault.pluginSecretDelete('license', 'LIC0000000000001')
+    expect(vault.pluginSecretGet('license', 'LIC0000000000001')).toBeNull()
+    expect(vault.pluginSecretGet('ck', 'log-tool')).toBe('{"version":"1.0.0"}')
+  })
+
+  test('giá trị nằm trong DB ở dạng mã hoá', () => {
+    const vault = vaults!.make()
+    vault.pluginSecretSet('github', 'abcdefabcdef', 'ghu_token-de-tim-trong-db')
+    const rows = rawDb(vault).prepare('SELECT value_enc FROM plugin_secrets').all() as Array<{ value_enc: string }>
+    expect(rows.length).toBe(1)
+    expect(rows[0]!.value_enc).not.toContain('ghu_token-de-tim-trong-db')
+  })
+
+  test('KHÔNG đi theo sync: snapshot không chứa giá trị nào của bảng này', () => {
+    const vault = vaults!.make()
+    vault.pluginSecretSet('ck', 'log-tool', 'khoa-noi-dung-khong-duoc-sync')
+    expect(JSON.stringify(vault.exportSnapshot())).not.toContain('khoa-noi-dung-khong-duoc-sync')
+  })
+
+  test('vault khoá → ném', () => {
+    const vault = vaults!.make()
+    vault.lock()
+    expect(() => vault.pluginSecretGet('license', 'x')).toThrow()
+    expect(() => vault.pluginSecretSet('license', 'x', 'y')).toThrow()
+    expect(() => vault.pluginSecretKeys('license')).toThrow()
+  })
+})

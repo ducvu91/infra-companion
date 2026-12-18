@@ -8,8 +8,11 @@ import { useTabsStore } from '../../stores/tabs'
 import { Switch } from '../SettingsParts'
 import { Button, ConfirmModal } from '../ui'
 import { MarketTab, PluginRow } from './LegacyPlugins'
+import { CodeDialogHost, GithubDialogHost, MarketplaceV2Section, UpdatesV2Tab } from './MarketplaceV2'
 import { PERMISSION_META } from './PluginDialogs'
 import { PluginIcon } from './PluginIcon'
+import { useAgo } from './useAgo'
+import { usePluginMarketStore } from '../../stores/pluginMarket'
 
 const SDK_BASE = 'https://github.com/xShiroeNguyenx/infra-companion/tree/main/packages/plugin-sdk'
 const SDK_LINKS = [
@@ -36,18 +39,6 @@ const ACTIVITY_META: Record<PluginV2ActivityKind, { glyph: string; key: I18nKey 
   disabled: { glyph: '⏸', key: 'pv2.act.disabled' },
   consented: { glyph: '✓', key: 'pv2.act.consented' },
   removed: { glyph: '✕', key: 'pv2.act.removed' }
-}
-
-/** "3 phút trước" — đủ thô cho thẻ và nhật ký, không cần thư viện. */
-function useAgo(): (ts: number) => string {
-  const t = useT()
-  return (ts) => {
-    const s = Math.max(0, Math.round((Date.now() - ts) / 1000))
-    if (s < 60) return t('pv2.agoNow')
-    if (s < 3600) return t('pv2.agoMin', { n: Math.round(s / 60) })
-    if (s < 86_400) return t('pv2.agoHour', { n: Math.round(s / 3600) })
-    return t('pv2.agoDay', { n: Math.round(s / 86_400) })
-  }
 }
 
 /**
@@ -114,36 +105,29 @@ export function PluginCenter() {
         {tab === 'overview' && <OverviewTab onGo={setTab} />}
         {tab === 'installed' && <InstalledTab />}
         {tab === 'market' && (
-          <div className="mx-auto max-w-3xl space-y-3">
-            <Notice>{t('pv2.market.v1Only')}</Notice>
-            <MarketTab installed={legacy} onInstalled={() => usePluginStore.getState().rescan()} />
+          <div className="mx-auto max-w-5xl space-y-6">
+            <MarketplaceV2Section />
+            <section className="space-y-3">
+              <h3 className="text-content text-sm font-semibold">{t('pv2.market.v1Title')}</h3>
+              <Notice>{t('pv2.market.v1Only')}</Notice>
+              <MarketTab installed={legacy} onInstalled={() => usePluginStore.getState().rescan()} />
+            </section>
           </div>
         )}
-        {tab === 'updates' && (
-          <div className="mx-auto max-w-2xl">
-            <Empty title={t('pv2.updates.emptyTitle')}>{t('pv2.updates.emptyBody')}</Empty>
-          </div>
-        )}
+        {tab === 'updates' && <UpdatesV2Tab />}
         {tab === 'sdk' && <SdkTab />}
         {tab === 'install' && <InstallTab />}
       </div>
 
       <RemoveConfirmHost />
+      <CodeDialogHost />
+      <GithubDialogHost />
     </div>
   )
 }
 
 function Notice({ children }: { children: ReactNode }) {
   return <div className="border-warning/40 bg-warning/10 text-content rounded-md border px-3 py-2 text-xs">{children}</div>
-}
-
-function Empty({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="border-edge rounded-xl border border-dashed px-6 py-10 text-center">
-      <div className="text-content mb-1 text-sm font-medium">{title}</div>
-      <div className="text-subtle text-xs leading-relaxed">{children}</div>
-    </div>
-  )
 }
 
 // ── Tổng quan ───────────────────────────────────────────────────────────────
@@ -333,6 +317,22 @@ function PluginCard({ plugin: p }: { plugin: PluginV2Dto }) {
         </div>
       )}
 
+      {p.origin && (
+        <div className="text-subtle flex flex-wrap items-center gap-1.5 text-[10px]">
+          <span>
+            {p.origin.restricted ? '🔒 ' : ''}
+            {p.origin.sourceName ? t('pv2.card.from', { source: p.origin.sourceName }) : t('pv2.mk.restricted')}
+          </span>
+          {p.origin.update && (
+            <button type="button" className="text-accent hover:underline" onClick={() => void usePluginMarketStore.getState().install(p.origin!.sourceId, p.id)}>
+              {t('pv2.card.updateTo', { v: p.origin.update })}
+            </button>
+          )}
+        </div>
+      )}
+      {p.origin && p.origin.status !== 'ok' && (
+        <div className="border-warning/40 bg-warning/10 text-content rounded-md border px-2 py-1 text-[11px]">🔒 {t(`pv2.access.${p.origin.status}` as I18nKey)}</div>
+      )}
       {!p.compatible && <div className="text-danger text-[11px]">⚠ {t('pv2.card.incompatible', { v: p.minAppVersion ?? '?' })}</div>}
       {p.compatible && p.consent === 'changed' && (
         <button type="button" onClick={() => void store().openConsent(p.id)} className="border-warning/40 bg-warning/10 text-warning rounded-md border px-2 py-1 text-left text-[11px]">
@@ -341,7 +341,7 @@ function PluginCard({ plugin: p }: { plugin: PluginV2Dto }) {
       )}
 
       <div className="border-edge mt-auto flex items-center gap-2 border-t pt-2">
-        <Switch checked={p.enabled} label={t(p.enabled ? 'plugins.disable' : 'plugins.enable')} disabled={!p.compatible && !p.enabled} onChange={(on) => void store().setEnabled(p.id, on)} />
+        <Switch checked={p.enabled} label={t(p.enabled ? 'plugins.disable' : 'plugins.enable')} disabled={(!p.compatible || (p.origin !== null && p.origin.status !== 'ok')) && !p.enabled} onChange={(on) => void store().setEnabled(p.id, on)} />
         <span className="text-subtle min-w-0 flex-1 truncate text-[10px]">
           {p.commands.length > 0 ? `${t('plugins.commands', { n: p.commands.length })} · ` : ''}
           {t('pv2.card.updated', { ago: ago(p.updatedAt) })}

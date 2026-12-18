@@ -64,8 +64,15 @@ const notFound = (): Response => new Response(null, { status: 404 })
  * Phục vụ file trong gói. `isServable(id)`: chỉ plugin đã quét thấy và hợp lệ. Ngoài kiểm đường
  * dẫn của `resolvePluginAsset`, kiểm thêm `realpath`: gói có symlink trỏ ra ngoài thư mục plugin
  * thì không phục vụ.
+ *
+ * `encryptedFile(id, path)`: plugin hạn chế (gói mã hoá) — trả nội dung đã giải mã, `null` = không
+ * phục vụ (chưa mở khoá / không có file), `undefined` = plugin là thư mục thường, đọc đĩa như cũ.
  */
-export function servePluginScheme(pluginsDir: string, isServable: (pluginId: string) => boolean): void {
+export function servePluginScheme(
+  pluginsDir: string,
+  isServable: (pluginId: string) => boolean,
+  encryptedFile: (pluginId: string, path: string) => Buffer | null | undefined = () => undefined
+): void {
   protocol.handle(PLUGIN_SCHEME, async (request) => {
     if (request.method !== 'GET') return new Response(null, { status: 405 })
     let url: URL
@@ -78,6 +85,10 @@ export function servePluginScheme(pluginsDir: string, isServable: (pluginId: str
     if (!isServable(pluginId)) return notFound()
     const asset = resolvePluginAsset(pluginsDir, pluginId, url.pathname)
     if (!asset) return notFound()
+    const decrypted = encryptedFile(pluginId, asset.path)
+    if (decrypted !== undefined) {
+      return decrypted === null ? notFound() : new Response(Uint8Array.from(decrypted), { status: 200, headers: pluginResponseHeaders(pluginId, asset.mime) })
+    }
     try {
       const base = await realpath(resolve(pluginsDir, pluginId))
       const real = await realpath(asset.file)

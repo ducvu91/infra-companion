@@ -380,6 +380,18 @@ export const IPC = {
   PLUGINS_V2_PICK_HOST: 'plugins-v2:pick-host',
   PLUGINS_V2_NOTIFY: 'plugins-v2:notify',
   PLUGINS_V2_OPEN_CHAT: 'plugins-v2:open-chat',
+  // Nguồn plugin + Marketplace v2
+  PLUGINS_V2_MARKETPLACE: 'plugins-v2:marketplace',
+  PLUGINS_V2_REFRESH_SOURCES: 'plugins-v2:refresh-sources',
+  PLUGINS_V2_ADD_CODE: 'plugins-v2:add-code',
+  PLUGINS_V2_REMOVE_SOURCE: 'plugins-v2:remove-source',
+  PLUGINS_V2_REMOVE_LICENSE: 'plugins-v2:remove-license',
+  PLUGINS_V2_INSTALL: 'plugins-v2:install',
+  PLUGINS_V2_GITHUB_START: 'plugins-v2:github-start',
+  PLUGINS_V2_GITHUB_WAIT: 'plugins-v2:github-wait',
+  PLUGINS_V2_GITHUB_CANCEL: 'plugins-v2:github-cancel',
+  PLUGINS_V2_GITHUB_SIGNOUT: 'plugins-v2:github-signout',
+  PLUGINS_V2_GITHUB_OPEN: 'plugins-v2:github-open',
 
   MARKETPLACE_LIST: 'marketplace:list',
   MARKETPLACE_INSTALL: 'marketplace:install',

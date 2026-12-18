@@ -37,8 +37,13 @@ import {
   hostTagViews,
   redactOutput,
   type McpApprovalQuestion,
+  type MarketplaceV2Dto,
   type PluginV2ActionError,
   type PluginV2ActionResult,
+  type PluginV2CodeResult,
+  type PluginV2GithubResult,
+  type PluginV2GithubStart,
+  type PluginV2InstallResult,
   type PluginV2ConsentRequestDto,
   type PluginV2FrameCheck,
   type PluginV2NotifyDto,
@@ -46,12 +51,13 @@ import {
   type PluginV2ResultMessage,
   type PluginsV2OverviewDto
 } from '@infra/shared'
+import { PluginDistribution } from '../plugins/distribution'
 import { guardPluginFrames, isFromMainFrame, pluginSchemeHandled, servePluginScheme, verifyPluginFrame } from '../plugins/v2Scheme'
 import { uiLanguage } from '../tray'
 import { makeHostKeyVerifier, prepareConnection } from './connection'
 import { askRenderer } from './prompts'
 import type { TerminalBridge } from './terminal'
-import { getVault, touchActivity } from './vault'
+import { getVault, onVaultLocked, onVaultUnlocked, touchActivity } from './vault'
 
 /**
  * Plugin v2 ở main (docs/PLUGIN-V2.md): quét thư mục plugins, giữ `state-v2.json`, phục vụ scheme
@@ -67,6 +73,8 @@ import { getVault, touchActivity } from './vault'
 
 const PLUGIN_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const isPluginId = (v: unknown): v is string => typeof v === 'string' && v.length <= 64 && PLUGIN_ID_RE.test(v)
+const isSourceId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-z]{12}$/.test(v)
+const isLicenseId = (v: unknown): v is string => typeof v === 'string' && /^[0-9A-Z]{8,26}$/.test(v)
 
 /** Mã lỗi kết nối cho plugin — không bao giờ là câu lỗi thô. */
 function execErrorCode(error: unknown): string {
@@ -120,6 +128,19 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
   /** Plugin có iframe đã qua kiểm "tiến trình riêng". Chưa qua thì main không nhận lời gọi nào của nó. */
   const verified = new Set<string>()
 
+  // Nguồn plugin, Marketplace, mã kích hoạt, khoá nội dung của plugin hạn chế (plugins/distribution.ts)
+  const dist = new PluginDistribution({
+    pluginsDir,
+    workDir: app.getPath('userData'),
+    appVersion: app.getVersion(),
+    getVault,
+    scanned: () => scan.valid,
+    onChanged: () => {
+      rescan()
+      notifyChanged()
+    }
+  })
+
   const send = (channel: string, payload: unknown): void => {
     const win = getWin()
     if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, payload)
@@ -139,8 +160,9 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
   }
 
   const find = (id: string): DiscoveredPluginV2 | undefined => scan.valid.find((d) => d.id === id)
-  const overview = (): PluginsV2OverviewDto => buildPluginsV2Overview(scan, state, app.getVersion(), Date.now())
-  const syncBroker = (): void => broker.setPlugins(brokerPluginsFrom(scan, state))
+  const overview = (): PluginsV2OverviewDto => dist.decorate(buildPluginsV2Overview(scan, state, app.getVersion(), Date.now()))
+  // Plugin hạn chế chưa có quyền chạy (chưa mở khoá, mã hết hạn / bị thu hồi…) không vào broker: không nhận lời gọi nào
+  const syncBroker = (): void => broker.setPlugins(brokerPluginsFrom({ valid: scan.valid.filter((d) => dist.isRunnable(d)), invalid: scan.invalid }, state))
   const notifyChanged = (): void => send(IPC.PLUGINS_V2_CHANGED, overview())
 
   const rescan = (): void => {
@@ -149,14 +171,22 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
     syncBroker()
   }
 
-  /** Đọc file trong gói, chặn symlink trỏ ra ngoài thư mục plugin. */
-  const readPackageFile = (d: DiscoveredPluginV2, rel: string): string => {
+  /** File thường trong thư mục plugin, chặn symlink trỏ ra ngoài thư mục plugin. */
+  const readPlainFile = (d: DiscoveredPluginV2, rel: string): Buffer => {
     const full = pluginFilePath(d.dir, rel)
     if (!full) throw new Error('path')
     const base = realpathSync(d.dir)
     const real = realpathSync(full)
     if (!real.startsWith(base + sep)) throw new Error('path')
-    return readFileSync(real, 'utf8')
+    return readFileSync(real)
+  }
+
+  /** Đọc file trong gói (script, để duyệt / chạy). Gói mã hoá: giải bằng khoá trong vault. */
+  const readPackageFile = (d: DiscoveredPluginV2, rel: string): string => {
+    if (!d.encrypted) return readPlainFile(d, rel).toString('utf8')
+    const data = dist.readEncryptedFile(d, rel)
+    if (!data) throw new PluginCallError('vault-locked', 'Plugin này chưa được mở khoá trên máy này')
+    return data.toString('utf8')
   }
 
   const requireUnlocked = (): void => {
@@ -322,9 +352,38 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
   const broker = new PluginBroker(adapters)
   rescan()
 
-  // Phục vụ file cho plugin đã quét thấy và hợp lệ (cả lúc tắt: Plugin Center cần icon)
-  servePluginScheme(pluginsDir, (id) => find(id) !== undefined)
+  // Phục vụ file cho plugin đã quét thấy và hợp lệ (cả lúc tắt: Plugin Center cần icon). Gói mã
+  // hoá: giải bằng khoá trong vault; chưa mở khoá thì chỉ có icon (cài kèm ở dạng thường).
+  servePluginScheme(
+    pluginsDir,
+    (id) => find(id) !== undefined,
+    (id, rel) => {
+      const d = find(id)
+      if (!d || !d.encrypted) return undefined
+      const data = dist.readEncryptedFile(d, rel)
+      if (data) return data
+      if (!dist.isPublicIcon(d, rel)) return null
+      try {
+        return readPlainFile(d, rel)
+      } catch {
+        return null
+      }
+    }
+  )
   if (!pluginSchemeHandled()) console.error('[plugins-v2] infra-plugin scheme is not handled: plugin pages will not load')
+
+  // Vault khoá → khoá nội dung trong bộ nhớ bỏ đi, plugin hạn chế rời broker
+  const offVaultLocked = onVaultLocked(() => {
+    dist.onVaultLocked()
+    syncBroker()
+    notifyChanged()
+  })
+  // Vault mở → plugin hạn chế có khoá trong vault được nạp lại
+  const offVaultUnlocked = onVaultUnlocked(() => {
+    syncBroker()
+    notifyChanged()
+  })
+  dist.startBackground()
 
   const offTerminal = terminal.onSession({
     data: (sessionId, data) => {
@@ -353,6 +412,7 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
     if (!d) return result('not-found')
     if (enabled) {
       if (!isCompatibleWithApp(d.manifest, app.getVersion())) return result('incompatible')
+      if (!dist.isRunnable(d)) return result('locked')
       if (consentStatus(d.manifest, d.scriptDigests, state.plugins[id]?.consent ?? null).state !== 'ok') return result('needs-consent')
     }
     saveState(setPluginEnabled(state, id, enabled, d.manifest.name, Date.now()))
@@ -410,6 +470,7 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
     } catch {
       return result('io')
     }
+    dist.onPluginRemoved(id)
     try {
       getVault().pluginDataClear(id)
     } catch {
@@ -444,6 +505,76 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
     return check
   })
 
+  // ---------------------------------------------------------------- nguồn plugin + Marketplace
+
+  const marketplace = (): Promise<MarketplaceV2Dto> => dist.marketplace()
+
+  ipcMain.handle(IPC.PLUGINS_V2_MARKETPLACE, (): Promise<MarketplaceV2Dto> => marketplace())
+
+  ipcMain.handle(IPC.PLUGINS_V2_REFRESH_SOURCES, async (): Promise<MarketplaceV2Dto> => {
+    touchActivity()
+    await dist.refresh()
+    return marketplace()
+  })
+
+  ipcMain.handle(IPC.PLUGINS_V2_ADD_CODE, async (_e, text: unknown): Promise<PluginV2CodeResult> => {
+    touchActivity()
+    if (typeof text !== 'string' || text.length > 8192) return { ok: false, error: 'format', marketplace: await marketplace() }
+    const r = await dist.addCode(text)
+    return { ...r, marketplace: await marketplace() } as PluginV2CodeResult
+  })
+
+  ipcMain.handle(IPC.PLUGINS_V2_REMOVE_SOURCE, async (_e, sourceId: unknown): Promise<MarketplaceV2Dto> => {
+    touchActivity()
+    if (isSourceId(sourceId)) dist.removeSource(sourceId)
+    return marketplace()
+  })
+
+  ipcMain.handle(IPC.PLUGINS_V2_REMOVE_LICENSE, async (_e, lid: unknown): Promise<MarketplaceV2Dto> => {
+    touchActivity()
+    if (isLicenseId(lid)) dist.removeLicense(lid)
+    return marketplace()
+  })
+
+  ipcMain.handle(IPC.PLUGINS_V2_INSTALL, async (_e, sourceId: unknown, pluginId: unknown): Promise<PluginV2InstallResult> => {
+    touchActivity()
+    if (!isSourceId(sourceId) || !isPluginId(pluginId)) return { ok: false, error: 'not-found', detail: null, marketplace: await marketplace() }
+    // Bản cũ đang chạy: dừng lệnh của nó trước khi thay thư mục
+    verified.delete(pluginId)
+    broker.stopPlugin(pluginId)
+    const r = await dist.install(sourceId, pluginId)
+    rescan()
+    notifyChanged()
+    return r.ok
+      ? { ok: true, pluginId, updated: r.updated, marketplace: await marketplace(), overview: overview() }
+      : { ok: false, error: r.error, detail: r.detail, marketplace: await marketplace() }
+  })
+
+  ipcMain.handle(IPC.PLUGINS_V2_GITHUB_START, async (_e, sourceId: unknown): Promise<PluginV2GithubStart> => {
+    touchActivity()
+    if (!isSourceId(sourceId)) return { ok: false, error: 'no-github', detail: null }
+    return dist.githubStart(sourceId)
+  })
+
+  ipcMain.handle(IPC.PLUGINS_V2_GITHUB_WAIT, async (_e, sourceId: unknown): Promise<PluginV2GithubResult> => {
+    if (!isSourceId(sourceId)) return { ok: false, error: 'canceled', detail: null, marketplace: await marketplace() }
+    const r = await dist.githubWait(sourceId)
+    return { ...r, marketplace: await marketplace() } as PluginV2GithubResult
+  })
+
+  ipcMain.on(IPC.PLUGINS_V2_GITHUB_CANCEL, (_e, sourceId: unknown) => {
+    if (isSourceId(sourceId)) dist.githubCancel(sourceId)
+  })
+
+  ipcMain.handle(IPC.PLUGINS_V2_GITHUB_SIGNOUT, async (_e, sourceId: unknown): Promise<MarketplaceV2Dto> => {
+    touchActivity()
+    if (isSourceId(sourceId)) dist.githubSignOut(sourceId)
+    return marketplace()
+  })
+
+  // Chỉ đúng trang nhập mã thiết bị của GitHub — renderer không đưa URL nào vào đây
+  ipcMain.on(IPC.PLUGINS_V2_GITHUB_OPEN, () => void shell.openExternal('https://github.com/login/device'))
+
   ipcMain.on(IPC.PLUGINS_V2_FRAME_GONE, (event, pluginId: unknown) => {
     if (!isFromMainFrame(getWin(), event.senderFrame) || !isPluginId(pluginId)) return
     verified.delete(pluginId)
@@ -467,6 +598,9 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
     },
     dispose() {
       offTerminal()
+      offVaultLocked()
+      offVaultUnlocked()
+      dist.dispose()
       broker.disposeAll()
     }
   }

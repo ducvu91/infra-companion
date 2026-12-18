@@ -29,7 +29,7 @@ function discovered(over: Record<string, unknown> = {}, scripts: Record<string, 
   )
   if (!res.ok) throw new Error(res.errors.join('; '))
   const digests = Object.fromEntries(Object.entries(scripts).map(([id, s]) => [id, scriptDigest(s)]))
-  return { id: 'disk-report', dir: '/plugins/disk-report', manifest: res.manifest, scriptDigests: digests, modifiedAt: 500 }
+  return { id: 'disk-report', dir: '/plugins/disk-report', manifest: res.manifest, scriptDigests: digests, modifiedAt: 500, encrypted: false }
 }
 
 describe('pluginV2Dto / overview', () => {

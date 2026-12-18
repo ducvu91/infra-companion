@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
+import { PACKAGE_FILE_NAME, PACKAGE_HEADER_MAX_BYTES, PACKAGE_MAGIC, parsePackageHeader, type PackageHeader } from './container'
 import { manifestApiVersion, validateManifestV2, type PluginManifestV2 } from './manifest'
 import { SCRIPT_MAX_BYTES, scriptDigest } from './script'
 
@@ -21,6 +22,11 @@ export interface DiscoveredPluginV2 {
   scriptDigests: Record<string, string>
   /** Lần sửa manifest.json (ms) — trang Plugins hiện "Cập nhật: … trước" khi không có lịch sử cài. */
   modifiedAt: number
+  /**
+   * Gói mã hoá (`package.ipkg`, plugin hạn chế của một nguồn): file chỉ đọc được bằng khoá nội dung
+   * trong vault. false = thư mục thường.
+   */
+  encrypted: boolean
 }
 
 export interface InvalidPluginV2 {
@@ -39,6 +45,29 @@ function isFile(path: string): boolean {
     return statSync(path).isFile()
   } catch {
     return false
+  }
+}
+
+/**
+ * Chỉ đọc phần đầu gói tới hết header (quét chạy thường xuyên, gói có thể vài chục MB). Lỗi đọc →
+ * chuỗi lỗi để báo plugin hỏng, không throw.
+ */
+export function readPackageHeaderFile(path: string): { ok: true; header: PackageHeader } | { ok: false; error: string } {
+  let fd: number | null = null
+  try {
+    fd = openSync(path, 'r')
+    const prefix = Buffer.alloc(PACKAGE_MAGIC.length + 5)
+    if (readSync(fd, prefix, 0, prefix.length, 0) !== prefix.length) return { ok: false, error: 'gói cụt' }
+    const headerLength = prefix.readUInt32BE(PACKAGE_MAGIC.length + 1)
+    if (headerLength > PACKAGE_HEADER_MAX_BYTES) return { ok: false, error: 'header hỏng' }
+    const head = Buffer.alloc(prefix.length + headerLength)
+    prefix.copy(head)
+    if (readSync(fd, head, prefix.length, headerLength, prefix.length) !== headerLength) return { ok: false, error: 'gói cụt' }
+    return parsePackageHeader(head)
+  } catch {
+    return { ok: false, error: 'không đọc được gói' }
+  } finally {
+    if (fd !== null) closeSync(fd)
   }
 }
 
@@ -94,6 +123,29 @@ export function discoverPluginsV2(pluginsDir: string): DiscoverV2Result {
       continue
     }
     const m = res.manifest
+
+    // Gói mã hoá: danh sách file + dấu script lấy từ header (không cần khoá). manifest.json để trần
+    // phải trùng từng byte với bản trong header — bản trong header là bản khoá nội dung gắn vào.
+    const packagePath = join(dir, PACKAGE_FILE_NAME)
+    let header: PackageHeader | null = null
+    if (isFile(packagePath)) {
+      const h = readPackageHeaderFile(packagePath)
+      if (!h.ok) {
+        invalid.push({ id: name, dir, errors: [`gói mã hoá hỏng: ${h.error}`] })
+        continue
+      }
+      if (h.header.manifest !== text || h.header.id !== m.id || h.header.version !== m.version) {
+        invalid.push({ id: name, dir, errors: ['manifest.json không khớp gói mã hoá'] })
+        continue
+      }
+      header = h.header
+    }
+    const inPackage = (rel: string): boolean => {
+      if (header) return header.files.some((f) => f.path === rel)
+      const full = pluginFilePath(dir, rel)
+      return !!full && isFile(full)
+    }
+
     const errors: string[] = []
     const needed = [
       ...m.contributes.tabs.map((t) => t.entry),
@@ -102,11 +154,10 @@ export function discoverPluginsV2(pluginsDir: string): DiscoverV2Result {
       ...(m.icon?.kind === 'file' ? [m.icon.value] : [])
     ]
     for (const rel of needed) {
-      const full = pluginFilePath(dir, rel)
-      if (!full || !isFile(full)) errors.push(`thiếu file "${rel}" trong gói`)
+      if (!inPackage(rel)) errors.push(`thiếu file "${rel}" trong gói`)
     }
     const scriptDigests: Record<string, string> = {}
-    for (const s of m.contributes.scripts) {
+    for (const s of header ? [] : m.contributes.scripts) {
       const full = pluginFilePath(dir, s.file)
       let source: string
       try {
@@ -122,11 +173,19 @@ export function discoverPluginsV2(pluginsDir: string): DiscoverV2Result {
       }
       scriptDigests[s.id] = scriptDigest(source)
     }
+    // sha256 trong header là của byte đã giải mã; lúc cài app đã kiểm script là UTF-8 chuẩn, nên
+    // trùng với scriptDigest(chuỗi) mà broker tính lại lúc chạy.
+    for (const s of header ? m.contributes.scripts : []) {
+      const f = header!.files.find((x) => x.path === s.file)
+      if (!f) errors.push(`thiếu script "${s.file}"`)
+      else if (f.size > SCRIPT_MAX_BYTES) errors.push(`script "${s.file}" lớn quá ${SCRIPT_MAX_BYTES / 1024} KiB`)
+      else scriptDigests[s.id] = f.sha256
+    }
     if (errors.length > 0) {
       invalid.push({ id: name, dir, errors })
       continue
     }
-    valid.push({ id: m.id, dir, manifest: m, scriptDigests, modifiedAt })
+    valid.push({ id: m.id, dir, manifest: m, scriptDigests, modifiedAt, encrypted: header !== null })
   }
   return { valid, invalid }
 }

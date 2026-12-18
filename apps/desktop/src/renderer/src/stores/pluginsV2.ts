@@ -17,9 +17,12 @@ import { errorMessage, useToastsStore } from './toasts'
  * hàng đợi hộp chọn host. Renderer KHÔNG quyết gì về quyền: mọi thứ ở đây chỉ để hiện và chuyển lời.
  */
 
-/** Plugin đang chạy được: bật, hợp phiên bản app, và lần đồng ý còn hiệu lực. Main cũng kiểm y vậy. */
+/**
+ * Plugin đang chạy được: bật, hợp phiên bản app, lần đồng ý còn hiệu lực, và (plugin hạn chế) còn
+ * quyền chạy trên máy này. Main cũng kiểm y vậy.
+ */
 export function pluginRunnable(p: PluginV2Dto): boolean {
-  return p.enabled && p.compatible && p.consent === 'ok'
+  return p.enabled && p.compatible && p.consent === 'ok' && (p.origin === null || p.origin.status === 'ok')
 }
 
 /** Tên tab / lệnh theo ngôn ngữ giao diện, rơi về tên gốc trong manifest. */

@@ -6,7 +6,7 @@
   "license": "MIT",
   "main": "infra-plugin.js",
   "types": "infra-plugin.d.ts",
-  "files": ["infra-plugin.js", "infra-plugin.d.ts", "README.md", "template", "examples"],
+  "files": ["infra-plugin.js", "infra-plugin.d.ts", "README.md", "template", "examples", "publish"],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

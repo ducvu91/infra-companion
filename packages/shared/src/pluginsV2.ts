@@ -70,6 +70,43 @@ export interface PluginV2Dto {
   /** false = app này cũ hơn `minAppVersion` → không chạy. */
   compatible: boolean
   minAppVersion: string | null
+  /** Cài từ một nguồn (Marketplace / nguồn riêng). null = chép tay vào thư mục plugins. */
+  origin: PluginV2OriginDto | null
+}
+
+/**
+ * Plugin đã cài còn chạy được không. Chỉ plugin hạn chế mới có thể khác `ok`:
+ * - `vault-locked`: khoá nội dung nằm trong vault, mở khoá app là chạy;
+ * - `no-key` / `no-license`: mất khoá / mã trong vault (vd vault mới) → cài lại hoặc nhập lại mã;
+ * - `machine` / `expired` / `revoked` / `not-covered`: mã kích hoạt không còn dùng được;
+ * - `github-lost`: GitHub trả lời rõ là tài khoản không còn quyền đọc repo (khoá nội dung bị xoá);
+ * - `github-signed-out`: chưa / không còn đăng nhập GitHub trên máy này (đăng nhập lại là chạy);
+ * - `github-stale`: lâu quá chưa kiểm lại được quyền GitHub (mất mạng quá hạn cho phép).
+ */
+export type PluginV2AccessStatus =
+  | 'ok'
+  | 'vault-locked'
+  | 'no-key'
+  | 'no-license'
+  | 'machine'
+  | 'expired'
+  | 'revoked'
+  | 'not-covered'
+  | 'github-lost'
+  | 'github-signed-out'
+  | 'github-stale'
+
+export type PluginV2InstallVia = 'public' | 'license' | 'github'
+
+export interface PluginV2OriginDto {
+  sourceId: string
+  sourceName: string
+  /** Gói hạn chế: nằm trên đĩa ở dạng mã hoá, chạy bằng khoá trong vault. */
+  restricted: boolean
+  via: PluginV2InstallVia
+  status: PluginV2AccessStatus
+  /** Bản mới hơn trong danh mục; null = đang mới nhất (hoặc chưa tải được danh mục). */
+  update: string | null
 }
 
 export interface PluginV2InvalidDto {
@@ -127,7 +164,8 @@ export interface PluginV2ConsentRequestDto {
   token: string
 }
 
-export type PluginV2ActionError = 'not-found' | 'stale' | 'incompatible' | 'needs-consent' | 'io'
+/** `locked`: plugin hạn chế chưa có quyền chạy trên máy này (xem `origin.status`). */
+export type PluginV2ActionError = 'not-found' | 'stale' | 'incompatible' | 'needs-consent' | 'io' | 'locked'
 
 export type PluginV2ActionResult = { ok: true; overview: PluginsV2OverviewDto } | { ok: false; error: PluginV2ActionError; overview: PluginsV2OverviewDto }
 
@@ -173,3 +211,123 @@ export interface PluginV2OpenChatDto {
  * app hay Node (`leak`). Không đạt thì rào cách ly đã hỏng → renderer gỡ iframe và báo lỗi.
  */
 export type PluginV2FrameCheck = { ok: true } | { ok: false; reason: 'not-found' | 'same-process' | 'leak' | 'timeout' }
+
+// ---------------------------------------------------------------------------------------------
+// Nguồn plugin + Marketplace (docs/PLUGIN-V2.md, mục "Phân phối"). Không có bí mật: mã kích hoạt,
+// token GitHub, khoá nội dung chỉ nằm trong vault ở main; renderer chỉ thấy người được cấp / hạn.
+// ---------------------------------------------------------------------------------------------
+
+/** Vì sao một plugin hạn chế chưa cài được. */
+export type PluginV2LockReason =
+  | 'no-code'
+  | 'machine'
+  | 'expired'
+  | 'revoked'
+  | 'not-covered'
+  /** Mã đúng nhưng danh mục chưa có bản mở khoá cho mã này — người phát hành chưa đăng lại danh mục. */
+  | 'pending-catalog'
+  | 'github-lost'
+  /** Có mã nhưng vault đang khoá nên chưa đọc được mã. */
+  | 'vault-locked'
+
+export interface MarketplaceV2PluginDto {
+  sourceId: string
+  id: string
+  name: string
+  version: string
+  description: string | null
+  author: string | null
+  category: PluginV2Category
+  tags: string[]
+  permissions: PluginV2Permission[]
+  minAppVersion: string | null
+  /** Byte của gói. */
+  size: number
+  restricted: boolean
+  /** Đường cài được ngay; null = đang khoá (xem `lockReason`). */
+  via: PluginV2InstallVia | null
+  lockReason: PluginV2LockReason | null
+  /** Bản đang cài từ CHÍNH nguồn này; null = chưa cài. */
+  installedVersion: string | null
+  /** Đã có plugin cùng id nhưng không phải từ nguồn này (chép tay / nguồn khác) → không đè. */
+  conflict: boolean
+  compatible: boolean
+}
+
+export type MarketplaceV2LicenseStatus = 'ok' | 'machine' | 'expired' | 'revoked'
+
+export interface MarketplaceV2LicenseDto {
+  lid: string
+  holder: string
+  /** Id plugin, hoặc `*` = mọi plugin hạn chế của nguồn. */
+  plugins: string[]
+  issuedAt: number
+  expiresAt: number | null
+  status: MarketplaceV2LicenseStatus
+}
+
+export type MarketplaceV2SourceError = 'network' | 'http' | 'too-large' | 'json' | 'format' | 'signature' | 'key' | 'version'
+
+export interface MarketplaceV2SourceDto {
+  id: string
+  name: string
+  catalogUrl: string
+  /** Dấu khoá người phát hành, để so với chỗ khác ("XXXX-XXXX-XXXX"). */
+  fingerprint: string
+  /** Marketplace chính thức (cài sẵn, không gỡ được). */
+  builtin: boolean
+  fetchedAt: number | null
+  error: MarketplaceV2SourceError | null
+  errorDetail: string | null
+  /** Nguồn cho phép đăng nhập GitHub. `login` chỉ hiện trên máy này. */
+  github: { repo: string; login: string | null; status: 'signed-out' | 'ok' | 'lost' | 'stale' } | null
+  licenses: MarketplaceV2LicenseDto[]
+  plugins: MarketplaceV2PluginDto[]
+  /** Số entry trong danh mục mà app này bỏ qua (định dạng mới hơn / hỏng). */
+  dropped: number
+}
+
+export interface MarketplaceV2Dto {
+  /** Mã máy để gửi người phát hành khi xin mã kích hoạt. null = không đọc được định danh máy. */
+  machineCode: string | null
+  vaultUnlocked: boolean
+  sources: MarketplaceV2SourceDto[]
+}
+
+export type PluginV2CodeError =
+  | 'format'
+  | 'signature'
+  | 'machine'
+  | 'expired'
+  | 'vault-locked'
+  /** Thêm được nguồn nhưng không tải / kiểm được danh mục — chi tiết ở nguồn. */
+  | 'catalog'
+  | 'builtin'
+
+export type PluginV2CodeResult =
+  | { ok: true; kind: 'source' | 'license'; sourceId: string; holder: string | null; marketplace: MarketplaceV2Dto }
+  | { ok: false; error: PluginV2CodeError; marketplace: MarketplaceV2Dto }
+
+export type PluginV2InstallError =
+  | 'not-found'
+  | 'locked'
+  | 'vault-locked'
+  | 'incompatible'
+  | 'conflict'
+  | 'download'
+  | 'integrity'
+  | 'io'
+  | 'busy'
+
+export type PluginV2InstallResult =
+  | { ok: true; pluginId: string; updated: boolean; marketplace: MarketplaceV2Dto; overview: PluginsV2OverviewDto }
+  | { ok: false; error: PluginV2InstallError; detail: string | null; marketplace: MarketplaceV2Dto }
+
+/** Đăng nhập GitHub kiểu device flow: app hiện mã, người dùng nhập ở github.com/login/device. */
+export type PluginV2GithubStart =
+  | { ok: true; userCode: string; verificationUri: string; expiresAt: number }
+  | { ok: false; error: 'no-github' | 'vault-locked' | 'network' | 'rejected'; detail: string | null }
+
+export type PluginV2GithubResult =
+  | { ok: true; login: string | null; marketplace: MarketplaceV2Dto }
+  | { ok: false; error: 'denied' | 'expired' | 'canceled' | 'no-access' | 'network' | 'vault-locked'; detail: string | null; marketplace: MarketplaceV2Dto }

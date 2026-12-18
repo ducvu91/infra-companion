@@ -51,7 +51,9 @@ export function vaultTemplate(
       copyFileSync(t.path, path)
       if (existsSync(`${t.path}-wal`)) copyFileSync(`${t.path}-wal`, `${path}-wal`)
       const vault = new VaultService(path)
-      if (!vault.unlockWithDek(t.dek)) throw new Error(`vault template ${label}: DEK did not open the copy`)
+      // Bản sao DEK riêng cho từng vault: `unlockWithDek` giữ đúng buffer được đưa vào và `lock()` ghi
+      // đè nó bằng 0 — dùng chung buffer thì một ca có lock() làm hỏng mọi make() sau nó.
+      if (!vault.unlockWithDek(Buffer.from(t.dek))) throw new Error(`vault template ${label}: DEK did not open the copy`)
       open.push(vault)
       return vault
     },

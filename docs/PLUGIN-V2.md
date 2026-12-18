@@ -268,16 +268,95 @@ frame đích.
 
 ## Phân phối
 
-- **Registry v2 là file riêng** `registry/plugins-v2.json`. App cũ đọc `plugins.json` và loại **cả**
-  registry khi gặp một entry lạ, nên không được trộn plugin v2 vào file cũ.
-- Entry: id, name, version, `apiVersion`, author, category, permissions (để hiện trước khi cài), files
-  `[{ path, url, sha256 }]` (cho phép thư mục con, ≤ 64 file, đuôi trong danh sách cho phép),
-  `signature` ed25519 trên payload bắt đầu bằng `infra-plugin-v2`.
-- Khác v1: entry lỗi chỉ bị bỏ **riêng entry đó** (registry có plugin của nhiều người, một entry
-  hỏng không được làm mất cả marketplace).
-- Lúc cài, main so quyền trong registry với quyền trong `manifest.json` đã tải. Lệch thì dừng cài,
-  vì người dùng đã đồng ý dựa trên danh sách hiện trong registry.
-- **Cài từ thư mục** (chế độ nhà phát triển): plugin không ký, nhãn "Chưa ký", có nút nạp lại.
+Không cần máy chủ: mọi thứ là file tĩnh đã ký (GitHub Releases, GitHub Pages hay bất kỳ chỗ nào có
+HTTPS), app tự kiểm. Code ở core: `distCodec.ts`, `license.ts`, `catalog.ts`, `container.ts`,
+`sources.ts` (hàm thuần, có test); main: `plugins/distribution.ts`, `plugins/machineId.ts`.
+
+### Nguồn và danh mục
+
+- Mỗi **nguồn** là một danh mục `catalog.json` cộng khoá công khai ed25519 của người phát hành.
+  Marketplace chính thức là nguồn cài sẵn (khoá nằm trong app, không gỡ được). Nguồn khác thêm bằng
+  **link nguồn** `IPS1.…` (URL danh mục + khoá + tên), hoặc bằng mã kích hoạt (mã mang theo nguồn của nó).
+- Id nguồn lấy từ dấu khoá, nên một người phát hành là một nguồn. Thêm lại cùng khoá với URL mới thì
+  chỉ đổi URL.
+- Danh mục: `{ format: 'infra-plugin-catalog', payload, signature }`, chữ ký ed25519 trên
+  `infra-plugin-catalog-v1\n` + payload. Payload: `version`, `name`, `key`, `sequence`, `issuedAt`,
+  `github` (tuỳ chọn), `revoked` (mã đã thu hồi), `plugins`.
+- Chữ ký sai, khoá khác, hay `sequence` nhỏ hơn bản app đã thấy (tráo bằng bản cũ) thì bỏ **cả** danh
+  mục và giữ bản cũ. Entry hỏng hay có định dạng mới hơn thì chỉ bỏ entry đó (một entry hỏng không được
+  làm mất cả nguồn).
+- URL danh mục phải là `https` (`http` chỉ cho `127.0.0.1` / `localhost` để thử), không có user:pass.
+  Danh mục ≤ 2 MiB, gói ≤ 64 MiB; tải có timeout và chặn cỡ ngay khi đang tải.
+- App tải danh mục khi mở Marketplace, và mỗi 6 giờ cho nguồn có plugin đã cài.
+
+### Gói `.ipkg`
+
+- Một file: `INFRAPKG` + byte phiên bản + header JSON (id, version, nguyên văn manifest, danh sách file
+  kèm sha256 / cỡ / iv) + thân. Mỗi file mã hoá AES-256-GCM bằng **khoá nội dung** riêng của từng phiên
+  bản; AAD gắn id + version + sha256 của manifest + đường dẫn, nên không tráo file giữa các gói hay các
+  bản được.
+- Entry danh mục ghim `sha256` + `size` của gói. Lúc cài, main kiểm: sha256, id / version trong header,
+  manifest hợp lệ, **quyền trong manifest bằng đúng quyền trong danh mục** (người dùng thấy danh sách đó
+  trước khi bấm cài), giải mã và kiểm sha256 từng file, script là UTF-8. Xong mới đưa vào `plugins/`
+  (giải ở thư mục tạm ngoài `plugins/`, đổi chỗ có hoàn tác).
+- Plugin **công khai** (`access: public`): khoá nội dung nằm thẳng trong danh mục, gói giải thành thư
+  mục thường.
+- Plugin **hạn chế** (`access: restricted`): gói **để nguyên mã hoá** trên đĩa (`manifest.json` rõ để
+  quét, `package.ipkg`, icon rõ). Khoá nội dung cất trong vault (mã hoá bằng DEK). Scheme
+  `infra-plugin:` giải từng file khi trang xin. Vault khoá thì khoá trong bộ nhớ bị bỏ, plugin rời
+  broker, trang chỉ còn icon; vault mở lại thì plugin tự vào lại.
+- Bước quét kiểm `manifest.json` khớp từng byte với manifest trong header. Digest script lấy từ header,
+  nên hộp đồng ý vẫn hiện đúng script.
+
+### Mã kích hoạt
+
+- `IPL1.<payload>.<chữ ký>`, ký bằng khoá của nguồn. Payload: mã định danh, nguồn, tên người nhận,
+  **mã máy**, danh sách plugin (hoặc `*`), ngày cấp, hạn (tuỳ chọn), khoá license.
+- Mã máy: sha256 của ID máy do hệ điều hành cấp (Windows MachineGuid, macOS IOPlatformUUID, Linux
+  `/etc/machine-id`), lấy 10 byte, Crockford base32 dạng `XXXX-XXXX-XXXX-XXXX`. Không lộ ID gốc. Mã cấp
+  cho máy khác thì app không nhận.
+- Mỗi entry hạn chế có `keys: { <mã định danh>: <khoá nội dung bọc bằng khoá license> }` (AES-GCM,
+  AAD gắn plugin + version + mã định danh). Cấp mã cho người mới là đăng lại danh mục có thêm một dòng
+  bọc. Mã đúng mà danh mục chưa có dòng của nó thì app hiện "chờ người phát hành cập nhật danh mục".
+- Thu hồi: thêm mã định danh vào `revoked` rồi đăng lại danh mục. Lần tải danh mục kế tiếp, app xoá
+  khoá nội dung khỏi vault và plugin khoá lại. Hết hạn hay sai máy thì chỉ chặn chạy, không xoá.
+- Mã cất trong vault (bảng `plugin_secrets`, v26, không sync). Renderer chỉ thấy tên người nhận, phạm
+  vi, hạn và trạng thái.
+
+### Đăng nhập GitHub (tuỳ chọn, từng nguồn)
+
+- Danh mục khai `github: { repo, clientId, keysTag }`. Người dùng đăng nhập kiểu **device flow** của
+  GitHub App (app hiện mã, người dùng nhập ở github.com/login/device), không có client secret trong app.
+- Đọc được repo đó (`GET /repos/{repo}` trả 200) thì app tải khoá nội dung từ release `keysTag` của
+  chính repo đó (repo riêng), file `<id>-<version>.ck`. Không đi theo redirect kèm token.
+- Kiểm lại quyền mỗi 12 giờ. Token còn hiệu lực mà GitHub trả 403 / 404 cho repo (bị gỡ khỏi repo) thì
+  xoá khoá và khoá plugin. Quá 30 ngày không kiểm được (mất mạng) thì tạm khoá tới khi kiểm lại được.
+- Token người dùng của GitHub App mặc định sống **8 giờ**. App lưu cả refresh token (6 tháng, đổi mới
+  sau mỗi lần dùng; device flow không cần client secret) và tự làm mới trước khi hết hạn, mỗi nguồn một
+  lượt (hai lượt song song thì lượt sau cầm refresh token đã chết). GitHub trả 401 thì làm mới một lần
+  rồi thử lại.
+- Token chết hẳn (refresh bị từ chối) hay người dùng đăng xuất thì plugin khoá ở trạng thái
+  `github-signed-out`: đăng nhập lại là chạy, khoá nội dung **giữ nguyên**. Thiếu phân biệt này thì
+  401 bị coi là mất quyền, và 8 giờ sau đăng nhập mọi plugin cài qua GitHub mất khoá.
+- Token cất trong vault theo từng nguồn.
+
+### Giới hạn
+
+- Không có máy chủ thì không có khoá tuyệt đối: người **đã được cấp** quyền và biết lập trình vẫn lấy
+  được nội dung đã giải mã trên máy của chính họ. Lớp này chặn người không được cấp, chặn chuyển mã
+  sang máy khác, và thu hồi được ở lần cập nhật danh mục sau.
+- Thu hồi chỉ có tác dụng khi app tải được danh mục mới.
+
+### Công cụ phát hành
+
+`packages/plugin-sdk/publish/infra-publish.mjs` (Node, không phụ thuộc): tạo khoá (`init`), đóng gói
+(`pack`), dựng và ký danh mục (`catalog`), cấp / thu hồi / liệt kê mã (`license`), in link nguồn
+(`link`). Khoá ký và khoá gốc nằm **ngoài repo** (`~/.infra-publisher`, đổi bằng
+`INFRA_PUBLISHER_DIR`). Công cụ chỉ in lệnh `gh release` để người phát hành tự chạy.
+
+### Cài từ thư mục
+
+Chế độ nhà phát triển: plugin không ký, nhãn "Chưa ký", có nút nạp lại.
 
 ## Plugin Center
 
@@ -321,7 +400,8 @@ cần Marketplace và SDK có trước.
 ## Các bước
 
 0. ✅ **Module thuần ở core + test**: manifest v2, quyền + đồng ý, ghép lệnh script, phân giải
-   file gói + CSP, registry v2 + chữ ký, kiểm message và tham số.
+   file gói + CSP, kiểm message và tham số. (Registry v2 dạng từng file của bước này đã được thay
+   bằng danh mục ở bước 5.)
 1. ✅ **Main** (chưa test GUI; rào chắn đã kiểm bằng harness, xem trên):
    - core: quét thư mục (`discover.ts`), trạng thái + nhật ký (`state.ts`), `PluginBroker`
      (`broker.ts`), DTO + hộp đồng ý (`overview.ts`), `AiService.askPlugin`;
@@ -358,13 +438,23 @@ cần Marketplace và SDK có trước.
      bước kiểm của main), `examples.test.ts` (mẫu qua `discoverPluginsV2`, HTML không có script inline,
      JS không dùng `fetch` / `localStorage` / `innerHTML`, script phân tích log chạy bằng `sh` thật trên
      log sinh ra lúc test, kể cả tham số độc như `5; rm -rf /`).
-4. **Chuyển một tính năng có sẵn ra plugin** để thử nền tảng ở quy mô thật. Đã lộ ra một chỗ nền tảng
-   thiếu: form trong sandbox không phát `submit` (SDK đã sửa, xem "Trang plugin KHÔNG có gì").
-5. **Registry v2 + Marketplace** trong trang Plugins, test GUI toàn bộ.
+4. ✅ **Chuyển một tính năng có sẵn ra plugin** để thử nền tảng ở quy mô thật. Đã lộ ra một chỗ nền
+   tảng thiếu: form trong sandbox không phát `submit` (SDK đã sửa, xem "Trang plugin KHÔNG có gì").
+5. ✅ **Phân phối** (chưa test GUI trong app thật):
+   - core: `distCodec`, `license`, `catalog`, `container`, `sources` + `distribution.test.ts`,
+     `sources.test.ts`; `discover.ts` nhận thư mục có `package.ipkg`;
+   - vault v26 `plugin_secrets` (mã kích hoạt, token GitHub, khoá nội dung; mã hoá bằng DEK, không sync);
+   - main: `plugins/distribution.ts` (nguồn, danh mục, cài / cập nhật, GitHub, kiểm nền),
+     `plugins/machineId.ts`, scheme giải mã gói hạn chế, IPC `plugins-v2:marketplace|add-code|install|github-*`,
+     sự kiện vault mở để plugin hạn chế vào lại broker;
+   - renderer: Marketplace v2 trong Plugin Center (nguồn, mã kích hoạt, cài, đăng nhập GitHub), tab
+     Cập nhật, thẻ plugin hiện nguồn + trạng thái quyền + nút cập nhật;
+   - công cụ `packages/plugin-sdk/publish/infra-publish.mjs`.
 
 ## Để sau v2
 
 - Quyền `network` (danh sách origin, proxy qua main).
-- Kho plugin riêng có đăng nhập, license / mã kích hoạt.
+- Đăng danh mục Marketplace chính thức (`catalog.json` ký bằng khoá registry của app).
+- Cài từ file gói tải tay (hiện chỉ cài qua danh mục của một nguồn).
 - Tách bộ UI dùng chung thành package có version (hiện plugin tự mang UI của nó).
 - Gỡ hẳn plugin v1.

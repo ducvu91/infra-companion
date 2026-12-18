@@ -25,6 +25,7 @@ from this SDK. The app checks every call against the permissions the user grante
 - [Languages](#languages)
 - [Errors](#errors)
 - [Updates and consent](#updates-and-consent)
+- [Publishing](#publishing)
 - [Debugging](#debugging)
 - [Examples](#examples)
 
@@ -340,6 +341,51 @@ string; English reaches the most users.
 To ship a new version, raise `version`, replace the files and let the user click **Rescan**. A new
 version that adds a permission or changes a script is turned off until the user reviews it: the
 dialog shows what is new. Other changes apply when the tab reopens.
+
+## Publishing
+
+Users install from a **source**: a signed `catalog.json` plus your public key. No server is needed:
+the catalog and the packages are static files (GitHub Releases works well), and the app checks every
+signature and hash itself. [`publish/infra-publish.mjs`](publish/infra-publish.mjs) does the
+publisher side. It is one file, Node 20+, no dependencies.
+
+```sh
+# once: keys + where your files will be served (an existing public repo with at least one commit)
+node infra-publish.mjs init --name "Your name" --dist-repo you/plugins-dist
+
+# each release: pack a BUILT plugin folder and re-sign the catalog
+node infra-publish.mjs pack dist/my-plugin --access public
+
+# the link people paste into Plugin Center → Marketplace → "Enter code / add source"
+node infra-publish.mjs link
+```
+
+The tool prints the `gh release` commands to upload the files; nothing is published until you run them.
+
+**Keys live outside your repository**, in `~/.infra-publisher` (or `INFRA_PUBLISHER_DIR`):
+`signing-key.pem`, `master.key`, `content-keys/`. Back the folder up. Losing `signing-key.pem` means
+every user has to add your source again; losing `master.key` means every activation code has to be
+issued again. Never commit it.
+
+### Restricted plugins
+
+`--access restricted` makes a plugin installable only by people you choose:
+
+- **Activation codes.** The user opens *Enter code* in Plugin Center and sends you the machine code
+  shown there. You run
+  `node infra-publish.mjs license issue --name "Holder" --machine XXXX-XXXX-XXXX-XXXX [--plugins id1,id2] [--days 365]`,
+  upload the new catalog, **then** send the printed `IPL1.…` code. A code works on that machine only.
+  `license revoke <id>` + uploading the catalog locks the plugin again the next time the app reads
+  the catalog; `license list` shows what you issued.
+- **GitHub sign-in (optional).** Pass `--github-repo you/private-repo --github-client-id <id>` to
+  `init` (or later to `github`). Anyone who can read that repository can sign in from Plugin Center
+  and install. The client id comes from a GitHub App with *Device flow* enabled and read-only
+  *Contents* permission, installed on that repository. The content keys go to a release of the
+  private repository (the tool prints the command).
+
+A restricted package stays encrypted on the user's disk and is decrypted in memory while the vault is
+unlocked. This keeps the plugin away from people you did not give access to. It cannot stop someone
+you **did** give access to from extracting it on their own machine: without a server, nothing can.
 
 ## Debugging
 
