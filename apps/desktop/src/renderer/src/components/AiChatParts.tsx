@@ -101,6 +101,11 @@ export function UserMessage({ message }: { readonly message: Extract<AiChatMessa
       {message.context?.logReport && (
         <span className="text-subtle text-[10px] @md:mr-9">📊 {t('aichat.logReportAttached', { title: message.context.logReport.title })}</span>
       )}
+      {message.context?.plugin && (
+        <span className="text-subtle text-[10px] @md:mr-9">
+          🧩 {t('aichat.pluginAttached', { name: message.context.plugin.pluginName, title: message.context.plugin.title })}
+        </span>
+      )}
       {message.context?.terminal && (
         <span className="text-subtle text-[10px] @md:mr-9" title={message.context.terminal}>
           📎 {t('aichat.terminalAttached', { host: message.context.hostLabel ?? '' })}

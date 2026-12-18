@@ -15,7 +15,7 @@ const TRIMMED_RESULT_CHARS = 1_500
 
 function messageSize(message: AiChatMessageDto): number {
   if (message.role === 'user') {
-    return message.text.length + (message.context?.terminal?.length ?? 0) + (message.context?.logReport?.brief.length ?? 0)
+    return message.text.length + (message.context?.terminal?.length ?? 0) + (message.context?.logReport?.brief.length ?? 0) + (message.context?.plugin?.brief.length ?? 0)
   }
   let size = 0
   for (const step of message.steps) {

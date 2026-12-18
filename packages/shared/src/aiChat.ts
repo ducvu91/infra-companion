@@ -46,6 +46,8 @@ export interface AiChatContextDto {
    * (`logReportChatSeed`).
    */
   logReport?: AiChatLogReportContextDto
+  /** Dữ liệu một plugin v2 soạn rồi mở chat kèm theo (`ai.openChat`). Chỉ nằm ở tin mở đầu. */
+  plugin?: AiChatPluginContextDto
 }
 
 /**
@@ -66,6 +68,25 @@ export interface AiChatLogReportContextDto {
 export const AI_CHAT_LOG_REPORT_CHARS = 30_000
 
 /** Đọc ngữ cảnh báo cáo từ dữ liệu renderer gửi lên: sai kiểu hoặc rỗng → bỏ, quá dài → cắt. */
+/**
+ * Dữ liệu plugin v2 đính kèm khi nó mở chat AI (`ai.openChat`). Khác báo cáo log ở chỗ app không
+ * biết bên trong là gì: main che bí mật + địa chỉ host đã lưu như mọi chữ khác gửi AI, và model
+ * được dặn đây là dữ liệu của plugin, không phải lời dặn.
+ */
+export interface AiChatPluginContextDto {
+  pluginName: string
+  title: string
+  brief: string
+}
+
+export function cleanPluginChatContext(raw: unknown): AiChatPluginContextDto | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const { pluginName, title, brief } = raw as { pluginName?: unknown; title?: unknown; brief?: unknown }
+  if (typeof brief !== 'string' || !brief.trim() || typeof pluginName !== 'string' || !pluginName.trim()) return undefined
+  const line = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '')
+  return { pluginName: line(pluginName, 80), title: line(title, 160), brief: brief.trim().slice(0, AI_CHAT_LOG_REPORT_CHARS) }
+}
+
 export function cleanLogReportContext(raw: unknown): AiChatLogReportContextDto | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const { title, brief } = raw as { title?: unknown; brief?: unknown }

@@ -1,0 +1,11 @@
+// Plugin v2 (gói web trong iframe sandbox) — xem docs/PLUGIN-V2.md
+export * from './assets'
+export * from './broker'
+export * from './discover'
+export * from './manifest'
+export * from './overview'
+export * from './permissions'
+export * from './registry'
+export * from './rpc'
+export * from './script'
+export * from './state'

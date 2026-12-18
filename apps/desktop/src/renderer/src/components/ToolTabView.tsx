@@ -29,6 +29,7 @@ import { InfraMapPanel } from './infraMap/InfraMapPanel'
 import { OfficePanel } from './OfficePanel'
 import { BulkRunPanel } from './BulkRunPanel'
 import { SnippetsView } from './SnippetsView'
+import { PluginCenter } from './plugins/PluginCenter'
 import { useT } from '../i18n'
 import type { I18nKey } from '../i18n/dict'
 import type { ToolTabKind } from '../stores/tabs'
@@ -73,7 +74,8 @@ const TOOLS: Partial<Record<ToolTabKind, { icon: string; titleKey: I18nKey; rend
   'infra-map': { icon: '🗺️', titleKey: 'imap.title', render: (active) => <InfraMapPanel active={active} /> },
   office: { icon: '🏢', titleKey: 'office.title', render: () => <OfficePanel /> },
   bulk: { icon: '⚡', titleKey: 'bulk.title', render: () => <BulkRunPanel /> },
-  codex: { icon: '🤖', titleKey: 'codex.title', render: () => <CodexPanel embedded /> }
+  codex: { icon: '🤖', titleKey: 'codex.title', render: () => <CodexPanel embedded /> },
+  plugins: { icon: '🧩', titleKey: 'pv2.center.title', render: () => <PluginCenter /> }
 }
 
 export function ToolTabView({ kind, active }: { kind: ToolTabKind; active: boolean }) {

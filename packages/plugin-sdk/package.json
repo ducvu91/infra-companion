@@ -1,0 +1,16 @@
+{
+  "name": "@infra/plugin-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SDK for Infra Companion plugins (plugin API v2): one drop-in script plus TypeScript types.",
+  "license": "MIT",
+  "main": "infra-plugin.js",
+  "types": "infra-plugin.d.ts",
+  "files": ["infra-plugin.js", "infra-plugin.d.ts", "README.md", "template", "examples"],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  }
+}

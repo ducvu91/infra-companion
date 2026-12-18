@@ -1,0 +1,176 @@
+/* Every colour comes from the app's theme: the SDK sets --infra-* on <html> and updates them when the
+   user switches theme. The fallbacks only show for a moment before the first theme arrives. */
+:root {
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--infra-app, #0f1117);
+  color: var(--infra-content, #e6e8ef);
+  font: 13px/1.5 var(--infra-font, system-ui, sans-serif);
+}
+.page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px;
+}
+h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+h2 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--infra-muted, #9aa0b4);
+}
+.muted {
+  color: var(--infra-muted, #9aa0b4);
+}
+.card {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--infra-edge, #2a2f3d);
+  border-radius: 10px;
+  background: var(--infra-panel, #161a23);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+button {
+  padding: 6px 12px;
+  border: 1px solid var(--infra-edge-strong, #3a4152);
+  border-radius: 7px;
+  background: var(--infra-elevated, #1d2230);
+  color: var(--infra-content, #e6e8ef);
+  font: inherit;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--infra-hover, #252b3b);
+}
+button.primary {
+  border-color: transparent;
+  background: var(--infra-accent, #7c5cff);
+  color: #fff;
+}
+button.primary:hover {
+  background: var(--infra-accent-hover, #8f74ff);
+}
+button:focus-visible {
+  outline: 2px solid var(--infra-accent, #7c5cff);
+  outline-offset: 2px;
+}
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+dt {
+  color: var(--infra-muted, #9aa0b4);
+}
+dd {
+  margin: 0;
+  font-family: ui-monospace, monospace;
+}
+.ok {
+  color: var(--infra-success, #3ecf8e);
+}
+.bad {
+  color: var(--infra-danger, #f2555a);
+}
+.spacer {
+  flex: 1;
+}
+.field {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.label {
+  color: var(--infra-muted, #9aa0b4);
+  font-size: 12px;
+}
+input,
+select {
+  width: 100%;
+  max-width: 460px;
+  padding: 6px 9px;
+  border: 1px solid var(--infra-edge, #2a2f3d);
+  border-radius: 7px;
+  background: var(--infra-input, #0c0e14);
+  color: var(--infra-content, #e6e8ef);
+  font: inherit;
+}
+input {
+  font-family: ui-monospace, monospace;
+}
+input:focus,
+select:focus {
+  outline: none;
+  border-color: var(--infra-accent, #7c5cff);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.actions {
+  margin-top: 16px;
+}
+.card h2 {
+  margin: 0;
+}
+table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+td {
+  padding: 3px 6px;
+  border-top: 1px solid var(--infra-edge, #2a2f3d);
+  vertical-align: middle;
+}
+td.num {
+  width: 84px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+td.bar-cell {
+  width: 22%;
+}
+/* Magnitude in one hue; the number next to it stays in the text colour */
+.bar {
+  display: block;
+  height: 8px;
+  border-radius: 0 4px 4px 0;
+  background: var(--infra-accent, #7c5cff);
+}
+td.value {
+  overflow: hidden;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-text {
+  margin-top: 8px;
+  white-space: pre-wrap;
+}
+details summary {
+  cursor: pointer;
+  color: var(--infra-muted, #9aa0b4);
+}
+details ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}

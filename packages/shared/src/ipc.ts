@@ -360,6 +360,27 @@ export const IPC = {
   PLUGINS_NOTIFY: 'plugins:notify',
   PLUGINS_PROMPT: 'plugins:prompt',
 
+  // Plugin v2 (gói web trong iframe sandbox) — docs/PLUGIN-V2.md
+  PLUGINS_V2_OVERVIEW: 'plugins-v2:overview',
+  PLUGINS_V2_RESCAN: 'plugins-v2:rescan',
+  PLUGINS_V2_SET_ENABLED: 'plugins-v2:set-enabled',
+  PLUGINS_V2_SET_FAVORITE: 'plugins-v2:set-favorite',
+  PLUGINS_V2_CONSENT_REQUEST: 'plugins-v2:consent-request',
+  PLUGINS_V2_GRANT_CONSENT: 'plugins-v2:grant-consent',
+  PLUGINS_V2_REMOVE: 'plugins-v2:remove',
+  PLUGINS_V2_OPEN_FOLDER: 'plugins-v2:open-folder',
+  /** renderer → main: lời gọi của iframe plugin (renderer gắn pluginId theo event.source). */
+  PLUGINS_V2_CALL: 'plugins-v2:call',
+  /** renderer → main: iframe đã nạp xong — main kiểm nó chạy ở tiến trình riêng. */
+  PLUGINS_V2_VERIFY_FRAME: 'plugins-v2:verify-frame',
+  /** renderer → main: iframe bị gỡ (đóng tab) — dừng lệnh đang chạy của plugin. */
+  PLUGINS_V2_FRAME_GONE: 'plugins-v2:frame-gone',
+  PLUGINS_V2_EVENT: 'plugins-v2:event',
+  PLUGINS_V2_CHANGED: 'plugins-v2:changed',
+  PLUGINS_V2_PICK_HOST: 'plugins-v2:pick-host',
+  PLUGINS_V2_NOTIFY: 'plugins-v2:notify',
+  PLUGINS_V2_OPEN_CHAT: 'plugins-v2:open-chat',
+
   MARKETPLACE_LIST: 'marketplace:list',
   MARKETPLACE_INSTALL: 'marketplace:install',
 

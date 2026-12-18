@@ -40,7 +40,8 @@ const SIGNATURE_RE = /^[A-Za-z0-9+/]{80,100}={0,2}$/
 const FILE_NAME_RE = /^[A-Za-z0-9._-]+$/
 const MAX_FILES_PER_PLUGIN = 16
 
-function safeUrl(url: string): boolean {
+/** URL tải file plugin: chỉ https (http chỉ cho localhost khi dev). Dùng chung cho registry v1 và v2. */
+export function safeUrl(url: string): boolean {
   let u: URL
   try {
     u = new URL(url)

@@ -56,6 +56,8 @@ import { registerVrmIpc } from './ipc/vrm'
 import { registerHelpIpc } from './ipc/help'
 import { registerLoginItemIpc } from './ipc/loginItem'
 import { registerPluginsIpc } from './ipc/plugins'
+import { registerPluginsV2Ipc, type PluginsV2Handle } from './ipc/pluginsV2'
+import { registerPluginSchemePrivileges } from './plugins/v2Scheme'
 import { registerMarketplaceIpc } from './ipc/marketplace'
 import { getVault, registerVaultIpc } from './ipc/vault'
 
@@ -347,6 +349,8 @@ if (process.platform === 'win32') {
   app.setAppUserModelId(isDev ? 'com.nguyenkhanh.infracompanion.dev' : 'com.nguyenkhanh.infracompanion')
 }
 
+// Plugin v2: quyền của scheme `infra-plugin` phải khai TRƯỚC app ready (và chỉ một lần cho cả app)
+registerPluginSchemePrivileges()
 registerPromptIpc()
 registerVaultIpc()
 registerDataIpc()
@@ -401,6 +405,7 @@ registerLoginItemIpc()
 const disposeFonts = registerFontsIpc()
 const disposeVrm = registerVrmIpc()
 let disposePlugins: (() => void) | null = null
+let pluginsV2: PluginsV2Handle | null = null
 
 void app.whenReady().then(() => {
   /**
@@ -472,6 +477,9 @@ void app.whenReady().then(() => {
   })
   // Plugin host: cần cửa sổ để gửi event panel/notify; bridge để observe/gửi output terminal
   disposePlugins = registerPluginsIpc(() => mainWin ?? BrowserWindow.getAllWindows()[0] ?? null, terminal.bridge)
+  // Plugin v2 (iframe sandbox): protocol.handle chỉ dùng được sau ready; rào gắn vào từng cửa sổ chính
+  pluginsV2 = registerPluginsV2Ipc(() => mainWin, terminal.bridge)
+  pluginsV2.attachWindow(win)
 
   // Local dev: dọn tiến trình (nginx/php-cgi) còn sót từ lần chạy trước — phải chạy SAU
   // whenReady vì cần userData, và TRƯỚC khi user kịp bấm start bất cứ gì.
@@ -483,7 +491,10 @@ void app.whenReady().then(() => {
 
   app.on('activate', () => {
     // mac: bấm icon Dock khi cửa sổ đang ẩn trong khay → hiện lại, không tạo cửa sổ thứ hai
-    if (BrowserWindow.getAllWindows().length === 0) mainWin = createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) {
+      mainWin = createWindow()
+      pluginsV2?.attachWindow(mainWin)
+    }
     else showMainWindow()
   })
 })
@@ -505,6 +516,7 @@ app.on('before-quit', (event) => {
   event.preventDefault()
 
   disposePlugins?.()
+  pluginsV2?.dispose()
   terminal.dispose()
   disposeSftp()
   disposeVnc()

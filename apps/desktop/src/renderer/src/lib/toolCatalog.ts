@@ -158,7 +158,8 @@ export const TOOLS: readonly ToolEntry[] = [
    * chiếm một dòng menu nữa.
    */
   { id: 'codex', menuKey: 'menu.codex', descKey: 'features.dCodex', category: 'app', modal: 'codex-dock', common: false },
-  { id: 'plugins', menuKey: 'menu.plugins', descKey: 'features.dPlugins', category: 'app', modal: 'plugins', common: false },
+  // Plugin Center là TAB (lưới thẻ + nhật ký + hộp cho phép cần bề ngang), thay popup cũ
+  { id: 'plugins', menuKey: 'menu.plugins', descKey: 'features.dPlugins', category: 'app', tab: 'plugins', common: false },
   // F70 — nhân vật VRM: panel nổi, `setModal('vrm')` chuyển sang cờ `vrmPanelOpen`
   { id: 'vrm', menuKey: 'menu.vrm', descKey: 'features.dVrm', category: 'app', modal: 'vrm', common: false },
   // `common: false` cho Cài đặt / Trợ giúp KHÔNG có nghĩa là ẩn chúng khỏi menu: hai mục này

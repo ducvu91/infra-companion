@@ -158,6 +158,11 @@ export function createTray(d: TrayDeps): void {
   refresh()
 }
 
+/** Ngôn ngữ giao diện renderer đang dùng (renderer đẩy lên cùng tuỳ chọn khay). Plugin v2 đọc qua `app.info`. */
+export function uiLanguage(): 'vi' | 'en' | 'ja' {
+  return prefs.language
+}
+
 /** ✕ cửa sổ chính có nên ẩn thay vì đóng không: cần user bật tuỳ chọn VÀ khay đang thật sự tồn tại. */
 export function shouldHideOnClose(): boolean {
   return prefs.closeToTray && tray !== null && !tray.isDestroyed()

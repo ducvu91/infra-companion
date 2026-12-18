@@ -1,0 +1,513 @@
+import { randomUUID } from 'node:crypto'
+import type { McpApprovalReason } from '@infra/shared'
+import { isCompatibleWithApp, type PluginLang, type PluginManifestV2 } from './manifest'
+import { checkPluginCall, consentStatus, decideHostExec, grantHost, type PluginConsent } from './permissions'
+import { PLUGIN_RPC_VERSION, parsePluginMessage, validatePluginParams, type PluginNotifyKind, type PluginParamsMap, type PluginSaveFormat } from './rpc'
+import { buildScriptCommand, scriptDigest } from './script'
+
+/**
+ * Bộ môi giới của plugin v2: MỌI lời gọi từ iframe plugin đi qua `handleMessage`. Thứ tự kiểm cố định:
+ * message đúng hình → plugin đang bật và hợp phiên bản app → quyền đã khai + bản đồng ý còn hiệu
+ * lực → tham số hợp lệ → mới làm việc qua adapter. Thuần Node + adapter inject (giống PluginHost
+ * v1) → test được bằng adapter giả; main chỉ nối adapter vào Electron/vault/SSH.
+ *
+ * Những điều broker giữ mà adapter không phải lo:
+ *  - lỗi SSH KHÔNG chuyển nguyên văn cho plugin (thông báo kiểu "ECONNREFUSED <ip>:22" làm lộ địa
+ *    chỉ host): adapter đưa mã lỗi đã phân loại, broker chỉ chuyển mã;
+ *  - script đọc lại lúc chạy và so digest với bản đồng ý (file trên đĩa đổi sau lúc quét → dừng);
+ *  - `ui.copy` / `terminal.insert` chỉ khi người dùng đang thao tác trong plugin (chống thay nội dung
+ *    clipboard hay chèn chữ vào dòng lệnh đúng lúc người dùng sắp bấm Enter);
+ *  - chống dội hộp thoại: mỗi plugin một hộp duyệt/chọn host/lưu file tại một thời điểm, bị từ chối
+ *    3 lần liên tiếp thì tự từ chối tới khi plugin được bật lại.
+ */
+
+export type PluginErrorCode =
+  | 'invalid-message'
+  | 'unavailable'
+  | 'disabled'
+  | 'incompatible'
+  | 'unknown-method'
+  | 'not-declared'
+  | 'needs-consent'
+  | 'invalid-params'
+  | 'host-not-granted'
+  | 'host-not-found'
+  | 'blocked'
+  | 'denied'
+  | 'busy'
+  | 'not-found'
+  | 'needs-focus'
+  | 'vault-locked'
+  | 'no-terminal'
+  | 'rate-limited'
+  | 'failed'
+
+/** Lỗi có chủ đích — message của nó được chuyển cho plugin. Lỗi khác chỉ thành "failed" chung chung. */
+export class PluginCallError extends Error {
+  constructor(
+    readonly code: PluginErrorCode,
+    message: string
+  ) {
+    super(message)
+    this.name = 'PluginCallError'
+  }
+}
+
+export type PluginResultMessage =
+  | { v: 2; kind: 'result'; id: string | null; ok: true; value: unknown }
+  | { v: 2; kind: 'result'; id: string | null; ok: false; error: { code: PluginErrorCode; message: string } }
+
+export interface PluginEventMessage {
+  v: 2
+  kind: 'event'
+  name: string
+  data: unknown
+}
+
+/** Thông tin một plugin broker cần — main dựng từ kết quả quét + state-v2.json. */
+export interface BrokerPluginInfo {
+  id: string
+  name: string
+  manifest: PluginManifestV2
+  scriptDigests: Record<string, string>
+  enabled: boolean
+  consent: PluginConsent | null
+}
+
+export interface BrokerHost {
+  id: string
+  label: string
+  tags: string[]
+}
+
+export interface BrokerExecHandle {
+  stop(): void
+}
+
+export interface BrokerExecCallbacks {
+  onLines(lines: string[], stream: 'stdout' | 'stderr'): void
+  /** `errorCode`: mã đã phân loại (auth, timeout, refused, host-key…) — KHÔNG phải câu lỗi thô. */
+  onClose(info: { exitCode: number | null; errorCode?: string }): void
+}
+
+/** Do renderer cấp (tin cậy): iframe của plugin có đang giữ focus không. */
+export interface CallContext {
+  focused: boolean
+}
+
+export interface PluginBrokerAdapters {
+  appVersion: string
+  locale(): PluginLang
+  listHosts(): BrokerHost[]
+  pickHost(req: { pluginId: string; pluginName: string; title: string | null; suggestedHostId: string | null }): Promise<string | null>
+  execStream(hostId: string, command: string, cb: BrokerExecCallbacks): BrokerExecHandle
+  askApproval(req: { pluginId: string; pluginName: string; hostId: string; hostLabel: string; command: string; reason: McpApprovalReason }): Promise<boolean>
+  /** Đọc file trong gói plugin (đường dẫn đã chuẩn hoá bởi manifest). */
+  readPluginFile(pluginId: string, path: string): string
+  aiAsk(req: { pluginId: string; system: string; input: string; maxTokens: number | null }): Promise<{ text: string; truncated: boolean }>
+  aiOpenChat(req: { pluginId: string; pluginName: string; title: string; brief: string; question: string | null; hostIds: string[] }): void | Promise<void>
+  storageGet(pluginId: string, key: string): unknown
+  storageSet(pluginId: string, key: string, value: unknown): void
+  storageDelete(pluginId: string, key: string): void
+  storageKeys(pluginId: string, prefix: string | null): string[]
+  saveFile(req: { pluginName: string; suggestedName: string; format: PluginSaveFormat; content: string }): Promise<{ ok: true; path: string } | { ok: false; reason: 'canceled' | 'io' }>
+  notify(req: { pluginId: string; pluginName: string; message: string; kind: PluginNotifyKind }): void
+  copy(text: string): void
+  /** Chèn vào phiên terminal đang active; false nếu không có phiên nào. */
+  terminalInsert(text: string): boolean
+  persistConsent(pluginId: string, consent: PluginConsent): void
+  emit(pluginId: string, event: PluginEventMessage): void
+  log?(pluginId: string, line: string): void
+}
+
+export const EXEC_DEFAULT_TIMEOUT_MS = 120_000
+export const EXEC_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
+export const EXEC_MAX_JOBS_PER_PLUGIN = 4
+export const MAX_CONSECUTIVE_DENIALS = 3
+const NOTIFY_WINDOW_MS = 10_000
+const NOTIFY_MAX_PER_WINDOW = 5
+
+interface Job {
+  pluginId: string
+  handle: BrokerExecHandle | null
+  bytes: number
+  timedOut: boolean
+  truncated: boolean
+  cancelled: boolean
+  timer: ReturnType<typeof setTimeout> | null
+  done: boolean
+}
+
+interface Guard {
+  approvalPending: boolean
+  pickPending: boolean
+  savePending: boolean
+  denials: number
+  notifies: number[]
+}
+
+export class PluginBroker {
+  private plugins = new Map<string, BrokerPluginInfo>()
+  private readonly jobs = new Map<string, Job>()
+  private readonly guards = new Map<string, Guard>()
+  private readonly terminalSubscribers = new Set<string>()
+
+  constructor(private readonly adapters: PluginBrokerAdapters) {}
+
+  /**
+   * Thay danh sách plugin (sau mỗi lần quét / bật / tắt / đồng ý). Plugin biến mất, bị tắt, hay có
+   * bản đồng ý lỗi thời thì dừng hết việc đang chạy của nó; plugin được bật lại thì đếm từ chối về 0.
+   */
+  setPlugins(list: readonly BrokerPluginInfo[]): void {
+    const next = new Map(list.map((p) => [p.id, p]))
+    for (const [id, prev] of this.plugins) {
+      const now = next.get(id)
+      if (!now || !this.runnable(now)) this.stopPlugin(id)
+      else if (!prev.enabled && now.enabled) this.guards.delete(id)
+    }
+    this.plugins = next
+  }
+
+  /** Output terminal → plugin đã đăng ký và còn đủ điều kiện (xét lại mỗi lần, không tin trạng thái cũ). */
+  onTerminalData(sessionId: string, data: string): void {
+    for (const id of this.terminalSubscribers) {
+      const p = this.plugins.get(id)
+      if (!p || !this.runnable(p) || !this.permitted(p, 'terminal.subscribe')) {
+        this.terminalSubscribers.delete(id)
+        continue
+      }
+      this.adapters.emit(id, { v: 2, kind: 'event', name: 'terminal.data', data: { sessionId, data } })
+    }
+  }
+
+  hasTerminalSubscribers(): boolean {
+    return this.terminalSubscribers.size > 0
+  }
+
+  /** Dừng mọi việc của một plugin (tắt, gỡ, iframe bị huỷ). */
+  stopPlugin(pluginId: string): void {
+    for (const job of this.jobs.values()) {
+      if (job.pluginId === pluginId) this.cancelJob(job)
+    }
+    this.terminalSubscribers.delete(pluginId)
+    this.guards.delete(pluginId)
+  }
+
+  disposeAll(): void {
+    for (const id of [...this.plugins.keys()]) this.stopPlugin(id)
+  }
+
+  async handleMessage(pluginId: string, raw: unknown, ctx: CallContext): Promise<PluginResultMessage> {
+    const parsed = parsePluginMessage(raw)
+    if (!parsed.ok) return this.fail(parsed.id, 'invalid-message', parsed.error)
+    const { id, method } = parsed.call
+    try {
+      const plugin = this.plugins.get(pluginId)
+      if (!plugin) throw new PluginCallError('unavailable', 'Plugin không còn được cài')
+      this.requireRunnable(plugin)
+      const status = consentStatus(plugin.manifest, plugin.scriptDigests, plugin.consent)
+      const check = checkPluginCall(method, plugin.manifest.permissions, plugin.consent, status)
+      if (!check.ok) {
+        const msg =
+          check.code === 'not-declared'
+            ? `Plugin chưa khai quyền cần cho "${method}" trong manifest`
+            : check.code === 'needs-consent'
+              ? 'Người dùng chưa đồng ý (hoặc phải duyệt lại sau khi plugin cập nhật)'
+              : `Method không hỗ trợ: ${method}`
+        throw new PluginCallError(check.code, msg)
+      }
+      const params = validatePluginParams(method, parsed.call.params)
+      if (!params.ok) throw new PluginCallError('invalid-params', params.error)
+      const value = await this.dispatch(plugin, method, params.value, ctx)
+      return { v: PLUGIN_RPC_VERSION, kind: 'result', id, ok: true, value: value ?? null }
+    } catch (e) {
+      if (e instanceof PluginCallError) return this.fail(id, e.code, e.message)
+      // Lỗi lạ: không chuyển câu lỗi thô (có thể chứa đường dẫn, địa chỉ) — chỉ ghi log ở main
+      this.adapters.log?.(pluginId, `${method} failed: ${e instanceof Error ? e.message : String(e)}`)
+      return this.fail(id, 'failed', `"${method}" thất bại`)
+    }
+  }
+
+  // ── điều phối ───────────────────────────────────────────────────────────────
+
+  private async dispatch(p: BrokerPluginInfo, method: keyof PluginParamsMap, params: unknown, ctx: CallContext): Promise<unknown> {
+    const a = this.adapters
+    switch (method) {
+      case 'app.info':
+        return { apiVersion: PLUGIN_RPC_VERSION, appVersion: a.appVersion, locale: a.locale(), pluginId: p.id, pluginVersion: p.manifest.version }
+      case 'hosts.list': {
+        const granted = new Set(p.consent?.hosts ?? [])
+        return a.listHosts().filter((h) => granted.has(h.id)).map((h) => ({ id: h.id, label: h.label, tags: [...h.tags] }))
+      }
+      case 'hosts.pick':
+        return this.pickHost(p, params as PluginParamsMap['hosts.pick'])
+      case 'hosts.exec': {
+        const q = params as PluginParamsMap['hosts.exec']
+        const host = this.grantedHost(p, q.hostId)
+        const decision = decideHostExec(q.command, host.id, p.consent)
+        if (decision.action === 'deny') {
+          if (decision.code === 'host-not-granted') throw new PluginCallError('host-not-granted', 'Người dùng chưa chọn host này cho plugin')
+          throw new PluginCallError('blocked', `Lệnh bị chặn: ${decision.reason}`)
+        }
+        if (decision.action === 'ask') {
+          await this.askApproval(p, host, q.command, decision.reason)
+          // Trong lúc chờ duyệt, plugin có thể đã bị tắt / gỡ
+          const still = this.plugins.get(p.id)
+          if (!still) throw new PluginCallError('unavailable', 'Plugin không còn được cài')
+          this.requireRunnable(still)
+        }
+        return this.startJob(p.id, host.id, q.command, q.timeoutMs)
+      }
+      case 'hosts.runScript': {
+        const q = params as PluginParamsMap['hosts.runScript']
+        const host = this.grantedHost(p, q.hostId)
+        const script = p.manifest.contributes.scripts.find((s) => s.id === q.scriptId)
+        if (!script) throw new PluginCallError('not-found', `Không có script "${q.scriptId}" trong manifest`)
+        let source: string
+        try {
+          source = a.readPluginFile(p.id, script.file)
+        } catch {
+          throw new PluginCallError('not-found', `Không đọc được script "${script.file}"`)
+        }
+        // Đọc LẠI và so với bản đồng ý: file trên đĩa có thể đã đổi sau lần quét
+        const agreed = p.consent?.scripts[script.id]
+        if (!agreed || scriptDigest(source) !== agreed) {
+          throw new PluginCallError('needs-consent', `Script "${script.id}" đã đổi so với lúc người dùng đồng ý`)
+        }
+        const built = buildScriptCommand({ interpreter: script.interpreter, source, vars: q.vars, positional: q.positional })
+        if (!built.ok) throw new PluginCallError('invalid-params', built.error)
+        return this.startJob(p.id, host.id, built.command, q.timeoutMs)
+      }
+      case 'hosts.cancel': {
+        const { jobId } = params as PluginParamsMap['hosts.cancel']
+        const job = this.jobs.get(jobId)
+        if (!job || job.pluginId !== p.id) throw new PluginCallError('not-found', 'Không có lượt chạy này')
+        this.cancelJob(job)
+        return null
+      }
+      case 'ai.ask': {
+        const q = params as PluginParamsMap['ai.ask']
+        const res = await a.aiAsk({ pluginId: p.id, system: q.system, input: q.input, maxTokens: q.maxTokens })
+        return { text: res.text, truncated: res.truncated }
+      }
+      case 'ai.openChat': {
+        const q = params as PluginParamsMap['ai.openChat']
+        // Mở khung chat (và gửi luôn câu hỏi nếu có) là việc user bấm, không phải việc của trang nền:
+        // plugin chạy nền không được tự bật panel lên giữa lúc user đang gõ, hay tự gửi câu hỏi tốn tiền.
+        this.requireFocus(ctx, 'mở chat AI')
+        for (const h of q.hostIds) this.grantedHost(p, h)
+        await a.aiOpenChat({ pluginId: p.id, pluginName: p.name, ...q })
+        return null
+      }
+      case 'storage.get':
+        return a.storageGet(p.id, (params as PluginParamsMap['storage.get']).key) ?? null
+      case 'storage.set': {
+        const q = params as PluginParamsMap['storage.set']
+        a.storageSet(p.id, q.key, q.value)
+        return null
+      }
+      case 'storage.delete':
+        a.storageDelete(p.id, (params as PluginParamsMap['storage.delete']).key)
+        return null
+      case 'storage.keys':
+        return a.storageKeys(p.id, (params as PluginParamsMap['storage.keys']).prefix)
+      case 'files.save':
+        return this.saveFile(p, params as PluginParamsMap['files.save'])
+      case 'ui.notify': {
+        const q = params as PluginParamsMap['ui.notify']
+        this.rateLimitNotify(p.id)
+        a.notify({ pluginId: p.id, pluginName: p.name, message: q.message, kind: q.kind })
+        return null
+      }
+      case 'ui.copy':
+        this.requireFocus(ctx, 'chép vào clipboard')
+        a.copy((params as PluginParamsMap['ui.copy']).text)
+        return null
+      case 'terminal.subscribe':
+        this.terminalSubscribers.add(p.id)
+        return null
+      case 'terminal.unsubscribe':
+        this.terminalSubscribers.delete(p.id)
+        return null
+      case 'terminal.insert': {
+        this.requireFocus(ctx, 'chèn chữ vào terminal')
+        const { text } = params as PluginParamsMap['terminal.insert']
+        if (text === '') return null
+        if (!a.terminalInsert(text)) throw new PluginCallError('no-terminal', 'Không có phiên terminal nào đang mở')
+        return null
+      }
+    }
+  }
+
+  // ── host ────────────────────────────────────────────────────────────────────
+
+  private grantedHost(p: BrokerPluginInfo, hostId: string): BrokerHost {
+    if (!p.consent?.hosts.includes(hostId)) throw new PluginCallError('host-not-granted', 'Người dùng chưa chọn host này cho plugin')
+    const host = this.adapters.listHosts().find((h) => h.id === hostId)
+    if (!host) throw new PluginCallError('host-not-found', 'Host không còn trong danh sách')
+    return host
+  }
+
+  private async pickHost(p: BrokerPluginInfo, q: PluginParamsMap['hosts.pick']): Promise<BrokerHost | null> {
+    const g = this.guard(p.id)
+    if (g.pickPending) throw new PluginCallError('busy', 'Hộp chọn host đang mở')
+    g.pickPending = true
+    let hostId: string | null
+    try {
+      hostId = await this.adapters.pickHost({ pluginId: p.id, pluginName: p.name, title: q.title, suggestedHostId: q.suggestedHostId })
+    } finally {
+      g.pickPending = false
+    }
+    if (!hostId) return null
+    const host = this.adapters.listHosts().find((h) => h.id === hostId)
+    const current = this.plugins.get(p.id)
+    if (!host || !current?.consent) return null
+    const consent = grantHost(current.consent, host.id)
+    if (consent !== current.consent) {
+      this.plugins.set(p.id, { ...current, consent })
+      this.adapters.persistConsent(p.id, consent)
+    }
+    return { id: host.id, label: host.label, tags: [...host.tags] }
+  }
+
+  private async askApproval(p: BrokerPluginInfo, host: BrokerHost, command: string, reason: McpApprovalReason): Promise<void> {
+    const g = this.guard(p.id)
+    if (g.denials >= MAX_CONSECUTIVE_DENIALS) {
+      throw new PluginCallError('denied', `Người dùng đã từ chối ${MAX_CONSECUTIVE_DENIALS} lần liên tiếp; tắt rồi bật lại plugin để được hỏi tiếp`)
+    }
+    if (g.approvalPending) throw new PluginCallError('busy', 'Đang chờ người dùng duyệt một lệnh khác')
+    g.approvalPending = true
+    let approved = false
+    try {
+      approved = await this.adapters.askApproval({ pluginId: p.id, pluginName: p.name, hostId: host.id, hostLabel: host.label, command, reason })
+    } catch {
+      approved = false
+    } finally {
+      g.approvalPending = false
+    }
+    if (!approved) {
+      g.denials += 1
+      throw new PluginCallError('denied', 'Người dùng không duyệt lệnh này')
+    }
+    g.denials = 0
+  }
+
+  // ── lượt chạy ───────────────────────────────────────────────────────────────
+
+  private startJob(pluginId: string, hostId: string, command: string, timeoutMs: number | null): { jobId: string } {
+    let running = 0
+    for (const j of this.jobs.values()) if (j.pluginId === pluginId) running += 1
+    if (running >= EXEC_MAX_JOBS_PER_PLUGIN) throw new PluginCallError('busy', `Tối đa ${EXEC_MAX_JOBS_PER_PLUGIN} lượt chạy cùng lúc`)
+
+    const jobId = randomUUID()
+    const job: Job = { pluginId, handle: null, bytes: 0, timedOut: false, truncated: false, cancelled: false, timer: null, done: false }
+    this.jobs.set(jobId, job)
+    const emit = (name: string, data: unknown): void => this.adapters.emit(pluginId, { v: 2, kind: 'event', name, data })
+
+    try {
+      job.handle = this.adapters.execStream(hostId, command, {
+        onLines: (lines, stream) => {
+          if (job.done || job.truncated) return
+          let size = 0
+          for (const l of lines) size += Buffer.byteLength(l, 'utf8') + 1
+          job.bytes += size
+          if (job.bytes > EXEC_MAX_OUTPUT_BYTES) {
+            job.truncated = true
+            job.handle?.stop()
+            return
+          }
+          emit('exec.data', { jobId, stream, lines })
+        },
+        onClose: (info) => {
+          if (job.done) return
+          job.done = true
+          if (job.timer) clearTimeout(job.timer)
+          this.jobs.delete(jobId)
+          emit('exec.exit', {
+            jobId,
+            exitCode: info.exitCode,
+            error: info.errorCode ?? null,
+            timedOut: job.timedOut,
+            truncated: job.truncated,
+            cancelled: job.cancelled
+          })
+        }
+      })
+    } catch (e) {
+      this.jobs.delete(jobId)
+      this.adapters.log?.(pluginId, `exec start failed: ${e instanceof Error ? e.message : String(e)}`)
+      throw new PluginCallError('failed', 'Không bắt đầu được lệnh trên host')
+    }
+    if (!job.done) {
+      job.timer = setTimeout(() => {
+        job.timedOut = true
+        job.handle?.stop()
+      }, timeoutMs ?? EXEC_DEFAULT_TIMEOUT_MS)
+    }
+    return { jobId }
+  }
+
+  private cancelJob(job: Job): void {
+    if (job.done) return
+    job.cancelled = true
+    job.handle?.stop()
+  }
+
+  // ── chặn dội ────────────────────────────────────────────────────────────────
+
+  private async saveFile(p: BrokerPluginInfo, q: PluginParamsMap['files.save']): Promise<{ saved: boolean; canceled: boolean }> {
+    const g = this.guard(p.id)
+    if (g.savePending) throw new PluginCallError('busy', 'Hộp lưu file đang mở')
+    g.savePending = true
+    try {
+      const res = await this.adapters.saveFile({ pluginName: p.name, suggestedName: q.suggestedName, format: q.format, content: q.content })
+      if (res.ok) return { saved: true, canceled: false }
+      if (res.reason === 'canceled') return { saved: false, canceled: true }
+      throw new PluginCallError('failed', 'Không ghi được file')
+    } finally {
+      g.savePending = false
+    }
+  }
+
+  private rateLimitNotify(pluginId: string): void {
+    const g = this.guard(pluginId)
+    const now = Date.now()
+    g.notifies = g.notifies.filter((t) => now - t < NOTIFY_WINDOW_MS)
+    if (g.notifies.length >= NOTIFY_MAX_PER_WINDOW) throw new PluginCallError('rate-limited', 'Thông báo quá dày, thử lại sau ít giây')
+    g.notifies.push(now)
+  }
+
+  private requireFocus(ctx: CallContext, what: string): void {
+    if (!ctx.focused) throw new PluginCallError('needs-focus', `Chỉ được ${what} khi người dùng đang thao tác trong plugin`)
+  }
+
+  // ── tiện ích ────────────────────────────────────────────────────────────────
+
+  private runnable(p: BrokerPluginInfo): boolean {
+    return p.enabled && isCompatibleWithApp(p.manifest, this.adapters.appVersion) && consentStatus(p.manifest, p.scriptDigests, p.consent).state !== 'changed'
+  }
+
+  private requireRunnable(p: BrokerPluginInfo): void {
+    if (!p.enabled) throw new PluginCallError('disabled', 'Plugin đang tắt')
+    if (!isCompatibleWithApp(p.manifest, this.adapters.appVersion)) {
+      throw new PluginCallError('incompatible', `Plugin cần app ${p.manifest.minAppVersion} trở lên`)
+    }
+  }
+
+  private permitted(p: BrokerPluginInfo, method: 'terminal.subscribe'): boolean {
+    return checkPluginCall(method, p.manifest.permissions, p.consent, consentStatus(p.manifest, p.scriptDigests, p.consent)).ok
+  }
+
+  private guard(pluginId: string): Guard {
+    let g = this.guards.get(pluginId)
+    if (!g) {
+      g = { approvalPending: false, pickPending: false, savePending: false, denials: 0, notifies: [] }
+      this.guards.set(pluginId, g)
+    }
+    return g
+  }
+
+  private fail(id: string | null, code: PluginErrorCode, message: string): PluginResultMessage {
+    return { v: PLUGIN_RPC_VERSION, kind: 'result', id, ok: false, error: { code, message } }
+  }
+}

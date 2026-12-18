@@ -34,7 +34,6 @@ export type AppModal =
   | 'cmd-history'
   | 'recordings'
   | 'settings'
-  | 'plugins'
   | 'compare'
   | 'hostmap'
   | 'localdev-settings'

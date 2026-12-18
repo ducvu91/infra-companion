@@ -81,3 +81,14 @@ describe('pluginScopedPath', () => {
     expect(pluginScopedPath('/root/plugins', 'bad id', 'data.json')).toBeNull()
   })
 })
+
+describe('discoverPlugins — bỏ qua plugin v2', () => {
+  test('thư mục có manifest apiVersion thuộc về v2: không valid, không invalid', () => {
+    const dir = newPluginsDir()
+    writePlugin(dir, 'web-plugin', { apiVersion: 2, id: 'web-plugin', name: 'Web', version: '1.0.0' }, { withIndex: false })
+    writePlugin(dir, 'old-plugin', { id: 'old-plugin', name: 'Old', version: '1.0.0' })
+    const res = discoverPlugins(dir)
+    expect(res.valid.map((p) => p.id)).toEqual(['old-plugin'])
+    expect(res.invalid).toEqual([])
+  })
+})

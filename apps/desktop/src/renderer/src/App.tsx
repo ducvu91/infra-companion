@@ -50,7 +50,11 @@ import { ReloadGuardModal } from './components/ReloadGuardModal'
 import { RecordingsModal } from './components/RecordingsModal'
 import { SettingsModal } from './components/SettingsModal'
 import { HelpModal, type HelpTab } from './components/HelpModal'
-import { PluginsModal } from './components/PluginsModal'
+import { PluginBackgroundLayer, PluginTabsLayer } from './components/plugins/PluginFrames'
+import { PluginConsentDialog, PluginHostPickPrompt } from './components/plugins/PluginDialogs'
+import { invokePluginCommand, startPluginBridge } from './lib/pluginBridge'
+import { pluginRunnable, pluginText, setPluginActionErrorText, usePluginsV2Store } from './stores/pluginsV2'
+import { useAiChatStore } from './stores/aiChat'
 import { PluginPanelModal } from './components/PluginPanelModal'
 import { AiExplainPanel } from './components/AiExplainPanel'
 import { VrmPanel, useVrmAutoShow } from './components/VrmPanel'
@@ -62,7 +66,7 @@ import { RdpDock } from './components/RdpDock'
 import { HomeView } from './features/navigator/NavigatorHome'
 import { NAV_ITEMS, goToSection } from './features/navigator/nav'
 import { FeaturesTabView } from './components/FeaturesTabView'
-import { translate, useT } from './i18n'
+import { translate, useT, type I18nKey } from './i18n'
 import { TerminalTabView } from './features/terminal/TerminalTabView'
 import { useDataStore } from './stores/data'
 import { TOOL_TAB_KINDS, useTabsStore, type ToolTabKind } from './stores/tabs'
@@ -158,6 +162,7 @@ export default function App() {
   const monitorDetached = useMonitorStore((s) => s.detached)
   const historyHostId = useMonitorStore((s) => s.historyHostId)
   const pluginCommands = usePluginStore((s) => s.contributions)
+  const pluginsV2 = usePluginsV2Store((s) => s.overview?.plugins)
   const watcherEnabled = useWatcherStore((s) => s.enabled)
   const localdevEnabled = useLocaldevStore((s) => s.enabled)
   const allHosts = useDataStore((s) => s.hosts)
@@ -296,6 +301,38 @@ export default function App() {
   useEffect(() => {
     if (layout === 'workbench' && monitorActive) useUiStore.getState().openWorkbenchBottom('monitor')
   }, [layout, monitorActive])
+
+  /**
+   * Plugin v2: cầu nối iframe ↔ main, và những gì main gửi sang (ảnh chụp mới, hộp chọn host, toast,
+   * mở chat AI). Một lần cho cả vòng đời cửa sổ, không theo vault: Plugin Center xem được lúc khoá.
+   */
+  useEffect(() => {
+    const stopBridge = startPluginBridge()
+    const store = usePluginsV2Store.getState()
+    void store.load()
+    const offChanged = window.infra.pluginsV2.onChanged((o) => usePluginsV2Store.getState().apply(o))
+    const offPick = window.infra.pluginsV2.onPickHost((q) => usePluginsV2Store.getState().pushPick(q))
+    const offNotify = window.infra.pluginsV2.onNotify((n) =>
+      // Luôn kèm tên plugin: chữ trong toast là của plugin, không phải của app
+      useToastsStore.getState().push(`🧩 ${n.pluginName}: ${n.message}`, n.kind === 'error' || n.kind === 'warning' ? 'error' : 'info')
+    )
+    const offChat = window.infra.pluginsV2.onOpenChat((req) => {
+      useAiChatStore.getState().startPluginChat({ pluginName: req.pluginName, title: req.title, brief: req.brief }, req.question, req.hostIds)
+      useUiStore.getState().setModal('ai')
+    })
+    return () => {
+      stopBridge()
+      offChanged()
+      offPick()
+      offNotify()
+      offChat()
+    }
+  }, [])
+
+  // Câu báo lỗi thao tác plugin theo ngôn ngữ đang dùng (store không gọi được hook i18n)
+  useEffect(() => {
+    setPluginActionErrorText((error) => translate(language, `pv2.err.${error}` as I18nKey))
+  }, [language])
 
   useEffect(() => {
     if (vaultState !== 'unlocked') return
@@ -586,7 +623,7 @@ export default function App() {
     },
     { id: 'open-keys', label: `🔑 ${t('sidebar.keys')}`, run: () => setModal('keys') },
     { id: 'open-settings', label: t('menu.settings'), run: () => setModal('settings') },
-    { id: 'open-plugins', label: t('menu.plugins'), run: () => setModal('plugins') },
+    { id: 'open-plugins', label: t('menu.plugins'), run: () => useTabsStore.getState().openToolTab('plugins') },
     { id: 'open-logs', label: t('menu.openLogs'), run: () => window.infra.terminal.openLogFolder() },
     {
       id: 'open-help',
@@ -624,7 +661,33 @@ export default function App() {
             : null
         void window.infra.plugins.invokeCommand(c.pluginId, c.commandId, sid)
       }
-    }))
+    })),
+    // Plugin v2: mỗi trang (tab) và mỗi lệnh của plugin đang chạy được là một dòng palette
+    ...(pluginsV2 ?? []).filter(pluginRunnable).flatMap((p) => [
+      ...p.tabs.map((page) => ({
+        id: `plugin-v2-tab-${p.id}-${page.id}`,
+        label: `🧩 ${pluginText(page, language)}`,
+        hint: p.name,
+        run: () => useTabsStore.getState().openPluginTab(p.id, page.id)
+      })),
+      ...p.commands.map((cmd) => ({
+        id: `plugin-v2-cmd-${p.id}-${cmd.id}`,
+        label: pluginText(cmd, language),
+        hint: p.name,
+        run: () => {
+          if (p.background) {
+            invokePluginCommand(p.id, cmd.id, null)
+            return
+          }
+          // Không có trang nền: lệnh tới tab đầu tiên — mở (hoặc đưa ra trước) để user thấy kết quả.
+          // Tab mới mở thì lệnh chờ tới khi trang qua kiểm.
+          const first = p.tabs[0]
+          if (!first) return
+          useTabsStore.getState().openPluginTab(p.id, first.id)
+          invokePluginCommand(p.id, cmd.id, first.id)
+        }
+      }))
+    ])
   ]
 
   return (
@@ -688,11 +751,15 @@ export default function App() {
                      tab mở ra lại là một terminal, và lỗi đó chỉ lộ khi có người bấm thử.
                      Các kind có view riêng (monitor/compare/localdev/features) đã return ở trên. */
                 }
+                // Tab plugin: iframe nằm ở PluginTabsLayer bên dưới (không được nằm trong danh sách này)
+                if (tab.kind === 'plugin') return null
                 if ((TOOL_TAB_KINDS as readonly string[]).includes(tab.kind)) {
                   return <ToolTabView key={tab.id} kind={tab.kind as ToolTabKind} active={tab.id === activeId} />
                 }
                 return <TerminalTabView key={tab.id} tab={tab} active={tab.id === activeId} />
               })}
+              {/* Sau tabs.map, thứ tự theo lúc tạo: kéo đổi chỗ tab không di chuyển iframe (di chuyển = tải lại trang) */}
+              <PluginTabsLayer activeId={activeId} />
             </div>
           </div>
           {/* Workbench: panel đáy (Monitoring / Log / Tunnels) dưới vùng tab, Ctrl+J — terminal tự fit lại qua ResizeObserver */}
@@ -712,6 +779,9 @@ export default function App() {
       <StatusBar />
 
       <PromptsHost />
+      <PluginBackgroundLayer />
+      <PluginConsentDialog />
+      <PluginHostPickPrompt />
       <WhatsNewHost locked={locked} />
       {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} extraCommands={paletteCommands} />}
       {cmdHistoryOpen && <CommandHistoryPalette onClose={() => useUiStore.getState().setCmdHistoryOpen(false)} />}
@@ -742,7 +812,6 @@ export default function App() {
       {modal === 'pkg-updates' && <PackageUpdatesModal onClose={() => setModal(null)} />}
       {modal === 'recordings' && <RecordingsModal onClose={() => setModal(null)} />}
       {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} />}
-      {modal === 'plugins' && <PluginsModal onClose={() => setModal(null)} />}
       {modal === 'compare' && <CompareModal onClose={() => setModal(null)} />}
       {modal === 'hostmap' && <HostMapModal onClose={() => setModal(null)} />}
       {modal === 'localdev-settings' && <LocaldevSettingsModal onClose={() => setModal(null)} />}

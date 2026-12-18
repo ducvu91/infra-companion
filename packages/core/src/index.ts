@@ -420,6 +420,8 @@ export type {
   WorkerContributions,
   PluginPromptOptions
 } from './plugins/protocol'
+// Plugin v2: gói web chạy trong iframe sandbox (docs/PLUGIN-V2.md)
+export * from './plugins/v2'
 // Local dev stack (Laragon/LocalWP-style) — chạy trên máy local, không SSH.
 export {
   localDevPaths,

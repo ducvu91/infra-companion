@@ -5,6 +5,7 @@ import { useLocaldevStore, stackDot, type LdStackDot } from '../stores/localdev'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import { useTabsStore, type AppTab, type ToolTabKind } from '../stores/tabs'
+import { pluginText, usePluginsV2Store } from '../stores/pluginsV2'
 import { tabColor } from '../lib/groupColor'
 import { goToSection } from '../features/navigator/nav'
 import { QuickRunMenu } from './QuickRunMenu'
@@ -47,7 +48,8 @@ const TOOL_TAB_META: Record<ToolTabKind, { label: string; icon: string }> = {
   'infra-map': { label: 'Infra map', icon: '🗺️' },
   office: { label: 'Infra office', icon: '🏢' },
   bulk: { label: 'Bulk run', icon: '⚡' },
-  codex: { label: 'Codex', icon: '🤖' }
+  codex: { label: 'Codex', icon: '🤖' },
+  plugins: { label: 'Plugins', icon: '🧩' }
 }
 
 function toolMeta(kind: AppTab['kind']): { label: string; icon: string } | undefined {
@@ -55,7 +57,15 @@ function toolMeta(kind: AppTab['kind']): { label: string; icon: string } | undef
 }
 
 /** Tiêu đề tab: SFTP → sftpTitle; vnc → vncTitle; tab công cụ → nhãn cố định; terminal → pane active. */
+/** Tên trang plugin theo ngôn ngữ giao diện; plugin chưa nạp xong thì tạm dùng id. */
+function pluginTabTitle(tab: AppTab): string {
+  const plugin = usePluginsV2Store.getState().overview?.plugins.find((p) => p.id === tab.pluginId)
+  const page = plugin?.tabs.find((p) => p.id === tab.pluginTabId)
+  return page ? pluginText(page, useSettingsStore.getState().language) : (tab.pluginId ?? 'plugin')
+}
+
 function tabTitle(tab: AppTab): string {
+  if (tab.kind === 'plugin') return pluginTabTitle(tab)
   if (tab.kind === 'sftp') return tab.sftpTitle ?? 'SFTP'
   if (tab.kind === 'vnc') return tab.vncTitle ?? 'VNC'
   const tool = toolMeta(tab.kind)
@@ -68,6 +78,10 @@ function tabTitle(tab: AppTab): string {
 }
 
 function tabSubtitle(tab: AppTab): string | undefined {
+  if (tab.kind === 'plugin') {
+    const plugin = usePluginsV2Store.getState().overview?.plugins.find((p) => p.id === tab.pluginId)
+    return plugin ? `${plugin.name} · v${plugin.version} (plugin)` : undefined
+  }
   if (tab.kind === 'sftp') return tab.sftpTitle
   if (tab.kind === 'vnc') return tab.vncTitle
   const tool = toolMeta(tab.kind)
@@ -91,7 +105,7 @@ function statusDotClass(tab: AppTab, ldDot: LdStackDot): string {
   }
   // Tab công cụ khác (kể cả tunnels/processes/services/ai) không có trạng thái kết nối
   // riêng → luôn xanh. Tunnel có trạng thái nhưng là của TỪNG rule, không phải của cả tab.
-  if (tab.kind === 'sftp' || tab.kind === 'vnc' || toolMeta(tab.kind)) return 'bg-success'
+  if (tab.kind === 'sftp' || tab.kind === 'vnc' || tab.kind === 'plugin' || toolMeta(tab.kind)) return 'bg-success'
   const active = tab.panes.find((p) => p.id === tab.activePaneId) ?? tab.panes[0]
   const status = active?.status ?? 'connecting'
   if (status === 'connected') return 'bg-success'
@@ -120,6 +134,9 @@ export function TabsBar() {
   const homeOn = activeId === null && onDashboard
   // Chấm của tab localdev phản ánh stack thật (chạy/một phần/chết) — lấy từ store dùng chung
   const ldDot = useLocaldevStore(stackDot)
+  // Tên tab plugin đọc từ ảnh chụp plugin: nạp xong / đổi ngôn ngữ thì vẽ lại thanh tab
+  usePluginsV2Store((s) => s.overview)
+  useSettingsStore((s) => s.language)
   // Màu group (production đỏ…) — sọc trên đầu tab của host thuộc group có màu
   const hosts = useDataStore((s) => s.hosts)
   const groups = useDataStore((s) => s.groups)
@@ -275,6 +292,7 @@ export function TabsBar() {
             <span className={`size-1.5 shrink-0 rounded-full ${statusDotClass(tab, ldDot)}`} />
             {tab.kind === 'sftp' && <span className="text-subtle shrink-0">📁</span>}
             {tab.kind === 'vnc' && <span className="text-subtle shrink-0">🖥️</span>}
+            {tab.kind === 'plugin' && <span className="text-subtle shrink-0">🧩</span>}
             {toolMeta(tab.kind) && <span className="text-subtle shrink-0">{toolMeta(tab.kind)!.icon}</span>}
             {tab.broadcast && <span className="text-warning shrink-0" title="Broadcast ON">📡</span>}
             {/**

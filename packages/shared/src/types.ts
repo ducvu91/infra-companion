@@ -3474,4 +3474,32 @@ export interface InfraApi {
     /** Tải file plugin theo registry, verify sha256 rồi cài vào thư mục plugins. */
     install(id: string): Promise<MarketplaceInstallResultDto>
   }
+  /** Plugin v2 — gói web chạy trong iframe sandbox (docs/PLUGIN-V2.md). */
+  pluginsV2: {
+    overview(): Promise<import('./pluginsV2').PluginsV2OverviewDto>
+    /** Quét lại thư mục plugins (cài tay xong không cần khởi động lại). */
+    rescan(): Promise<import('./pluginsV2').PluginsV2OverviewDto>
+    /** Bật cần bản đồng ý còn hiệu lực — thiếu thì lỗi `needs-consent`, renderer mở hộp đồng ý. */
+    setEnabled(id: string, enabled: boolean): Promise<import('./pluginsV2').PluginV2ActionResult>
+    setFavorite(id: string, favorite: boolean): Promise<import('./pluginsV2').PluginV2ActionResult>
+    /** Nội dung hộp "Cho phép plugin…" (quyền + nội dung script); null nếu không đọc được gói. */
+    consentRequest(id: string): Promise<import('./pluginsV2').PluginV2ConsentRequestDto | null>
+    /** Người dùng bấm "Cho phép" trên hộp có dấu `token` → cấp đồng ý và bật plugin. */
+    grantConsent(id: string, token: string): Promise<import('./pluginsV2').PluginV2ActionResult>
+    /** Gỡ plugin: xoá thư mục + kho dữ liệu của nó. Renderer phải hỏi xác nhận trước. */
+    remove(id: string): Promise<import('./pluginsV2').PluginV2ActionResult>
+    openFolder(id?: string): void
+    /** Chuyển lời gọi của iframe plugin. `focused`: iframe đó đang giữ focus (renderer đo). */
+    call(pluginId: string, message: unknown, focused: boolean): Promise<import('./pluginsV2').PluginV2ResultMessage>
+    /** Gọi khi iframe nạp xong; chưa qua kiểm này thì main không nhận lời gọi của plugin. */
+    verifyFrame(pluginId: string): Promise<import('./pluginsV2').PluginV2FrameCheck>
+    /** iframe bị gỡ (đóng tab): main dừng lệnh đang chạy của plugin. */
+    frameGone(pluginId: string): void
+    onEvent(cb: (e: import('./pluginsV2').PluginV2EventEnvelope) => void): () => void
+    onChanged(cb: (o: import('./pluginsV2').PluginsV2OverviewDto) => void): () => void
+    /** Trả lời qua `prompts.answer(requestId, hostId | null)`. */
+    onPickHost(cb: (q: import('./pluginsV2').PluginV2PickHostQuestion) => void): () => void
+    onNotify(cb: (n: import('./pluginsV2').PluginV2NotifyDto) => void): () => void
+    onOpenChat(cb: (c: import('./pluginsV2').PluginV2OpenChatDto) => void): () => void
+  }
 }

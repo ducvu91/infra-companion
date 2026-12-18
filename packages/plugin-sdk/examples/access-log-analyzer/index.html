@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Access Log Analyzer</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <h1 id="title"></h1>
+      <p id="intro" class="muted"></p>
+
+      <section class="card">
+        <div class="field">
+          <span id="host-label" class="label"></span>
+          <div class="row">
+            <strong id="host-name"></strong>
+            <button id="pick" type="button"></button>
+          </div>
+        </div>
+        <label class="field">
+          <span id="path-label" class="label"></span>
+          <input id="path" list="paths" spellcheck="false" autocomplete="off" />
+          <datalist id="paths">
+            <option value="/var/log/nginx/access.log"></option>
+            <option value="/var/log/apache2/access.log"></option>
+            <option value="/var/log/httpd/access_log"></option>
+            <option value="/etc/httpd/logs/ssl_access_log"></option>
+          </datalist>
+        </label>
+        <label class="field">
+          <span id="lines-label" class="label"></span>
+          <select id="lines">
+            <option value="10000">10 000</option>
+            <option value="50000" selected>50 000</option>
+            <option value="200000">200 000</option>
+          </select>
+        </label>
+        <div class="row">
+          <button id="run" class="primary" type="button"></button>
+          <button id="cancel" type="button" hidden></button>
+          <span id="status" class="muted" role="status"></span>
+        </div>
+      </section>
+
+      <section id="results" hidden>
+        <div class="row actions">
+          <span id="summary" class="muted"></span>
+          <span class="spacer"></span>
+          <button id="save" type="button"></button>
+          <button id="ask" type="button"></button>
+          <button id="chat" type="button"></button>
+        </div>
+        <section id="ai" class="card" hidden>
+          <h2 id="ai-title"></h2>
+          <div id="ai-text" class="ai-text"></div>
+        </section>
+        <div id="sections"></div>
+        <details class="card">
+          <summary id="tips-title"></summary>
+          <ul id="tips"></ul>
+        </details>
+      </section>
+    </main>
+
+    <script src="infra-plugin.js"></script>
+    <script src="report.js"></script>
+    <script src="i18n.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>

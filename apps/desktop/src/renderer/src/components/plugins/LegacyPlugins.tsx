@@ -1,9 +1,12 @@
+/**
+ * Plugin v1 (Node, không cô lập) — danh sách đã cài + Marketplace (F52). Trước nằm trong popup Plugins,
+ * nay là một phần của Plugin Center. Plugin v1 vẫn chạy được nhưng mang nhãn "Không cô lập".
+ */
 import { useCallback, useEffect, useState } from 'react'
 import type { MarketplacePluginDto, PluginInfoDto, PluginStatusDto } from '@infra/shared'
-import { useT, type I18nKey } from '../i18n'
-import { usePluginStore } from '../stores/plugins'
-import { useToastsStore } from '../stores/toasts'
-import { Button, Modal } from './ui'
+import { useT, type I18nKey } from '../../i18n'
+import { useToastsStore } from '../../stores/toasts'
+import { Button } from '../ui'
 
 const STATUS_KEY: Record<PluginStatusDto, I18nKey> = {
   active: 'plugins.status.active',
@@ -21,72 +24,6 @@ const STATUS_CLASS: Record<PluginStatusDto, string> = {
   loading: 'bg-warning/20 text-warning'
 }
 
-/** Quản lý plugin: tab Đã cài (bật/tắt, reload, mở thư mục, xem lỗi/log)
- *  + tab Marketplace (F52): danh mục JSON công khai, cài/cập nhật 1 click. */
-export function PluginsModal({ onClose }: { onClose: () => void }) {
-  const t = useT()
-  const plugins = usePluginStore((s) => s.plugins)
-  const rescan = usePluginStore((s) => s.rescan)
-  const setEnabled = usePluginStore((s) => s.setEnabled)
-  const reload = usePluginStore((s) => s.reload)
-  const [tab, setTab] = useState<'installed' | 'market'>('installed')
-  const [expanded, setExpanded] = useState<string | null>(null)
-
-  // Mở modal là quét lại thư mục → plugin mới copy vào hiện ngay (không cần khởi động lại app)
-  useEffect(() => {
-    void rescan()
-  }, [rescan])
-
-  const tabClass = (active: boolean) =>
-    `rounded px-2.5 py-1 text-xs ${active ? 'bg-hover text-content font-medium' : 'text-subtle hover:text-content'}`
-
-  return (
-    <Modal title={t('plugins.title')} onClose={onClose}>
-      <div className="w-[600px] max-w-full">
-        <div className="mb-2 flex items-center justify-between">
-          <div className="flex items-center gap-1">
-            <button className={tabClass(tab === 'installed')} onClick={() => setTab('installed')}>
-              {t('market.tab.installed')} ({plugins.length})
-            </button>
-            <button className={tabClass(tab === 'market')} onClick={() => setTab('market')}>
-              🛒 {t('market.tab.browse')}
-            </button>
-          </div>
-          {tab === 'installed' && (
-            <div className="text-subtle flex items-center gap-3 text-[11px]">
-              <button className="hover:text-content" onClick={() => void rescan()}>
-                ↻ {t('plugins.rescan')}
-              </button>
-              <button className="hover:text-content" onClick={() => window.infra.plugins.openFolder()}>
-                📂 {t('plugins.openFolder')}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {tab === 'installed' ? (
-          <div className="max-h-[60vh] overflow-y-auto">
-            {plugins.length === 0 && <p className="text-subtle py-8 text-center text-xs">{t('plugins.empty')}</p>}
-
-            {plugins.map((p) => (
-              <PluginRow
-                key={p.id}
-                plugin={p}
-                expanded={expanded === p.id}
-                onToggleExpand={() => setExpanded(expanded === p.id ? null : p.id)}
-                onSetEnabled={(enabled) => void setEnabled(p.id, enabled)}
-                onReload={() => void reload(p.id)}
-              />
-            ))}
-          </div>
-        ) : (
-          <MarketTab installed={plugins} onInstalled={rescan} />
-        )}
-      </div>
-    </Modal>
-  )
-}
-
 /** So semver "a > b" tối giản cho nút Cập nhật (bỏ prerelease). Không import @infra/core
  *  vào renderer — barrel của core kéo theo module Node (ssh2…) làm vỡ bundle web. */
 function semverGt(a: string, b: string): boolean {
@@ -98,7 +35,7 @@ function semverGt(a: string, b: string): boolean {
   return false
 }
 
-function MarketTab({ installed, onInstalled }: { installed: PluginInfoDto[]; onInstalled: () => Promise<void> }) {
+export function MarketTab({ installed, onInstalled }: { installed: PluginInfoDto[]; onInstalled: () => Promise<void> }) {
   const t = useT()
   const push = useToastsStore((s) => s.push)
   const [loading, setLoading] = useState(true)
@@ -189,7 +126,7 @@ function MarketTab({ installed, onInstalled }: { installed: PluginInfoDto[]; onI
   )
 }
 
-function PluginRow({
+export function PluginRow({
   plugin: p,
   expanded,
   onToggleExpand,
@@ -213,6 +150,10 @@ function PluginRow({
             <span className="text-subtle text-[10px]">v{p.version}</span>
             <span className={`rounded px-1.5 py-0.5 text-[10px] ${STATUS_CLASS[p.status]}`}>
               {t(STATUS_KEY[p.status])}
+            </span>
+            {/* Plugin v1 chạy Node đầy đủ trong tiến trình của app: phải nói rõ, không để trông như plugin v2 */}
+            <span className="bg-warning/15 text-warning rounded px-1.5 py-0.5 text-[10px]" title={t('pv2.v1.notIsolatedHint')}>
+              ⚠ {t('pv2.v1.notIsolated')}
             </span>
           </div>
           {p.description && <div className="text-subtle mt-0.5 truncate text-[11px]">{p.description}</div>}

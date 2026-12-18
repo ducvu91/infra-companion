@@ -378,6 +378,7 @@ function Composer({
   const t = useT()
   const hosts = useDataStore((s) => s.hosts)
   const pinned = useAiChatStore((s) => s.pinnedHostIds)
+  const pendingPlugin = useAiChatStore((s) => s.pendingPlugin)
 
   // Ô nhập tự cao theo nội dung — bằng JS (`field-sizing: content` đo thật ra 0px ở Electron này)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
@@ -464,6 +465,23 @@ function Composer({
       </div>
 
       <div className="ui-field border-edge-strong bg-input focus-within:border-accent rounded-xl border px-3 pt-2.5 pb-2 transition-colors focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--c-accent)_18%,transparent)]">
+        {/* Dữ liệu plugin chờ đi kèm câu kế tiếp: hiện trước để user biết thứ gì sẽ gửi đi, và bỏ được */}
+        {pendingPlugin && (
+          <div className="border-edge bg-panel text-muted mb-2 flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]">
+            <span className="shrink-0">🧩</span>
+            <span className="min-w-0 flex-1 truncate" title={pendingPlugin.title}>
+              {t('aichat.pluginPending', { name: pendingPlugin.pluginName, title: pendingPlugin.title })}
+            </span>
+            <button
+              type="button"
+              className="text-subtle hover:text-content shrink-0 px-1"
+              title={t('aichat.pluginDrop')}
+              onClick={() => useAiChatStore.getState().dropPendingPlugin()}
+            >
+              ✕
+            </button>
+          </div>
+        )}
         <div className="flex gap-2">
           <span className="text-accent mt-0.5 shrink-0 text-sm" aria-hidden="true">
             ✦

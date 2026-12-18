@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Output Highlighter</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <h1 id="title"></h1>
+      <p id="intro" class="muted"></p>
+
+      <section class="card">
+        <div class="row between">
+          <div><span id="dot" class="dot"></span> <strong id="state"></strong></div>
+          <div class="row">
+            <button id="toggle" type="button"></button>
+            <button id="clear" type="button"></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 id="test-title"></h2>
+        <p id="test-hint" class="muted"></p>
+        <div class="row">
+          <code id="test-command"></code>
+          <button id="insert" class="primary" type="button"></button>
+        </div>
+        <p id="status" class="muted" role="status"></p>
+      </section>
+
+      <section class="card">
+        <h2 id="recent-title"></h2>
+        <p id="empty" class="muted"></p>
+        <ol id="recent" class="recent"></ol>
+      </section>
+    </main>
+
+    <script src="infra-plugin.js"></script>
+    <script src="shared.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>

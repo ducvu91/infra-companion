@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>My plugin</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <h1 id="title"></h1>
+      <p id="intro" class="muted"></p>
+      <section class="card">
+        <div class="row">
+          <button id="hello" class="primary" type="button"></button>
+        </div>
+        <p id="status" class="muted" role="status"></p>
+      </section>
+    </main>
+
+    <!-- The app's CSP allows only .js files from this package: no inline <script>, no CDN. -->
+    <script src="infra-plugin.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>

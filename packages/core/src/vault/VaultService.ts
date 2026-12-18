@@ -75,6 +75,7 @@ import {
   type HostTagChangeResult
 } from '@infra/shared'
 import { openDatabase } from './db'
+import { PLUGIN_STORAGE_MAX_BYTES, PLUGIN_STORAGE_MAX_KEYS, PluginStorageQuotaError } from '../plugins/v2/rpc'
 import { ed25519ToOpenSshPrivate } from './sshKeyFormat'
 import type { ReplRunCounts, ReplRunPayload } from '../replication/history'
 
@@ -1615,6 +1616,65 @@ export class VaultService {
 
   deleteLogReport(id: string): void {
     this.ensureDb().prepare('DELETE FROM log_reports WHERE id = ?').run(id)
+  }
+
+  // -------------------------------------------------------------------------
+  // Plugin v2 — kho dữ liệu riêng của từng plugin (vault v25). Giá trị là JSON mã hoá bằng DEK,
+  // khoá để trần. Vault khoá thì mọi thao tác ném (plugin nhận "vault-locked"), kể cả xoá/liệt kê:
+  // kho của plugin hoặc mở hẳn hoặc không, để plugin không thấy một kho "rỗng" giả.
+  // -------------------------------------------------------------------------
+
+  pluginDataGet(pluginId: string, key: string): unknown {
+    const dek = this.requireDek()
+    const row = this.ensureDb().prepare('SELECT value_enc FROM plugin_data WHERE plugin_id = ? AND key = ?').get(pluginId, key) as
+      | { value_enc: string }
+      | undefined
+    if (!row) return undefined
+    const raw = decryptField(dek, row.value_enc)
+    if (raw === null) return undefined
+    try {
+      return JSON.parse(raw) as unknown
+    } catch {
+      return undefined
+    }
+  }
+
+  pluginDataSet(pluginId: string, key: string, value: unknown): void {
+    const dek = this.requireDek()
+    const json = JSON.stringify(value)
+    if (json === undefined) throw new Error('Plugin value is not JSON')
+    const size = Buffer.byteLength(json, 'utf8')
+    const db = this.ensureDb()
+    const others = db
+      .prepare('SELECT COALESCE(SUM(size), 0) AS total, COUNT(*) AS n FROM plugin_data WHERE plugin_id = ? AND key <> ?')
+      .get(pluginId, key) as { total: number; n: number }
+    if (others.total + size > PLUGIN_STORAGE_MAX_BYTES) {
+      throw new PluginStorageQuotaError(`Kho của plugin vượt ${PLUGIN_STORAGE_MAX_BYTES / 1024 / 1024} MiB`)
+    }
+    if (others.n + 1 > PLUGIN_STORAGE_MAX_KEYS) throw new PluginStorageQuotaError(`Kho của plugin vượt ${PLUGIN_STORAGE_MAX_KEYS} khoá`)
+    db.prepare(
+      `INSERT INTO plugin_data (plugin_id, key, value_enc, size, updated_at) VALUES (?,?,?,?,?)
+       ON CONFLICT(plugin_id, key) DO UPDATE SET value_enc = excluded.value_enc, size = excluded.size, updated_at = excluded.updated_at`
+    ).run(pluginId, key, encryptField(dek, json), size, Date.now())
+  }
+
+  pluginDataDelete(pluginId: string, key: string): void {
+    this.requireDek()
+    this.ensureDb().prepare('DELETE FROM plugin_data WHERE plugin_id = ? AND key = ?').run(pluginId, key)
+  }
+
+  /** Khoá theo thứ tự tên. Lọc tiền tố bằng JS: `_` là ký tự đại diện của LIKE, so bằng LIKE sẽ khớp sai. */
+  pluginDataKeys(pluginId: string, prefix: string | null): string[] {
+    this.requireDek()
+    const rows = this.ensureDb().prepare('SELECT key FROM plugin_data WHERE plugin_id = ? ORDER BY key').all(pluginId) as Array<{ key: string }>
+    const keys = rows.map((r) => r.key)
+    return prefix ? keys.filter((k) => k.startsWith(prefix)) : keys
+  }
+
+  /** Gỡ plugin → xoá sạch kho của nó. */
+  pluginDataClear(pluginId: string): void {
+    this.requireDek()
+    this.ensureDb().prepare('DELETE FROM plugin_data WHERE plugin_id = ?').run(pluginId)
   }
 
   // -------------------------------------------------------------------------

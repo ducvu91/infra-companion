@@ -9,6 +9,7 @@ import {
   redactOutput,
   type AiChatAssistantMessageDto,
   type AiChatMessageDto,
+  type AiChatPluginContextDto,
   type AiChatRecordDto,
   type AiDiagnoseRecordDto
 } from '@infra/shared'
@@ -74,6 +75,14 @@ interface AiChatState {
    * `logReportChatSeed`) rồi trả id của nó. Gửi câu hỏi tiếp theo bằng `send` như thường.
    */
   startChat: (messages: AiChatMessageDto[], pinnedHostIds: string[]) => string
+  /**
+   * Dữ liệu một plugin v2 đưa sang (`ai.openChat`), chờ đi kèm câu hỏi KẾ TIẾP user gửi. Hiện thành
+   * chip trên ô nhập để user thấy trước thứ gì sẽ được gửi đi, và bỏ được.
+   */
+  pendingPlugin: AiChatPluginContextDto | null
+  /** Cuộc trò chuyện mới mang dữ liệu của plugin; có câu hỏi thì gửi luôn (plugin chỉ gọi được khi user đang bấm trong nó). */
+  startPluginChat: (context: AiChatPluginContextDto, question: string | null, pinnedHostIds: string[]) => void
+  dropPendingPlugin: () => void
   openChat: (id: string) => Promise<void>
   openDiagnosis: (id: string) => Promise<void>
   deleteChat: (id: string) => Promise<void>
@@ -133,15 +142,20 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
         const tail = readTermTail(current.sessionId, AI_CHAT_TERMINAL_LINES)
         if (tail && tail.trim()) terminal = redactOutput(tail).text.slice(-AI_CHAT_TERMINAL_CHARS)
       }
+      // Dữ liệu plugin: che bí mật ở đây luôn (main che lần nữa), vì nó nằm lại trong lịch sử cuộc trò chuyện
+      const pending = get().pendingPlugin
+      const plugin = pending ? { ...pending, brief: redactOutput(pending.brief).text } : undefined
       const question: AiChatMessageDto = {
         role: 'user',
         text,
         ts: Date.now(),
-        ...(hostLabel || terminal ? { context: { ...(hostLabel ? { hostLabel } : {}), ...(terminal ? { terminal } : {}) } } : {})
+        ...(hostLabel || terminal || plugin
+          ? { context: { ...(hostLabel ? { hostLabel } : {}), ...(terminal ? { terminal } : {}), ...(plugin ? { plugin } : {}) } }
+          : {})
       }
       const chatId = get().chatId
       const messages = [...get().messages, question]
-      set({ messages, running: true, live: { role: 'assistant', steps: [], ts: Date.now() } })
+      set({ messages, pendingPlugin: null, running: true, live: { role: 'assistant', steps: [], ts: Date.now() } })
 
       let answer: AiChatAssistantMessageDto
       try {
@@ -170,15 +184,25 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
 
     newChat: () => {
       get().stop()
-      set({ chatId: newId(), messages: [], live: null, running: false, pinnedHostIds: [] })
+      set({ chatId: newId(), messages: [], live: null, running: false, pinnedHostIds: [], pendingPlugin: null })
     },
 
     startChat: (messages, pinnedHostIds) => {
       get().stop()
       const chatId = newId()
-      set({ chatId, messages, live: null, running: false, pinnedHostIds })
+      set({ chatId, messages, live: null, running: false, pinnedHostIds, pendingPlugin: null })
       return chatId
     },
+
+    pendingPlugin: null,
+
+    startPluginChat: (context, question, pinnedHostIds) => {
+      get().startChat([], pinnedHostIds)
+      set({ pendingPlugin: context })
+      if (question && question.trim()) void get().send(question)
+    },
+
+    dropPendingPlugin: () => set({ pendingPlugin: null }),
 
     openChat: async (id) => {
       try {
@@ -188,7 +212,7 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
         // Host của cuộc cũ: ghim lại theo TÊN (id có thể đã đổi nếu host được tạo lại)
         const hosts = useDataStore.getState().hosts
         const pinned = detail.hostLabels.map((label) => hosts.find((h) => h.label === label)?.id).filter((x): x is string => !!x)
-        set({ chatId: detail.id, messages: detail.messages, live: null, running: false, pinnedHostIds: pinned })
+        set({ chatId: detail.id, messages: detail.messages, live: null, running: false, pinnedHostIds: pinned, pendingPlugin: null })
       } catch (error) {
         useToastsStore.getState().push(errorMessage(error))
       }
@@ -201,7 +225,7 @@ export const useAiChatStore = create<AiChatState>((set, get) => {
         get().stop()
         // Phiên chẩn đoán cũ mở thành cuộc trò chuyện MỚI (id mới): hỏi tiếp được, bản cũ giữ nguyên
         const exists = useDataStore.getState().hosts.some((h) => h.id === detail.hostId)
-        set({ chatId: newId(), messages: diagnosisToChat(detail), live: null, running: false, pinnedHostIds: exists ? [detail.hostId] : [] })
+        set({ chatId: newId(), messages: diagnosisToChat(detail), live: null, running: false, pinnedHostIds: exists ? [detail.hostId] : [], pendingPlugin: null })
       } catch (error) {
         useToastsStore.getState().push(errorMessage(error))
       }

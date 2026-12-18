@@ -399,6 +399,23 @@ const MIGRATIONS: string[] = [
   // Mảng JSON, để trần như `label` / `hostname` của cùng bảng. NULL = chưa gắn nhãn nào.
   `
   ALTER TABLE hosts ADD COLUMN tags TEXT;
+  `,
+  // v25 — Kho dữ liệu riêng của plugin v2 (storage.get/set của plugin).
+  //
+  // Giá trị mã hoá bằng DEK như mọi dữ liệu người dùng: plugin có thể lưu output lấy từ server (IP
+  // khách trong log, đường dẫn…), để trần ở đây là làm lớp mã hoá của vault thành vô nghĩa. KHOÁ
+  // để trần (cần tìm theo tiền tố) — tài liệu plugin nói rõ đừng đặt dữ liệu vào tên khoá; tên khoá
+  // bị giới hạn ở [A-Za-z0-9._:-]. `size` = số byte JSON trước mã hoá, để tính trần mỗi plugin.
+  // Không FK, không sync: dữ liệu cục bộ của plugin cài trên máy này.
+  `
+  CREATE TABLE plugin_data (
+    plugin_id  TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    value_enc  TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (plugin_id, key)
+  );
   `
 ]
 

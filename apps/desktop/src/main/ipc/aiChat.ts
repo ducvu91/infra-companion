@@ -18,6 +18,7 @@ import {
   chatForSave,
   chatScopeHostIds,
   cleanLogReportContext,
+  cleanPluginChatContext,
   redactOutput,
   type AiChatAssistantMessageDto,
   type AiChatMessageDto,
@@ -72,12 +73,21 @@ function sanitizeMessages(raw: unknown, hostnames: readonly string[] = []): AiCh
           : undefined
       const report = cleanLogReportContext(ctx?.logReport)
       const logReport = report ? { title: report.title, brief: scrubHostnames(redactOutput(report.brief).text, hostnames) } : undefined
+      const pluginCtx = cleanPluginChatContext(ctx?.plugin)
+      const plugin = pluginCtx ? { ...pluginCtx, brief: scrubHostnames(redactOutput(pluginCtx.brief).text, hostnames) } : undefined
       out.push({
         role: 'user',
         text: message.text,
         ts: Number(message.ts) || 0,
-        ...(hostLabel || terminal || logReport
-          ? { context: { ...(hostLabel ? { hostLabel } : {}), ...(terminal ? { terminal } : {}), ...(logReport ? { logReport } : {}) } }
+        ...(hostLabel || terminal || logReport || plugin
+          ? {
+              context: {
+                ...(hostLabel ? { hostLabel } : {}),
+                ...(terminal ? { terminal } : {}),
+                ...(logReport ? { logReport } : {}),
+                ...(plugin ? { plugin } : {})
+              }
+            }
           : {})
       })
     } else if (message.role === 'assistant' && Array.isArray(message.steps)) {

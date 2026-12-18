@@ -80,6 +80,8 @@ const REQUEST_TIMEOUT_MS = 60_000
  * Bị cắt thì Claude được nối tiếp (xem `MAX_CONTINUATIONS`).
  */
 const MAX_TOKENS_DEFAULT = 8192
+/** Sàn trần token cho plugin — xem `askPlugin`. */
+const PLUGIN_MIN_TOKENS = 4096
 
 interface Completion {
   text: string
@@ -100,6 +102,17 @@ export class AiService {
     const prompt = buildPrompt(req)
     const { text, truncated, finish } = await this.complete(config, system, prompt, MAX_TOKENS_DEFAULT)
     return { text, truncated, finish, command: req.mode === 'generate' || req.mode === 'explain-error' ? extractCommand(text) : undefined }
+  }
+
+  /**
+   * Plugin v2 (`ai.ask`): system prompt do plugin viết, đầu vào đã được main che bí mật. Trần token
+   * của plugin bị kẹp trong [PLUGIN_MIN_TOKENS, MAX_TOKENS_DEFAULT]: model có bước suy luận tính cả
+   * token "nghĩ" vào trần, plugin xin 500 là nhận về câu trả lời rỗng (đã dính ở nút "Hỏi AI").
+   */
+  async askPlugin(config: AiRuntimeConfig, req: { system: string; input: string; maxTokens: number | null }): Promise<AiAskResult> {
+    const maxTokens = Math.min(Math.max(req.maxTokens ?? MAX_TOKENS_DEFAULT, PLUGIN_MIN_TOKENS), MAX_TOKENS_DEFAULT)
+    const { text, truncated, finish } = await this.complete(config, req.system, req.input, maxTokens)
+    return { text, truncated, finish }
   }
 
   private complete(config: AiRuntimeConfig, system: string, prompt: string, maxTokens: number): Promise<Completion> {

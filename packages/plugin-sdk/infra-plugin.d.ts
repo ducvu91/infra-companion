@@ -1,0 +1,225 @@
+/**
+ * Types for infra-plugin.js — the Infra Companion plugin SDK, plugin API v2.
+ *
+ * Plain JS: put `/// <reference path="./infra-plugin.d.ts" />` at the top of your script (or list
+ * this file in jsconfig/tsconfig "include") to get autocomplete for the global `infra`.
+ */
+
+/** Languages the app ships. More may come: always keep a fallback. */
+type InfraLocale = 'vi' | 'en' | 'ja' | (string & {})
+
+/** Why the app refused a call. `aborted` comes from the SDK itself (an AbortSignal fired first). */
+type InfraErrorCode =
+  | 'invalid-message'
+  | 'unavailable'
+  | 'disabled'
+  | 'incompatible'
+  | 'unknown-method'
+  | 'not-declared'
+  | 'needs-consent'
+  | 'invalid-params'
+  | 'host-not-granted'
+  | 'host-not-found'
+  | 'blocked'
+  | 'denied'
+  | 'busy'
+  | 'not-found'
+  | 'needs-focus'
+  | 'vault-locked'
+  | 'no-terminal'
+  | 'rate-limited'
+  | 'failed'
+  | 'aborted'
+
+declare class InfraPluginError extends Error {
+  readonly name: 'InfraPluginError'
+  readonly code: InfraErrorCode | (string & {})
+  constructor(code: string, message?: string)
+}
+
+interface InfraAppInfo {
+  apiVersion: 2
+  appVersion: string
+  locale: InfraLocale
+  pluginId: string
+  pluginVersion: string
+}
+
+/** Colours of the app's current theme. Also set as CSS variables, e.g. `colors.edgeStrong` → `--infra-edge-strong`. */
+interface InfraThemeColors {
+  app: string
+  panel: string
+  elevated: string
+  input: string
+  hover: string
+  edge: string
+  edgeStrong: string
+  content: string
+  muted: string
+  subtle: string
+  accent: string
+  accentHover: string
+  accentFg: string
+  accentSoft: string
+  danger: string
+  warning: string
+  success: string
+  [name: string]: string
+}
+
+interface InfraTheme {
+  /** Theme id, e.g. "dark", "light", "neon". */
+  theme: string
+  scheme: 'dark' | 'light'
+  colors: InfraThemeColors
+  fontFamily: string
+}
+
+/** A host the user chose for this plugin. Never contains an address, user name or key. */
+interface InfraHost {
+  id: string
+  label: string
+  /** Environment tags the user set, e.g. "production". */
+  tags: string[]
+}
+
+interface InfraJobOptions {
+  /** 1 000 – 900 000 ms. Default 120 000. */
+  timeoutMs?: number
+  /** Output as it arrives, already split into lines. */
+  onData?: (lines: string[], stream: 'stdout' | 'stderr') => void
+  /** Called with the job id once the job starts. */
+  onStart?: (jobId: string) => void
+  /** Abort to stop the job on the host (the result then has `cancelled: true`). */
+  signal?: AbortSignal
+  /** Keep every line in the result (default true). Set false for large output you handle in onData. */
+  collect?: boolean
+}
+
+interface InfraRunScriptOptions extends InfraJobOptions {
+  /** Environment variables for `sh` scripts, `-v name=value` for `awk`. Names: lower case, `^[a-z][a-z0-9_]{0,31}$`. */
+  vars?: Record<string, string>
+  /** Positional arguments: `$1 $2 …` for `sh`, input files for `awk`. The app quotes them. */
+  args?: string[]
+}
+
+interface InfraJobResult {
+  jobId: string
+  /** null when the command did not exit normally (cancelled, timed out, connection lost). */
+  exitCode: number | null
+  /** Classified connection error: "auth", "timeout", "refused", "unreachable", "dns", "hostkey", "agent", "vault-locked", "other" — never the raw message. */
+  error: string | null
+  timedOut: boolean
+  /** Output went over 8 MiB and the app stopped the job. */
+  truncated: boolean
+  cancelled: boolean
+  /** Collected lines (empty when `collect: false`). */
+  stdout: string[]
+  stderr: string[]
+}
+
+interface InfraTerminalData {
+  sessionId: string
+  /** Raw terminal output, including ANSI escape sequences. */
+  data: string
+}
+
+interface InfraTabContext {
+  /** Id of the tab (from contributes.tabs) this page was opened as; null for the background page. */
+  tab: string | null
+  /** Host of the terminal the user was working in — a hint for hosts.pick, not a grant. */
+  suggestedHostId: string | null
+}
+
+interface InfraEventMap {
+  'theme.changed': InfraTheme
+  'locale.changed': { lang: InfraLocale }
+  'tab.opened': { tab: string; suggestedHostId: string | null }
+  'command.invoked': { commandId: string }
+  'exec.data': { jobId: string; stream: 'stdout' | 'stderr'; lines: string[] }
+  'exec.exit': { jobId: string; exitCode: number | null; error: string | null; timedOut: boolean; truncated: boolean; cancelled: boolean }
+  'terminal.data': InfraTerminalData
+}
+
+type InfraSaveFormat = 'md' | 'html' | 'txt' | 'json' | 'csv'
+type InfraNotifyKind = 'info' | 'success' | 'warning' | 'error'
+type InfraTranslate = (key: string, vars?: Record<string, string | number>) => string
+
+interface InfraClient {
+  readonly sdkVersion: string
+  readonly apiVersion: 2
+  /** Resolves once the app has verified this page and sent the theme. Calls made earlier are queued, not lost. */
+  readonly ready: Promise<void>
+  /** Current app language ("en" until the app says otherwise). */
+  readonly locale: InfraLocale
+  readonly theme: InfraTheme | null
+  readonly context: InfraTabContext
+
+  /** Subscribe to an app event. theme.changed, locale.changed and tab.opened replay their last value. Returns an unsubscribe function. */
+  on<K extends keyof InfraEventMap>(name: K, handler: (data: InfraEventMap[K]) => void): () => void
+  /** Low-level call. Prefer the typed helpers below. */
+  call(method: string, params?: Record<string, unknown>): Promise<unknown>
+  /** `const t = infra.i18n({ en: {...}, vi: {...} })`, then `t('key', { n: 3 })` — uses the current locale on every call. */
+  i18n(dicts: Record<string, Record<string, string>>, fallback?: string): InfraTranslate
+
+  app: {
+    info(): Promise<InfraAppInfo>
+  }
+  commands: {
+    /** A palette command from manifest contributes.commands was run. Pass "*" for every command. */
+    on(commandId: string, handler: (commandId: string) => void): () => void
+  }
+  /** Permission `hosts.exec`. */
+  hosts: {
+    /** Hosts the user has chosen for this plugin. */
+    list(): Promise<InfraHost[]>
+    /** Opens the app's host picker. null when the user cancels. Picking a host grants it to the plugin. */
+    pick(options?: { title?: string | null; suggestedHostId?: string | null }): Promise<InfraHost | null>
+    /**
+     * Runs a command through the same policy as the app's MCP server: familiar read-only commands run
+     * at once, others wait for the user's approval, commands that change the server are refused (`blocked`).
+     * Resolves when the command ends — a non-zero exit code is not an error.
+     */
+    exec(hostId: string, command: string, options?: InfraJobOptions): Promise<InfraJobResult>
+    /** Runs a script declared in manifest contributes.scripts. The user saw its source when they allowed the plugin. */
+    runScript(hostId: string, scriptId: string, options?: InfraRunScriptOptions): Promise<InfraJobResult>
+    cancel(jobId: string): Promise<null>
+  }
+  /** Permission `ai`. Uses the AI provider the user configured (it may cost them money). */
+  ai: {
+    ask(options: { system: string; input: string; maxTokens?: number | null }): Promise<{ text: string; truncated: boolean }>
+    /** Opens the app's AI chat with your data attached. Only while the user is interacting with your page (`needs-focus`). */
+    openChat(options: { title: string; brief: string; question?: string | null; hostIds?: string[] }): Promise<null>
+  }
+  /** Private storage of this plugin, encrypted in the app's vault. Fails with `vault-locked` while the vault is locked. */
+  storage: {
+    get<T = unknown>(key: string): Promise<T | null>
+    set(key: string, value: unknown): Promise<null>
+    delete(key: string): Promise<null>
+    keys(prefix?: string | null): Promise<string[]>
+  }
+  files: {
+    /** Shows the system Save dialog. The plugin only suggests a name; it never sees the path. */
+    save(options: { suggestedName: string; format: InfraSaveFormat; content: string }): Promise<{ saved: boolean; canceled: boolean }>
+  }
+  ui: {
+    /** Toast in the app, at most 5 per 10 s. */
+    notify(message: string, kind?: InfraNotifyKind): Promise<null>
+    /** Only while the user is interacting with your page (`needs-focus`). */
+    copy(text: string): Promise<null>
+  }
+  terminal: {
+    /** Permission `terminal.read`. Resolves with an unsubscribe function for this handler. */
+    subscribe(handler: (data: InfraTerminalData) => void): Promise<() => void>
+    /** Stops terminal.data for every page of this plugin (tab and background share one subscription). */
+    unsubscribeAll(): Promise<null>
+    /** Permission `terminal.insert`. Types into the active terminal without Enter; control characters are removed. Needs focus. */
+    insert(text: string): Promise<null>
+  }
+}
+
+declare const infra: InfraClient
+
+interface Window {
+  infra: InfraClient
+}

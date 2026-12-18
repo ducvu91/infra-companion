@@ -28,6 +28,15 @@ export interface DiscoverResult {
  * kiểm tra entry không thoát ra ngoài thư mục plugin. KHÔNG throw:
  * thiếu thư mục plugins → trả về rỗng; plugin lỗi → vào danh sách `invalid`.
  */
+function declaresApiVersion(text: string): boolean {
+  try {
+    const raw: unknown = JSON.parse(text)
+    return typeof raw === 'object' && raw !== null && !Array.isArray(raw) && 'apiVersion' in raw
+  } catch {
+    return false // JSON hỏng: để parseManifest báo lỗi như cũ
+  }
+}
+
 export function discoverPlugins(pluginsDir: string): DiscoverResult {
   const valid: DiscoveredPlugin[] = []
   const invalid: InvalidPlugin[] = []
@@ -54,6 +63,10 @@ export function discoverPlugins(pluginsDir: string): DiscoverResult {
       invalid.push({ id: name, dir, errors: ['thiếu manifest.json'] })
       continue
     }
+
+    // Manifest có `apiVersion` thuộc về plugin v2 (gói web, quét bằng v2/discover.ts). Để PluginHost
+    // cũ nạp nó là thành "plugin lỗi: thiếu index.js" trong danh sách — sai, và đáng sợ với người dùng.
+    if (declaresApiVersion(text)) continue
 
     const result = parseManifest(text, name)
     if (!result.ok) {

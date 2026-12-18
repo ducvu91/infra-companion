@@ -1,0 +1,23 @@
+{
+  "apiVersion": 2,
+  "id": "access-log-analyzer",
+  "name": "Access Log Analyzer",
+  "version": "2.0.0",
+  "description": "Sample plugin: seven quick summaries of a web server access log (top IPs, requests per minute, URLs, user agents, status codes, what the top IP requests, networks). A read-only script runs on the host you choose; save the report or ask your AI about it.",
+  "author": "xShiroeNguyenx",
+  "category": "monitoring",
+  "tags": ["Sample", "Log", "Web"],
+  "icon": "icon.svg",
+  "permissions": ["hosts.exec", "ai"],
+  "contributes": {
+    "tabs": [{ "id": "main", "title": "Access Log Analyzer", "titles": { "vi": "Phân tích access log", "ja": "アクセスログ分析" }, "entry": "index.html" }],
+    "scripts": [
+      {
+        "id": "analyze",
+        "file": "scripts/analyze.sh",
+        "interpreter": "sh",
+        "description": "Reads the last lines of the log file you choose and counts IPs, URLs, user agents and status codes. Read-only, writes nothing."
+      }
+    ]
+  }
+}

@@ -181,6 +181,12 @@ importers:
         specifier: ^4.1.8
         version: 4.1.12(@types/node@24.13.1)(vite@7.3.8(@types/node@24.13.1)(jiti@2.7.0)(lightningcss@1.33.0))
 
+  packages/plugin-sdk:
+    devDependencies:
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+
   packages/shared:
     devDependencies:
       typescript:

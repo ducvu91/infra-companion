@@ -1,0 +1,361 @@
+# Infra Companion plugin SDK (plugin API v2)
+
+Build plugins for [Infra Companion](https://github.com/xShiroeNguyenx/infra-companion), the desktop SSH client.
+A plugin is a small static web app (HTML, CSS, JS) that the app shows as a tab, plus an optional hidden
+background page. It runs in a sandboxed iframe and reaches the app only through the `infra` object
+from this SDK. The app checks every call against the permissions the user granted.
+
+- [`infra-plugin.js`](infra-plugin.js): the SDK, one file you copy into your plugin.
+- [`infra-plugin.d.ts`](infra-plugin.d.ts): types, for autocomplete in your editor.
+- [`template/my-plugin`](template/my-plugin): a starter plugin.
+- [`examples/`](examples): three complete plugins (see [Examples](#examples)).
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Package layout](#package-layout)
+- [manifest.json](#manifestjson)
+- [Permissions](#permissions)
+- [What a plugin page cannot do](#what-a-plugin-page-cannot-do)
+- [API reference](#api-reference)
+- [Events](#events)
+- [Running commands on hosts](#running-commands-on-hosts)
+- [Background page and palette commands](#background-page-and-palette-commands)
+- [Theme](#theme)
+- [Languages](#languages)
+- [Errors](#errors)
+- [Updates and consent](#updates-and-consent)
+- [Debugging](#debugging)
+- [Examples](#examples)
+
+## Quick start
+
+1. In the app, open **Plugin Center** (🧩 in the tool menu or the command palette), go to **Install from
+   folder** and click **Open plugins folder**.
+2. Copy [`template/my-plugin`](template/my-plugin) into that folder. The folder name must equal the
+   `id` in `manifest.json`.
+3. Click **Rescan**. The plugin appears in **Overview**. Turn it on, read the permission dialog and
+   click **Allow**.
+4. Open it: the **Open** button on its card, or its name in the command palette.
+5. Edit `main.js`, then close and reopen the plugin's tab to load the change. After editing
+   `manifest.json`, click **Rescan** first.
+
+## Package layout
+
+```
+my-plugin/
+  manifest.json        required
+  index.html           a tab page (any name, listed in contributes.tabs)
+  main.js
+  style.css
+  infra-plugin.js      copy of the SDK — the page cannot load scripts from anywhere else
+  icon.svg             optional (.svg, .png or .webp), or use an emoji in the manifest
+  background.html      optional hidden page (see below)
+  scripts/*.sh|*.awk   optional scripts that run on hosts (permission hosts.exec)
+```
+
+Pages load the SDK first, then your code, with ordinary script tags (not `type="module"`):
+
+```html
+<script src="infra-plugin.js"></script>
+<script src="main.js"></script>
+```
+
+Files the app serves to your pages: `.html .js .css .json .svg .png .jpg .jpeg .webp .woff2 .txt .md`.
+Scripts in `scripts/` are never served to the page; the app reads them itself. Any other file in the
+folder is ignored (the template ships `infra-plugin.d.ts` only for your editor).
+
+Using a bundler or TypeScript is fine: build to a single classic script (IIFE) and keep the output
+in the package. `import 'infra-plugin.js'` from your bundle also works; it sets the global `infra`.
+
+## manifest.json
+
+```json
+{
+  "apiVersion": 2,
+  "id": "disk-report",
+  "name": "Disk report",
+  "version": "1.0.0",
+  "description": "Which folders fill the disk, per host.",
+  "author": "Your name",
+  "category": "tools",
+  "tags": ["Disk", "Report"],
+  "icon": "icon.svg",
+  "engines": { "infra": ">=0.13.0" },
+  "permissions": ["hosts.exec"],
+  "background": "background.html",
+  "contributes": {
+    "tabs": [{ "id": "main", "title": "Disk report", "titles": { "vi": "Báo cáo ổ đĩa" }, "entry": "index.html" }],
+    "commands": [{ "id": "disk-report.scan", "title": "Disk report: scan the current host" }],
+    "scripts": [{ "id": "du-top", "file": "scripts/du-top.sh", "interpreter": "sh", "description": "Lists the largest folders (read-only du)." }]
+  }
+}
+```
+
+| Field | Rules |
+|---|---|
+| `apiVersion` | Must be `2`. Without it the app treats the folder as an old v1 plugin. |
+| `id` | Lower-case kebab-case, up to 64 characters, equal to the folder name. |
+| `name` | Up to 100 characters. |
+| `version` | Semver, e.g. `1.2.0`. |
+| `description` | Optional, up to 1000 characters. Shown on the plugin card and before install. |
+| `author` | Optional, up to 100 characters. |
+| `category` | `monitoring`, `tools`, `utilities`, `system` or `other` (default). Used by the filter chips. |
+| `tags` | Optional, up to 5 labels of 1–24 characters. |
+| `icon` | A file in the package (`.svg`, `.png`, `.webp`) or one emoji. |
+| `engines.infra` | Optional `>=X.Y.Z`. Older apps refuse to load the plugin. Leave it out unless you use an API added after the first v2 release. |
+| `permissions` | See [Permissions](#permissions). An unknown permission is an error. |
+| `background` | Optional HTML file for a hidden page that runs while the plugin is on. |
+| `contributes.tabs` | Up to 8. `titles` may translate the title for `vi`, `en`, `ja`. A tab may have its own `icon`. |
+| `contributes.commands` | Up to 32 palette commands. The id must start with `<plugin id>.`. `titles` works like for tabs. A plugin with commands needs a tab or a background page to receive them. |
+| `contributes.scripts` | Up to 32. Needs `hosts.exec`. `interpreter` is `sh` or `awk`, the file is at most 256 KiB, and `description` (up to 200 characters) is shown to the user. |
+
+## Permissions
+
+| Permission | Lets the plugin |
+|---|---|
+| none | Use `storage`, `ui.notify`, `ui.copy`, `files.save`, `app.info` |
+| `hosts.exec` | See the hosts the user picks for it (id, label, environment tags: never an address, user or key), run commands through the app's command policy, run its declared scripts |
+| `ai` | Use the AI provider the user configured (it may cost them money) and open the app's AI chat with data attached |
+| `terminal.read` | Receive the output of the user's terminals. Shown with a warning: output can contain secrets |
+| `terminal.insert` | Type into the active terminal **without Enter**; the user reads the text and presses Enter |
+
+Enabling a plugin grants everything it declares, after the user has read the list and every script's
+source. Hosts are granted one by one: the user picks them in the app's host picker (`infra.hosts.pick`).
+
+Ask for as little as you need. Every permission is a line in the dialog the user must accept.
+
+## What a plugin page cannot do
+
+The page is an iframe with `sandbox="allow-scripts"` and an opaque origin, under a strict CSP. In
+practice:
+
+- **No inline scripts** (`<script>…</script>`, `onclick="…"`): put all JS in `.js` files of the package.
+- **No network**: no `fetch`, XHR, WebSocket, remote images or fonts, not even `fetch` of a file in
+  your own package. Ship static data as a `.js` file that assigns a global, and load it with
+  `<script src>`.
+- **No `localStorage`, `sessionStorage`, IndexedDB or cookies**: use `infra.storage`.
+- **No popups, child frames, or navigation** outside your package.
+- **Forms never submit for real** (the sandbox has no `allow-forms`, so the browser would not even
+  fire `submit`). `infra-plugin.js` fills the gap: clicking a submit button or pressing Enter in a
+  field fires the `submit` event on the form, with the browser's rules (disabled button: nothing;
+  `required` fields are checked first). So `onsubmit` and React `onSubmit` work as usual. Nothing is
+  ever sent or navigated: read the fields in your handler.
+- **No access to the app**: not its DOM, not its data. Your tab page and your background page do not
+  share memory either; share state through `infra.storage`.
+
+Inline `style` attributes and CSSOM changes (`el.style.width = …`) are allowed.
+
+Output from servers is data, not markup: build the DOM with `textContent`, never `innerHTML` with
+server output.
+
+## API reference
+
+Every method returns a Promise that rejects with an `InfraPluginError` (`err.code`, `err.message`)
+when the app refuses or fails. Calls made before the app has verified the page are queued, not lost.
+
+### General
+
+| Member | Description |
+|---|---|
+| `infra.ready` | Resolves when the app has verified the page and sent the theme. |
+| `infra.locale` | Current app language (`"vi"`, `"en"`, `"ja"`; `"en"` until the app says). |
+| `infra.theme` | Last theme snapshot, or `null`. See [Theme](#theme). |
+| `infra.context` | `{ tab, suggestedHostId }`: the tab id this page was opened as (`null` for the background page) and the host of the terminal the user was in. The host is only a hint for `hosts.pick`; it grants nothing. |
+| `infra.on(name, handler)` | Subscribe to an [event](#events). Returns an unsubscribe function. `theme.changed`, `locale.changed` and `tab.opened` replay their last value to late subscribers. |
+| `infra.i18n(dicts, fallback = 'en')` | Returns `t(key, vars)` that reads the current locale on every call. `{name}` in a string is replaced from `vars`. |
+| `infra.app.info()` | `{ apiVersion, appVersion, locale, pluginId, pluginVersion }` |
+| `infra.commands.on(id, handler)` | A palette command was run. `"*"` matches every command. |
+| `infra.call(method, params)` | Low-level call; prefer the helpers. |
+
+### Hosts (permission `hosts.exec`)
+
+| Method | Description |
+|---|---|
+| `hosts.list()` | Hosts granted to this plugin: `[{ id, label, tags }]`. |
+| `hosts.pick({ title?, suggestedHostId? })` | Opens the app's host picker. Resolves with the host or `null` if the user cancels. Picking grants that host. `title` is shown as a question from your plugin. |
+| `hosts.exec(hostId, command, options?)` | Runs a command under the app's policy (below). Resolves when it ends. |
+| `hosts.runScript(hostId, scriptId, options?)` | Runs a script from `contributes.scripts`. |
+| `hosts.cancel(jobId)` | Stops a running job. Passing `signal` in the options is simpler. |
+
+Options for `exec` and `runScript`:
+
+| Option | Meaning |
+|---|---|
+| `timeoutMs` | 1 000 – 900 000. Default 120 000. |
+| `onData(lines, stream)` | Output as it arrives, split into lines; `stream` is `stdout` or `stderr`. |
+| `signal` | An `AbortSignal`; aborting stops the job on the host. |
+| `onStart(jobId)` | Called once the job has started. |
+| `collect` | `false` to not keep the lines in the result (for big output you handle in `onData`). |
+| `vars` | `runScript` only: named values, see [Scripts](#scripts). |
+| `args` | `runScript` only: positional values. |
+
+The result: `{ jobId, exitCode, error, timedOut, truncated, cancelled, stdout, stderr }`. A non-zero
+`exitCode` does not reject. `error` is a classified connection problem (`auth`, `timeout`,
+`refused`, `unreachable`, `dns`, `hostkey`, `agent`, `vault-locked`, `other`), never the raw message, which
+could contain the host's address.
+
+### AI (permission `ai`)
+
+| Method | Description |
+|---|---|
+| `ai.ask({ system, input, maxTokens? })` | Asks the user's AI provider. Resolves with `{ text, truncated }`. The app masks secrets and host addresses before sending. |
+| `ai.openChat({ title, brief, question?, hostIds? })` | Opens the app's AI chat with `brief` attached (and sends `question` if given). `hostIds` (granted hosts) let the assistant run read-only commands there. Needs focus (below). |
+
+### Storage, files, UI, terminal
+
+| Method | Description |
+|---|---|
+| `storage.get(key)` / `set(key, value)` / `delete(key)` / `keys(prefix?)` | Private to your plugin, encrypted in the app's vault, never synced. Keys: `[A-Za-z0-9._:-]`, up to 128 characters. Values: anything JSON can hold, up to 2 MiB each; 50 MiB and 10 000 keys per plugin. Fails with `vault-locked` while the vault is locked. |
+| `files.save({ suggestedName, format, content })` | System Save dialog. `format`: `md`, `html`, `txt`, `json`, `csv`; content up to 10 MiB. Resolves with `{ saved, canceled }`. You never see the path. |
+| `ui.notify(message, kind?)` | Toast. `kind`: `info`, `success`, `warning`, `error`. At most 5 per 10 seconds (`rate-limited`). |
+| `ui.copy(text)` | Clipboard. Needs focus. |
+| `terminal.subscribe(handler)` | Permission `terminal.read`. `handler({ sessionId, data })` with raw output, ANSI codes included. Resolves with an unsubscribe function for that handler. |
+| `terminal.unsubscribeAll()` | Stops terminal output for **every** page of your plugin (tab and background share one subscription). |
+| `terminal.insert(text)` | Permission `terminal.insert`. Types into the active terminal. Control characters, including newlines, are removed, so nothing runs until the user presses Enter. Needs focus. Fails with `no-terminal` when none is open. |
+
+**Needs focus**: `ui.copy`, `terminal.insert` and `ai.openChat` work only while the user is
+interacting with your page: the app window has focus and the focus is inside your iframe. Call them
+from a click handler. A background page, a hidden tab, or a palette command can never do these.
+
+## Events
+
+| Event | Data |
+|---|---|
+| `theme.changed` | `{ theme, scheme, colors, fontFamily }`, on load and whenever the user changes theme |
+| `locale.changed` | `{ lang }`, on load and whenever the language changes |
+| `tab.opened` | `{ tab, suggestedHostId }`, on load of a tab page |
+| `command.invoked` | `{ commandId }` |
+| `exec.data` / `exec.exit` | Job output and end (the `hosts.*` helpers handle these for you) |
+| `terminal.data` | `{ sessionId, data }` after `terminal.subscribe` |
+
+## Running commands on hosts
+
+### `hosts.exec`: free-form commands
+
+The command goes through the same policy as the app's MCP server:
+
+- familiar read-only commands (`df -h`, `uptime`, `tail -n 100 file`, `ps aux`, pipelines of
+  read-only tools…) run at once;
+- interpreters and anything the app is unsure about wait for the user to approve, in a dialog that
+  names your plugin;
+- commands that change the server are refused with `blocked`.
+
+Up to 4 jobs per plugin at a time, 8 MiB of output per job.
+
+### Scripts
+
+For anything longer than a one-liner, declare a script. The user saw its source when they allowed
+the plugin, so it runs without asking each time. Your page never sends shell text: it sends the
+script id and values, and the app builds the command:
+
+```
+sh:  echo <base64 of the script> | base64 -d | env name='value' … nice -n 19 sh -s -- 'arg1' 'arg2'
+awk: echo <base64 of the script> | base64 -d | nice -n 19 awk -v name='value' … -f /dev/stdin -- 'file' …
+```
+
+- In `sh`, `vars` become environment variables (`$lines`) and `args` become `$1`, `$2`, …
+- In `awk`, `vars` become `-v` variables and `args` are input files.
+- Names must match `^[a-z][a-z0-9_]{0,31}$` (lower case, so you cannot override `PATH` or `IFS`).
+  Values are quoted by the app and may not contain control characters (no newlines), up to 4096
+  characters each, 32 KiB in total, 64 positional arguments at most.
+- The script arrives on **stdin** (`sh -s`). A command in it that reads stdin without a pipe or a
+  file argument (a bare `cat`, `read`, `wc -l`) swallows the rest of your script. Give every such
+  command its input explicitly.
+- Write POSIX `sh`: the host's `sh` may be `dash` or `busybox`.
+- Changing a script's content, or adding a permission, in a new version disables the plugin until
+  the user allows it again. The app also re-reads the script before every run and refuses it if it
+  no longer matches what the user approved.
+
+See [`examples/access-log-analyzer/scripts/analyze.sh`](examples/access-log-analyzer/scripts/analyze.sh).
+
+## Background page and palette commands
+
+`background` names a page with no UI that runs as long as the plugin is on, even with no tab open.
+Use it to watch the terminal or to handle palette commands without opening a tab.
+
+`command.invoked` goes to the background page if there is one. Otherwise the app opens the plugin's
+first tab, brings it to the front and delivers the command there. A command handler never has focus
+(the user clicked the palette, not your page), so it cannot copy or type into the terminal.
+
+## Theme
+
+The SDK sets CSS variables on `<html>` and keeps them up to date. Use them and your plugin matches
+every theme, including the user's custom accent colour:
+
+```css
+body { background: var(--infra-app); color: var(--infra-content); font-family: var(--infra-font); }
+```
+
+| Variable | Use |
+|---|---|
+| `--infra-app` | Page background |
+| `--infra-panel`, `--infra-elevated` | Cards, raised surfaces |
+| `--infra-input` | Inputs, code blocks |
+| `--infra-hover` | Hover background |
+| `--infra-edge`, `--infra-edge-strong` | Borders |
+| `--infra-content`, `--infra-muted`, `--infra-subtle` | Text, secondary text, hints |
+| `--infra-accent`, `--infra-accent-hover`, `--infra-accent-fg`, `--infra-accent-soft` | Accent |
+| `--infra-danger`, `--infra-warning`, `--infra-success` | Status only |
+| `--infra-font` | The app's font stack |
+
+`<html>` also gets `data-infra-scheme="dark|light"`, `data-infra-theme="<id>"` and `color-scheme`.
+With a custom accent colour, `--infra-accent-soft` can equal the accent itself; for a tinted
+background prefer `color-mix(in srgb, var(--infra-accent) 20%, transparent)`.
+
+## Languages
+
+```js
+const t = infra.i18n({
+  en: { hello: 'Hello {name}' },
+  vi: { hello: 'Xin chào {name}' }
+})
+infra.on('locale.changed', render) // re-render with t(...) when the language changes
+```
+
+Tab and command titles in the manifest can be translated with `titles`. The description is one
+string; English reaches the most users.
+
+## Errors
+
+| `err.code` | Meaning |
+|---|---|
+| `needs-consent` | The user has not allowed this version yet, or a script changed since |
+| `not-declared` | The permission for this call is not in your manifest |
+| `host-not-granted` / `host-not-found` | Ask again with `hosts.pick` |
+| `blocked` | `hosts.exec` refused the command (it would change the server) |
+| `denied` | The user declined the approval. After 3 declines in a row the app declines by itself until the plugin is turned off and on |
+| `busy` | A dialog of yours is already open, or 4 jobs are running |
+| `needs-focus` | Call it from a click in your page |
+| `vault-locked` | Storage is unavailable until the user unlocks the app |
+| `no-terminal` | `terminal.insert` with no terminal open |
+| `rate-limited` | Too many toasts |
+| `invalid-params` | A parameter is missing, too long or malformed (the message says which) |
+| `disabled`, `incompatible`, `unavailable` | The plugin is off, needs a newer app, or was removed |
+| `failed` | Something went wrong in the app; details are not passed to plugins |
+| `aborted` | From the SDK: your `AbortSignal` fired before the job started |
+
+## Updates and consent
+
+To ship a new version, raise `version`, replace the files and let the user click **Rescan**. A new
+version that adds a permission or changes a script is turned off until the user reviews it: the
+dialog shows what is new. Other changes apply when the tab reopens.
+
+## Debugging
+
+- A package with a broken manifest shows up under **Installed → Invalid packages**, with the reasons.
+- Plugin Center shows a recent-activity log: installs, updates, approvals.
+- For the console and breakpoints, run the app from source (`pnpm dev` in the repository) and press
+  F12: your iframes appear in the Console's frame selector.
+
+## Examples
+
+| Example | Shows |
+|---|---|
+| [`hello-world`](examples/hello-world) | Theme variables, languages, storage, clipboard, toasts, a palette command. No permissions. |
+| [`output-highlighter`](examples/output-highlighter) | A background page watching the terminal (`terminal.read`), a palette command handled in the background, typing into the terminal (`terminal.insert`), sharing state between pages through storage. |
+| [`access-log-analyzer`](examples/access-log-analyzer) | Host picker, a declared read-only script with values passed safely, cancelling a job, saving a report, asking the AI and opening the AI chat (`hosts.exec`, `ai`). |
+
+## License
+
+MIT, like the app.

@@ -1,0 +1,154 @@
+import type { McpApprovalReason } from '@infra/shared'
+import { classifyMcpCommand } from '../../mcp/commandPolicy'
+import type { PluginManifestV2, PluginPermission } from './manifest'
+
+/**
+ * Quyền của plugin v2: method nào cần quyền gì, bản đồng ý của người dùng còn hiệu lực không,
+ * và một lệnh tự do lên host được chạy / phải hỏi / bị từ chối. Thuần → test được.
+ * Main gọi `checkPluginCall` cho MỌI lời gọi trước khi làm bất cứ việc gì.
+ */
+
+export const PLUGIN_METHODS = [
+  'app.info',
+  'hosts.list',
+  'hosts.pick',
+  'hosts.exec',
+  'hosts.runScript',
+  'hosts.cancel',
+  'ai.ask',
+  'ai.openChat',
+  'storage.get',
+  'storage.set',
+  'storage.delete',
+  'storage.keys',
+  'files.save',
+  'ui.notify',
+  'ui.copy',
+  'terminal.subscribe',
+  'terminal.unsubscribe',
+  'terminal.insert'
+] as const
+
+export type PluginMethod = (typeof PLUGIN_METHODS)[number]
+
+/** null = không cần khai quyền (chỉ chạm dữ liệu của chính plugin, hoặc có người dùng thao tác). */
+export const METHOD_PERMISSION: Record<PluginMethod, PluginPermission | null> = {
+  'app.info': null,
+  'hosts.list': 'hosts.exec',
+  'hosts.pick': 'hosts.exec',
+  'hosts.exec': 'hosts.exec',
+  'hosts.runScript': 'hosts.exec',
+  'hosts.cancel': 'hosts.exec',
+  'ai.ask': 'ai',
+  'ai.openChat': 'ai',
+  'storage.get': null,
+  'storage.set': null,
+  'storage.delete': null,
+  'storage.keys': null,
+  'files.save': null,
+  'ui.notify': null,
+  'ui.copy': null,
+  'terminal.subscribe': 'terminal.read',
+  'terminal.unsubscribe': 'terminal.read',
+  'terminal.insert': 'terminal.insert'
+}
+
+export function isPluginMethod(value: unknown): value is PluginMethod {
+  return typeof value === 'string' && (PLUGIN_METHODS as readonly string[]).includes(value)
+}
+
+/** Điều người dùng đã đồng ý cho một plugin: lưu ở main, không nằm trong gói plugin. */
+export interface PluginConsent {
+  /** Version plugin lúc đồng ý (chỉ để hiển thị). */
+  version: string
+  permissions: PluginPermission[]
+  /** id script → sha256 nội dung lúc đồng ý. */
+  scripts: Record<string, string>
+  /** Host người dùng đã chọn cho plugin (qua hộp chọn host của app). */
+  hosts: string[]
+}
+
+export type ConsentStatus =
+  | { state: 'ok' }
+  | { state: 'never' }
+  | { state: 'changed'; addedPermissions: PluginPermission[]; changedScripts: string[]; addedScripts: string[] }
+
+/**
+ * Bản đồng ý còn phủ manifest hiện tại không. Quyền mới hoặc script mới/đổi nội dung → phải duyệt
+ * lại. Bớt quyền hay bớt script thì không cần hỏi (plugin làm được ít hơn trước).
+ */
+export function consentStatus(
+  manifest: Pick<PluginManifestV2, 'permissions'>,
+  scriptDigests: Record<string, string>,
+  consent: PluginConsent | null
+): ConsentStatus {
+  if (!consent) return { state: 'never' }
+  const addedPermissions = manifest.permissions.filter((p) => !consent.permissions.includes(p))
+  const changedScripts: string[] = []
+  const addedScripts: string[] = []
+  for (const [id, digest] of Object.entries(scriptDigests)) {
+    const agreed = consent.scripts[id]
+    if (agreed === undefined) addedScripts.push(id)
+    else if (agreed !== digest) changedScripts.push(id)
+  }
+  if (addedPermissions.length === 0 && changedScripts.length === 0 && addedScripts.length === 0) return { state: 'ok' }
+  return { state: 'changed', addedPermissions, changedScripts: changedScripts.sort(), addedScripts: addedScripts.sort() }
+}
+
+/** Bản đồng ý mới khi người dùng bấm "Cho phép" — giữ lại các host đã chọn từ trước. */
+export function grantConsent(
+  manifest: Pick<PluginManifestV2, 'version' | 'permissions'>,
+  scriptDigests: Record<string, string>,
+  previous: PluginConsent | null
+): PluginConsent {
+  return {
+    version: manifest.version,
+    permissions: [...manifest.permissions],
+    scripts: { ...scriptDigests },
+    hosts: manifest.permissions.includes('hosts.exec') ? [...(previous?.hosts ?? [])] : []
+  }
+}
+
+/** Thêm một host vào bản đồng ý (người dùng chọn nó trong hộp chọn host). Không đổi bản gốc. */
+export function grantHost(consent: PluginConsent, hostId: string): PluginConsent {
+  return consent.hosts.includes(hostId) ? consent : { ...consent, hosts: [...consent.hosts, hostId] }
+}
+
+export type PluginCallCheck = { ok: true } | { ok: false; code: 'unknown-method' | 'not-declared' | 'needs-consent' }
+
+/**
+ * Lời gọi này có được làm không: method có thật, quyền cần thiết đã khai trong manifest VÀ nằm
+ * trong bản đồng ý còn hiệu lực. Bản đồng ý lỗi thời chặn MỌI method cần quyền (kể cả quyền cũ):
+ * plugin đang chờ duyệt lại thì không được chạy dở.
+ */
+export function checkPluginCall(
+  method: unknown,
+  declared: readonly PluginPermission[],
+  consent: PluginConsent | null,
+  status: ConsentStatus
+): PluginCallCheck {
+  if (!isPluginMethod(method)) return { ok: false, code: 'unknown-method' }
+  const need = METHOD_PERMISSION[method]
+  if (need === null) return { ok: true }
+  if (!declared.includes(need)) return { ok: false, code: 'not-declared' }
+  if (!consent || status.state !== 'ok' || !consent.permissions.includes(need)) return { ok: false, code: 'needs-consent' }
+  return { ok: true }
+}
+
+export type HostExecDecision =
+  | { action: 'run' }
+  | { action: 'ask'; reason: McpApprovalReason }
+  | { action: 'deny'; code: 'host-not-granted' }
+  | { action: 'deny'; code: 'blocked'; reason: string }
+
+/**
+ * Lệnh tự do của plugin lên một host: cùng chính sách allowlist với MCP (`classifyMcpCommand`),
+ * cộng điều kiện host phải nằm trong bản đồng ý. Nghi ngờ thì hỏi, không bao giờ tự chạy.
+ */
+export function decideHostExec(command: string, hostId: string, consent: PluginConsent | null): HostExecDecision {
+  if (!consent || !consent.hosts.includes(hostId)) return { action: 'deny', code: 'host-not-granted' }
+  const verdict = classifyMcpCommand(command)
+  if (verdict.level === 'auto') return { action: 'run' }
+  if (verdict.level === 'approval') return { action: 'ask', reason: verdict.reason }
+  return { action: 'deny', code: 'blocked', reason: verdict.reason }
+}

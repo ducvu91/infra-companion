@@ -1,0 +1,169 @@
+import { readFile, realpath } from 'node:fs/promises'
+import { resolve, sep } from 'node:path'
+import { protocol, session, type BrowserWindow, type WebFrameMain } from 'electron'
+import { pluginResponseHeaders, resolvePluginAsset } from '@infra/core'
+import type { PluginV2FrameCheck } from '@infra/shared'
+
+/**
+ * Plugin v2 — scheme `infra-plugin://<id>/…` và các rào quanh iframe plugin (docs/PLUGIN-V2.md,
+ * mục "Rào chắn"). Mỗi rào có một kiểm tra tường minh ở đây; thiếu một rào thì cả hệ thống tắt
+ * chứ không chạy với cách ly yếu hơn.
+ */
+
+export const PLUGIN_SCHEME = 'infra-plugin'
+const PLUGIN_PREFIX = `${PLUGIN_SCHEME}://`
+const PROBE_TIMEOUT_MS = 3000
+/**
+ * Dấu hiệu RIÊNG của app, không phải `typeof require`/`typeof process`: plugin đóng gói kèm
+ * requirejs hay polyfill `process` có sẵn hai cái tên đó mà vẫn sạch. Trả mảng boolean (không qua
+ * `join` của trang). Mục tiêu là bắt cấu hình sai (preload/Node lọt vào frame con), không phải
+ * chống plugin cố tình giả — preload mà đã lọt thì plugin đó vốn làm được mọi thứ.
+ */
+const LEAK_PROBE = `(() => {
+  try {
+    const api = window.infra
+    const preload = !!(api && api.pluginsV2 && typeof api.pluginsV2.call === 'function')
+    const node = !!(typeof process === 'object' && process && process.versions && process.versions.electron)
+    return [preload, node]
+  } catch (e) {
+    return ['error']
+  }
+})()`
+
+/**
+ * Phải gọi TRƯỚC `app.whenReady()`, và Electron chỉ cho gọi một lần cho cả app.
+ * `standard`: có origin `infra-plugin://<id>` và URL tương đối chạy đúng. `secure`: là secure
+ * context. KHÔNG `bypassCSP` (sẽ bỏ qua CSP của chính trang plugin), KHÔNG `corsEnabled` /
+ * `supportFetchAPI` (plugin không có mạng, kể cả tới scheme của mình).
+ */
+export function registerPluginSchemePrivileges(): void {
+  protocol.registerSchemesAsPrivileged([{ scheme: PLUGIN_SCHEME, privileges: { standard: true, secure: true } }])
+}
+
+function pluginIdOfUrl(url: string): string | null {
+  if (!url.startsWith(PLUGIN_PREFIX)) return null
+  try {
+    return new URL(url).hostname || null
+  } catch {
+    return null
+  }
+}
+
+/** URL của frame; frame đã huỷ thì Electron ném khi đọc thuộc tính. */
+function frameUrl(frame: WebFrameMain | null | undefined): string {
+  try {
+    return frame?.url ?? ''
+  } catch {
+    return ''
+  }
+}
+
+const notFound = (): Response => new Response(null, { status: 404 })
+
+/**
+ * Phục vụ file trong gói. `isServable(id)`: chỉ plugin đã quét thấy và hợp lệ. Ngoài kiểm đường
+ * dẫn của `resolvePluginAsset`, kiểm thêm `realpath`: gói có symlink trỏ ra ngoài thư mục plugin
+ * thì không phục vụ.
+ */
+export function servePluginScheme(pluginsDir: string, isServable: (pluginId: string) => boolean): void {
+  protocol.handle(PLUGIN_SCHEME, async (request) => {
+    if (request.method !== 'GET') return new Response(null, { status: 405 })
+    let url: URL
+    try {
+      url = new URL(request.url)
+    } catch {
+      return notFound()
+    }
+    const pluginId = url.hostname
+    if (!isServable(pluginId)) return notFound()
+    const asset = resolvePluginAsset(pluginsDir, pluginId, url.pathname)
+    if (!asset) return notFound()
+    try {
+      const base = await realpath(resolve(pluginsDir, pluginId))
+      const real = await realpath(asset.file)
+      if (!real.startsWith(base + sep)) return notFound()
+      const body = await readFile(real)
+      return new Response(body, { status: 200, headers: pluginResponseHeaders(pluginId, asset.mime) })
+    } catch {
+      return notFound()
+    }
+  })
+}
+
+/**
+ * Gắn rào vào cửa sổ chính. Preload / Node có lọt vào frame con hay không thì kiểm lúc chạy, trong
+ * từng iframe (`verifyPluginFrame`) — Electron không cho đọc lại cấu hình cửa sổ.
+ *
+ * ⚠️ `webRequest.onBeforeRequest` chỉ giữ MỘT listener mỗi session: tính năng nào khác đăng ký
+ * thêm sẽ thay mất listener này mà không báo. Cần thêm thì gộp vào đây.
+ */
+export function guardPluginFrames(win: BrowserWindow): void {
+
+  // Plugin không có mạng: CSP `connect-src 'none'` là lớp một, đây là lớp hai cho mọi kiểu request
+  // (ảnh, script, CSS…) từ frame plugin ra ngoài scheme của nó.
+  // Kể cả tới gói của plugin KHÁC: frame plugin chỉ tải được file trong đúng gói của nó.
+  win.webContents.session.webRequest.onBeforeRequest((details, callback) => {
+    const fromId = pluginIdOfUrl(frameUrl(details.frame))
+    if (fromId !== null && pluginIdOfUrl(details.url) !== fromId) {
+      callback({ cancel: true })
+      return
+    }
+    callback({})
+  })
+
+  // Frame plugin chỉ đi lại trong chính gói của nó; không frame nào khác tự đi vào scheme plugin
+  // (chỉ trang app — main frame — đặt src cho iframe).
+  win.webContents.on('will-frame-navigate', (details) => {
+    if (details.isMainFrame) return
+    const current = frameUrl(details.frame)
+    const currentId = pluginIdOfUrl(current)
+    const targetId = pluginIdOfUrl(details.url)
+    if (currentId !== null) {
+      if (targetId !== currentId) details.preventDefault()
+      return
+    }
+    if (targetId !== null) {
+      const initiator = details.initiator
+      if (!initiator || initiator !== win.webContents.mainFrame) details.preventDefault()
+    }
+  })
+}
+
+/** Lời gọi IPC của plugin v2 chỉ nhận từ trang app (main frame của cửa sổ chính). */
+export function isFromMainFrame(win: BrowserWindow | null, senderFrame: WebFrameMain | null): boolean {
+  if (!win || win.isDestroyed() || !senderFrame) return false
+  return senderFrame === win.webContents.mainFrame
+}
+
+/**
+ * iframe của plugin phải chạy ở tiến trình khác trang app (out-of-process iframe). Chung tiến trình
+ * thì một lỗi renderer trong plugin chạm được tới trang app → không chấp nhận.
+ */
+export async function verifyPluginFrame(win: BrowserWindow | null, pluginId: string): Promise<PluginV2FrameCheck> {
+  if (!win || win.isDestroyed()) return { ok: false, reason: 'not-found' }
+  const main = win.webContents.mainFrame
+  const prefix = `${PLUGIN_PREFIX}${pluginId}/`
+  const frames = main.framesInSubtree.filter((f) => f !== main && frameUrl(f).startsWith(prefix))
+  if (frames.length === 0) return { ok: false, reason: 'not-found' }
+  for (const f of frames) {
+    if (f.osProcessId === main.osProcessId || f.processId === main.processId) return { ok: false, reason: 'same-process' }
+    // Chạy thử trong chính frame plugin: API của app (preload) hay Node mà thấy được ở đây là cách
+    // ly đã hỏng, dù cấu hình ghi gì. Plugin treo luồng JS thì hết giờ → cũng coi là không đạt.
+    const probe = f.executeJavaScript(LEAK_PROBE) as Promise<unknown>
+    const timeout = new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), PROBE_TIMEOUT_MS))
+    let seen: unknown
+    try {
+      seen = await Promise.race([probe, timeout])
+    } catch {
+      return { ok: false, reason: 'not-found' }
+    }
+    if (seen === 'timeout') return { ok: false, reason: 'timeout' }
+    if (!Array.isArray(seen) || seen.length !== 2 || seen[0] !== false || seen[1] !== false) return { ok: false, reason: 'leak' }
+  }
+  return { ok: true }
+}
+
+/** Dùng trong test thủ công / chẩn đoán: session mặc định có đúng scheme đã đăng ký chưa. */
+export function pluginSchemeHandled(): boolean {
+  return session.defaultSession.protocol.isProtocolHandled(PLUGIN_SCHEME)
+}

@@ -1,0 +1,16 @@
+{
+  "apiVersion": 2,
+  "id": "hello-world",
+  "name": "Hello World",
+  "version": "2.0.0",
+  "description": "Sample plugin: a tab that follows the app's theme and language, keeps a counter in the vault, copies text and shows a toast. Needs no permissions.",
+  "author": "xShiroeNguyenx",
+  "category": "utilities",
+  "tags": ["Sample"],
+  "icon": "icon.svg",
+  "permissions": [],
+  "contributes": {
+    "tabs": [{ "id": "main", "title": "Hello World", "titles": { "vi": "Xin chào", "ja": "こんにちは" }, "entry": "index.html" }],
+    "commands": [{ "id": "hello-world.say", "title": "Hello World: say hello", "titles": { "vi": "Hello World: chào", "ja": "Hello World: あいさつ" } }]
+  }
+}

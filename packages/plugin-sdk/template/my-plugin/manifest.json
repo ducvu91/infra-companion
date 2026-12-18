@@ -1,0 +1,16 @@
+{
+  "apiVersion": 2,
+  "id": "my-plugin",
+  "name": "My plugin",
+  "version": "0.1.0",
+  "description": "What it does, in one or two sentences. Users read this before they install it.",
+  "author": "Your name",
+  "category": "tools",
+  "tags": ["Starter"],
+  "icon": "🧩",
+  "permissions": [],
+  "contributes": {
+    "tabs": [{ "id": "main", "title": "My plugin", "entry": "index.html" }],
+    "commands": [{ "id": "my-plugin.hello", "title": "My plugin: say hello" }]
+  }
+}

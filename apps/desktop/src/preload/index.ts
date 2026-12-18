@@ -21,6 +21,11 @@ import {
   type KeyImportInput,
   type LogTailEvent,
   type ContributedCommandDto,
+  type PluginV2EventEnvelope,
+  type PluginV2NotifyDto,
+  type PluginV2OpenChatDto,
+  type PluginV2PickHostQuestion,
+  type PluginsV2OverviewDto,
   type LdRuntimeProgressDto,
   type LdServiceDto,
   type LdSiteEventDto,
@@ -628,6 +633,24 @@ const api: InfraApi = {
   marketplace: {
     list: () => ipcRenderer.invoke(IPC.MARKETPLACE_LIST),
     install: (id) => ipcRenderer.invoke(IPC.MARKETPLACE_INSTALL, id)
+  },
+  pluginsV2: {
+    overview: () => ipcRenderer.invoke(IPC.PLUGINS_V2_OVERVIEW),
+    rescan: () => ipcRenderer.invoke(IPC.PLUGINS_V2_RESCAN),
+    setEnabled: (id, enabled) => ipcRenderer.invoke(IPC.PLUGINS_V2_SET_ENABLED, id, enabled),
+    setFavorite: (id, favorite) => ipcRenderer.invoke(IPC.PLUGINS_V2_SET_FAVORITE, id, favorite),
+    consentRequest: (id) => ipcRenderer.invoke(IPC.PLUGINS_V2_CONSENT_REQUEST, id),
+    grantConsent: (id, token) => ipcRenderer.invoke(IPC.PLUGINS_V2_GRANT_CONSENT, id, token),
+    remove: (id) => ipcRenderer.invoke(IPC.PLUGINS_V2_REMOVE, id),
+    openFolder: (id) => ipcRenderer.send(IPC.PLUGINS_V2_OPEN_FOLDER, id),
+    call: (pluginId, message, focused) => ipcRenderer.invoke(IPC.PLUGINS_V2_CALL, pluginId, message, focused),
+    verifyFrame: (pluginId) => ipcRenderer.invoke(IPC.PLUGINS_V2_VERIFY_FRAME, pluginId),
+    frameGone: (pluginId) => ipcRenderer.send(IPC.PLUGINS_V2_FRAME_GONE, pluginId),
+    onEvent: (cb) => subscribe<PluginV2EventEnvelope>(IPC.PLUGINS_V2_EVENT, cb),
+    onChanged: (cb) => subscribe<PluginsV2OverviewDto>(IPC.PLUGINS_V2_CHANGED, cb),
+    onPickHost: (cb) => subscribe<PluginV2PickHostQuestion>(IPC.PLUGINS_V2_PICK_HOST, cb),
+    onNotify: (cb) => subscribe<PluginV2NotifyDto>(IPC.PLUGINS_V2_NOTIFY, cb),
+    onOpenChat: (cb) => subscribe<PluginV2OpenChatDto>(IPC.PLUGINS_V2_OPEN_CHAT, cb)
   }
 }
 

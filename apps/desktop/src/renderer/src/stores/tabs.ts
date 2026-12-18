@@ -112,11 +112,20 @@ export const TOOL_TAB_KINDS = [
    * gồm diff của patch, danh sách file, khối lệnh kèm kết quả. Một diff trong cột 400px thì
    * không đọc nổi, mà hộp duyệt lệnh lại là chỗ phải đọc HẾT trước khi bấm.
    */
-  'codex'
+  'codex',
+  /**
+   * Plugin Center — thay cho popup Plugins cũ: lưới thẻ plugin + nhật ký + hộp cho phép cần bề ngang
+   * của trang, và người viết plugin hay mở nó cạnh tab plugin đang thử.
+   */
+  'plugins'
 ] as const
 export type ToolTabKind = (typeof TOOL_TAB_KINDS)[number]
 
-export type TabKind = 'terminal' | 'sftp' | 'vnc' | ToolTabKind
+/**
+ * `plugin`: một trang của plugin v2 (iframe sandbox). Khác tab công cụ: mỗi tab của mỗi plugin là
+ * một tab riêng, và iframe KHÔNG nằm trong cây tab (xem `PluginFrameLayer`).
+ */
+export type TabKind = 'terminal' | 'sftp' | 'vnc' | 'plugin' | ToolTabKind
 
 export interface AppTab {
   id: string
@@ -137,6 +146,9 @@ export interface AppTab {
   vncToken?: string
   vncTitle?: string
   vncHostId?: string
+  /** plugin: id plugin + id tab trong `contributes.tabs` của nó. */
+  pluginId?: string
+  pluginTabId?: string
 }
 
 /** Một tab trong workspace đã lưu (chỉ spec để mở lại, không có session sống). */
@@ -196,6 +208,10 @@ interface TabsState {
   openLocaldevTab: () => void
   /** Mở (hoặc focus) 1 tab công cụ — Tunnels / Tiến trình / Services / AI chẩn đoán… */
   openToolTab: (kind: ToolTabKind) => void
+  /** Mở (hoặc focus) một trang của plugin v2. Mỗi trang của mỗi plugin nhiều nhất 1 tab. */
+  openPluginTab: (pluginId: string, pluginTabId: string) => void
+  /** Plugin bị tắt / gỡ / không còn hợp lệ: đóng mọi tab của nó (iframe gỡ theo). */
+  closePluginTabs: (pluginId: string) => void
   /** Mở terminal tại thư mục 1 site local dev, có php/wp sẵn trong PATH. */
   openSiteShell: (siteId: string) => Promise<void>
   /** Mở thêm pane trong tab đang active (split). opener tạo phiên. */
@@ -428,6 +444,19 @@ export const useTabsStore = create<TabsState>((set, get) => ({
     })
   },
 
+  openPluginTab: (pluginId, pluginTabId) => {
+    set((state) => {
+      const existing = state.tabs.find((t) => t.kind === 'plugin' && t.pluginId === pluginId && t.pluginTabId === pluginTabId)
+      if (existing) return { activeId: existing.id }
+      const tab: AppTab = { id: newTabId(), kind: 'plugin', panes: [], activePaneId: null, broadcast: false, pluginId, pluginTabId }
+      return { tabs: [...state.tabs, tab], activeId: tab.id }
+    })
+  },
+
+  closePluginTabs: (pluginId) => {
+    for (const tab of get().tabs) if (tab.kind === 'plugin' && tab.pluginId === pluginId) get().closeTab(tab.id)
+  },
+
   openMonitorTab: () => get().openToolTab('monitor'),
   openCompareTab: () => get().openToolTab('compare'),
 
@@ -490,6 +519,7 @@ export const useTabsStore = create<TabsState>((set, get) => ({
       }
     }
     // kind 'monitor'/'compare'/'localdev': không có phiên nào để dọn — chỉ gỡ tab.
+    // kind 'plugin': iframe nằm ở PluginFrameLayer, gỡ tab là lớp đó gỡ iframe + báo main dừng lệnh của nó.
     // ⚠️ 'localdev': TUYỆT ĐỐI KHÔNG stop service ở đây. Stack local sống trong main process
     // và phải sống lâu hơn tab (đóng tab ≠ tắt web server đang chạy). Muốn dừng thì dùng
     // nút Dừng trong tab, hoặc lệnh palette "Dừng mọi service local".

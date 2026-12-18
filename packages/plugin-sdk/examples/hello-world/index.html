@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hello World</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="page">
+      <h1 id="title"></h1>
+      <p id="intro" class="muted"></p>
+
+      <section class="card">
+        <h2 id="info-title"></h2>
+        <dl id="info"></dl>
+      </section>
+
+      <section class="card">
+        <h2 id="counter-title"></h2>
+        <p><span id="counter" class="counter">0</span> <span id="counter-hint" class="muted"></span></p>
+        <div class="row">
+          <button id="count" class="primary" type="button"></button>
+          <button id="reset" type="button"></button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 id="actions-title"></h2>
+        <div class="row">
+          <button id="copy" type="button"></button>
+          <button id="notify" type="button"></button>
+        </div>
+        <p id="status" class="muted" role="status"></p>
+      </section>
+
+      <section class="card">
+        <h2 id="theme-title"></h2>
+        <div id="swatches" class="swatches"></div>
+      </section>
+    </main>
+
+    <!-- No inline scripts: the page's CSP only runs .js files from this package. -->
+    <script src="infra-plugin.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>
