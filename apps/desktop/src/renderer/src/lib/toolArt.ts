@@ -72,7 +72,6 @@ export const TOOL_ART: Readonly<Record<string, { art?: string; tone: Tone }>> = 
   processes: { art: artProcesses, tone: 'violet' },
   services: { art: artServices, tone: 'violet' },
   'disk-usage': { art: artDiskUsage, tone: 'blue' },
-  'log-report': { tone: 'violet' },
   cron: { art: artCron, tone: 'pink' },
   replication: { art: artReplication, tone: 'blue' },
   compare: { art: artCompare, tone: 'amber' },

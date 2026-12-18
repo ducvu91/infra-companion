@@ -63,6 +63,7 @@ const INTERRUPTED = 'Not run: the turn was interrupted before this call ran.'
 export function userContent(message: Extract<AiChatMessageDto, { role: 'user' }>): string {
   const ctx = message.context
   let out = message.text
+  // Cuộc trò chuyện đã lưu từ bản trước có thể mở đầu bằng một báo cáo log: hỏi tiếp vẫn phải gửi nó
   if (ctx?.logReport) {
     const of = ctx.hostLabel ? ` of host "${ctx.hostLabel}"` : ''
     out +=

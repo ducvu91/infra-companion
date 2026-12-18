@@ -353,6 +353,9 @@ publisher side. It is one file, Node 20+, no dependencies.
 # once: keys + where your files will be served (an existing public repo with at least one commit)
 node infra-publish.mjs init --name "Your name" --dist-repo you/plugins-dist
 
+# once: back the keys up automatically after every change (USB drive, synced folder…)
+node infra-publish.mjs backup --dir /path/to/backup-folder
+
 # each release: pack a BUILT plugin folder and re-sign the catalog
 node infra-publish.mjs pack dist/my-plugin --access public
 
@@ -363,9 +366,34 @@ node infra-publish.mjs link
 The tool prints the `gh release` commands to upload the files; nothing is published until you run them.
 
 **Keys live outside your repository**, in `~/.infra-publisher` (or `INFRA_PUBLISHER_DIR`):
-`signing-key.pem`, `master.key`, `content-keys/`. Back the folder up. Losing `signing-key.pem` means
+`signing-key.pem`, `master.key`, `content-keys/`, `publisher.json`. Losing `signing-key.pem` means
 every user has to add your source again; losing `master.key` means every activation code has to be
 issued again. Never commit it.
+
+### Backups
+
+Every command that changes the folder (`init`, `pack`, `catalog`, `license issue`, `license revoke`,
+`github`) changes something you would lose with it: a new content key, a new licence. So back it up
+after **every** such command, not once.
+
+- `backup --dir <folder>` remembers the folder (in `publisher.json`) and takes the first copy. From
+  then on each of those commands copies the whole publisher folder to
+  `<folder>/infra-publisher-<UTC time>/` (on macOS / Linux readable by you only; Windows applies
+  the folder's own permissions) and prints the path. The newest 20 copies are kept; the tool only
+  deletes its own `infra-publisher-<time>` folders, nothing else in there.
+- `backup` takes a copy now. `backup --off` stops the automatic copies. `INFRA_PUBLISHER_BACKUP=<folder>`
+  overrides the remembered folder.
+- The folder must be outside the publisher folder and outside every git repository: the tool refuses
+  both, because these are secret keys. If the folder is missing (drive unplugged), the command still
+  completes and prints a loud `WARNING: backup FAILED`; run `backup` once the drive is back.
+- Without a backup folder, every such command ends with a one-line reminder.
+- **Restore** by copying the newest `infra-publisher-<time>` folder back to `~/.infra-publisher`. An
+  older copy works too, but loses what came after it: activation codes issued later drop out of the
+  catalog (their holders cannot install or update until you issue new codes), **codes revoked later
+  are no longer revoked** (revoke them again right away), and plugins packed later must be packed
+  again under a new version.
+  Catalogs signed from an older copy are still accepted by the app: the catalog `sequence` follows
+  the clock (Unix seconds), so it does not go back with `publisher.json`.
 
 ### Restricted plugins
 

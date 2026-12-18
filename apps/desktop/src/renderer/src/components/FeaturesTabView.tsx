@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { PluginV2Dto } from '@infra/shared'
 import { TOOLS, TOOL_CATEGORIES, openTool, splitMenuLabel, toolKey, type ToolCategory } from '../lib/toolCatalog'
 import { TOOL_ART, artFeatures, artFeaturesBanner } from '../lib/toolArt'
 import { useLocaldevStore } from '../stores/localdev'
+import { pluginText, pluginsWithPages, usePluginsV2Store } from '../stores/pluginsV2'
+import { useSettingsStore } from '../stores/settings'
 import { useTabsStore } from '../stores/tabs'
 import { CategoryGlyph, SearchIcon } from './icons'
+import { PluginIcon } from './plugins/PluginIcon'
 import { toneStyle } from './surface'
 import { useT, type I18nKey } from '../i18n'
 
@@ -32,11 +36,15 @@ const CATEGORY_DESC: Record<ToolCategory, I18nKey> = {
 
 const FOLDED_KEY = 'infra.features.folded'
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform)
+/** Nhóm "Plugin" không nằm trong danh mục công cụ (nội dung là plugin user đã cài) nhưng gập/mở như mọi nhóm. */
+const PLUGINS_SECTION = 'plugins'
+type SectionId = ToolCategory | typeof PLUGINS_SECTION
+const NO_PLUGINS: readonly PluginV2Dto[] = []
 
-function readFolded(): ToolCategory[] {
+function readFolded(): SectionId[] {
   try {
     const raw = JSON.parse(localStorage.getItem(FOLDED_KEY) || '[]') as unknown
-    return Array.isArray(raw) ? raw.filter((v): v is ToolCategory => TOOL_CATEGORIES.some((c) => c.id === v)) : []
+    return Array.isArray(raw) ? raw.filter((v): v is SectionId => v === PLUGINS_SECTION || TOOL_CATEGORIES.some((c) => c.id === v)) : []
   } catch {
     return []
   }
@@ -68,16 +76,21 @@ function FoldChevron({ open }: { open: boolean }) {
   )
 }
 
-/** Một thẻ công cụ. `id` = khoá trong `TOOL_ART` (toolKey, hoặc `localdev`). */
+/**
+ * Một thẻ công cụ. `id` = khoá trong `TOOL_ART` (toolKey, hoặc `localdev`; thẻ plugin dùng `plugins`
+ * để cùng màu với Plugin Center). `visual` thay cho hình/emoji (vd icon riêng của plugin).
+ */
 function FeatureCard({
   id,
   icon,
+  visual,
   name,
   desc,
   onClick
 }: {
   readonly id: string
   readonly icon: string
+  readonly visual?: ReactNode
   readonly name: string
   readonly desc: string
   readonly onClick: () => void
@@ -92,14 +105,14 @@ function FeatureCard({
       className="ui-feature group border-edge bg-panel hover:border-accent/60 hover:bg-hover flex w-full min-w-0 items-center gap-3 rounded-md border px-3 py-2.5 text-left"
     >
       <span className="ui-feature-icon flex size-10 shrink-0 items-center justify-center">
-        {look?.art ? (
+        {visual ?? (look?.art ? (
           <>
             <img src={look.art} alt="" width={40} height={40} className="ui-neon-only size-10" draggable={false} />
             <span className="ui-classic-only text-xl leading-none">{icon}</span>
           </>
         ) : (
           <span className="text-xl leading-none">{icon}</span>
-        )}
+        ))}
       </span>
       <span className="min-w-0 flex-1">
         <span className="text-content block truncate text-[13px] font-semibold">{name}</span>
@@ -116,8 +129,13 @@ export function FeaturesTabView({ active }: { active: boolean }) {
   const t = useT()
   const openLocaldevTab = useTabsStore((s) => s.openLocaldevTab)
   const localdevEnabled = useLocaldevStore((s) => s.enabled)
+  const lang = useSettingsStore((s) => s.language)
+  // Theo store: bật / tắt / gỡ / cài plugin (kể cả từ main qua onChanged) là nhóm Plugin đổi theo
+  const overview = usePluginsV2Store((s) => s.overview)
+  const installed = overview?.plugins ?? NO_PLUGINS
+  const withPages = useMemo(() => pluginsWithPages(installed), [installed])
   const [query, setQuery] = useState('')
-  const [folded, setFolded] = useState<ToolCategory[]>(readFolded)
+  const [folded, setFolded] = useState<SectionId[]>(readFolded)
   const searchRef = useRef<HTMLInputElement>(null)
 
   // Ctrl+K (⌘K) nhảy vào ô tìm — chỉ khi tab này đang hiện, để không giành phím của terminal
@@ -134,7 +152,7 @@ export function FeaturesTabView({ active }: { active: boolean }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [active])
 
-  const toggleFold = (id: ToolCategory): void => {
+  const toggleFold = (id: SectionId): void => {
     setFolded((cur) => {
       const next = cur.includes(id) ? cur.filter((c) => c !== id) : [...cur, id]
       try {
@@ -163,8 +181,65 @@ export function FeaturesTabView({ active }: { active: boolean }) {
   const showLocaldev = localdevEnabled && matches(localdevName.name, t('features.dLocaldev'))
   // Local dev không nằm trong danh mục (chỉ có khi đã bật ở Cài đặt) nhưng vẫn phải tìm thấy
   // được ở đây → tính vào số mục của nhóm nó thuộc về
-  const extra = (id: ToolCategory): number => (id === 'app' && showLocaldev ? 1 : 0)
-  const shown = groups.filter((g) => g.tools.length + extra(g.category.id) > 0)
+  const sections: { id: SectionId; title: string; desc: string; count: number; cards: ReactNode[] }[] = groups.map(({ category, tools }) => ({
+    id: category.id,
+    title: t(category.titleKey),
+    desc: t(CATEGORY_DESC[category.id]),
+    count: tools.length + (category.id === 'app' && showLocaldev ? 1 : 0),
+    cards: [
+      ...tools.map((tool) => {
+        const { icon, name } = splitMenuLabel(t(tool.menuKey))
+        return <FeatureCard key={tool.id} id={toolKey(tool)} icon={icon} name={name} desc={t(tool.descKey)} onClick={() => openTool(tool)} />
+      }),
+      ...(category.id === 'app' && showLocaldev
+        ? [<FeatureCard key="localdev" id="localdev" icon={localdevName.icon} name={localdevName.name} desc={t('features.dLocaldev')} onClick={() => openLocaldevTab()} />]
+        : [])
+    ]
+  }))
+
+  // Nhóm Plugin: mỗi plugin đang chạy có trang là một thẻ, bấm mở trang đầu tiên của nó. Ô tìm khớp
+  // cả tên các trang, nhãn và tác giả. Chưa có plugin nào thì một thẻ dẫn tới Plugin Center.
+  const pluginCards = withPages.flatMap((p) => {
+    const first = p.tabs[0]!
+    const pages = p.tabs.map((page) => pluginText(page, lang))
+    const desc = p.description?.trim() || t('features.pluginOpen', { page: pages[0]! })
+    if (searching && ![p.name, desc, ...pages, ...p.tags, p.author ?? ''].some((s) => s.toLowerCase().includes(needle))) return []
+    return [
+      <FeatureCard
+        key={`plugin:${p.id}`}
+        id="plugins"
+        icon="🧩"
+        visual={
+          // Cỡ theo thẻ công cụ bên cạnh: Neon dùng hình 40px, Tối/Sáng dùng emoji cỡ chữ (icon to bằng cả ô thì nặng hơn hẳn)
+          <>
+            <span className="ui-neon-only flex">
+              <PluginIcon plugin={p} size={40} />
+            </span>
+            <span className="ui-classic-only flex">
+              <PluginIcon plugin={p} size={26} />
+            </span>
+          </>
+        }
+        name={p.name}
+        desc={desc}
+        onClick={() => useTabsStore.getState().openPluginTab(p.id, first.id)}
+      />
+    ]
+  })
+  const pluginSection: (typeof sections)[number] = { id: PLUGINS_SECTION, title: t('features.catPlugins'), desc: t('features.catPluginsDesc'), count: pluginCards.length, cards: pluginCards }
+  // Chưa nạp xong danh sách plugin thì chưa nói "chưa cài plugin nào"
+  if (withPages.length === 0 && overview) {
+    const none = installed.length === 0
+    const name = t(none ? 'features.pluginsFind' : 'features.pluginsManage')
+    const desc = t(none ? 'features.pluginsFindDesc' : 'features.pluginsManageDesc')
+    if (matches(name, desc)) {
+      pluginSection.cards = [
+        <FeatureCard key="plugins-empty" id="plugins" icon="🧩" name={name} desc={desc} onClick={() => usePluginsV2Store.getState().openCenter(none ? 'market' : 'installed')} />
+      ]
+    }
+  }
+  sections.push(pluginSection)
+  const shown = sections.filter((s) => s.cards.length > 0)
 
   return (
     <div className={`ui-features bg-app absolute inset-0 flex flex-col ${active ? '' : 'hidden'}`}>
@@ -207,42 +282,32 @@ export function FeaturesTabView({ active }: { active: boolean }) {
           {shown.length === 0 ? (
             <p className="text-subtle py-10 text-center text-xs">{t('features.noMatch')}</p>
           ) : (
-            shown.map(({ category, tools }) => {
+            shown.map((section) => {
               // Đang tìm thì mở hết: kết quả nằm trong nhóm đã gập là kết quả không ai thấy
-              const open = searching || !folded.includes(category.id)
+              const open = searching || !folded.includes(section.id)
               return (
-                <section key={category.id} className="mt-4 first:mt-0">
+                <section key={section.id} className="mt-4 first:mt-0">
                   <button
                     type="button"
                     aria-expanded={open}
                     disabled={searching}
-                    onClick={() => toggleFold(category.id)}
+                    onClick={() => toggleFold(section.id)}
                     title={searching ? undefined : t(open ? 'features.fold' : 'features.unfold')}
                     className="ui-features-cat border-edge flex w-full min-w-0 items-center gap-3 border-b pb-2 text-left enabled:cursor-pointer"
                   >
                     <span className="ui-features-cat-icon text-accent">
-                      <CategoryGlyph id={category.id} size={20} />
+                      <CategoryGlyph id={section.id} size={20} />
                     </span>
-                    <span className="ui-features-cat-title text-content shrink-0 text-sm font-semibold">{t(category.titleKey)}</span>
-                    <span className="text-subtle min-w-0 flex-1 truncate text-xs">{t(CATEGORY_DESC[category.id])}</span>
-                    <span className="text-subtle shrink-0 text-[11px] tabular-nums">{tools.length + extra(category.id)}</span>
+                    <span className="ui-features-cat-title text-content shrink-0 text-sm font-semibold">{section.title}</span>
+                    <span className="text-subtle min-w-0 flex-1 truncate text-xs">{section.desc}</span>
+                    <span className="text-subtle shrink-0 text-[11px] tabular-nums">{section.count}</span>
                     {!searching && (
                       <span className="text-subtle">
                         <FoldChevron open={open} />
                       </span>
                     )}
                   </button>
-                  {open && (
-                    <div className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-                      {tools.map((tool) => {
-                        const { icon, name } = splitMenuLabel(t(tool.menuKey))
-                        return <FeatureCard key={tool.id} id={toolKey(tool)} icon={icon} name={name} desc={t(tool.descKey)} onClick={() => openTool(tool)} />
-                      })}
-                      {category.id === 'app' && showLocaldev && (
-                        <FeatureCard id="localdev" icon={localdevName.icon} name={localdevName.name} desc={t('features.dLocaldev')} onClick={() => openLocaldevTab()} />
-                      )}
-                    </div>
-                  )}
+                  {open && <div className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">{section.cards}</div>}
                 </section>
               )
             })

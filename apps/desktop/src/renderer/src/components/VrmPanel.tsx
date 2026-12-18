@@ -87,7 +87,6 @@ import { VrmConfettiBurst, VrmZzz } from './VrmCompanionFx'
 import { VrmMiniFrame } from './VrmMiniFrame'
 import { useVrmRest } from '../lib/useVrmRest'
 import { useVrmMini } from '../lib/useVrmMini'
-import { useLogReportStore } from '../stores/logReport'
 import { useEventsStore } from '../stores/events'
 import { useUiStore } from '../stores/ui'
 import { useToastsStore } from '../stores/toasts'
@@ -500,7 +499,7 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
         text: bubbleText(ev.kind, ev.title),
         severity: ev.severity,
         tone: ev.kind === 'recover' ? 'success' : undefined,
-        // Nút CHỈ mở công cụ liên quan (Monitoring, Phân tích log…), không làm gì khác
+        // Nút CHỈ mở công cụ liên quan (Monitoring, URL…), không làm gì khác
         actions: eventActions(ev)
       })
     })
@@ -1591,8 +1590,6 @@ function VrmStageShell({
       out.push({
         label: a.tryIt ? t('vrmChat.tryTool') : t('vrmChat.openTool', { name }),
         onClick: () => {
-          // Phân tích log mở sẵn ở đúng host của cảnh báo; công cụ khác chỉ mở
-          if (tool.id === 'log-report' && a.hostId) useLogReportStore.getState().setHost(a.hostId)
           openTool(tool)
           onBubbleClose()
         }

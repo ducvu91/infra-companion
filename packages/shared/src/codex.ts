@@ -243,7 +243,7 @@ export type CodexLoginEventDto =
 /** Trần item renderer giữ — agent `cat` một file lớn thì item có thể rất nhiều. */
 export const CODEX_ITEMS_CAP = 400
 
-// ── Kết quả các lời gọi (never-throw, khuôn LOG_TAIL_START) ──────────────────
+// ── Kết quả các lời gọi (never-throw, khuôn `startLogStream`) ────────────────
 
 export type CodexStartResultDto =
   | { readonly ok: true; readonly sessionId: string; readonly state: CodexSessionStateDto }

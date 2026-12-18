@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
   groupChain,
@@ -17,12 +17,14 @@ import { useWatcherStore } from '../stores/watcher'
 import { HostTagChips } from './HostTags'
 import { HostGlyph } from './icons'
 import { ServerStack } from './ServerStack'
+import { MODAL_LAYER_ID } from './ui'
 
 const OPEN_TERMINAL_KEY = 'infra.hostPicker.openTerminal'
 const MAX_W = 640
 /** Hẹp hơn mức này thì bỏ cột nhóm và nhãn trên dòng: ô tìm vẫn khớp tên nhóm. */
 const COMPACT_W = 560
 const DEFAULT_PORT: Partial<Record<HostDto['protocol'], number>> = { ssh: 22, telnet: 23, vnc: 5900, rdp: 3389 }
+const NO_BADGES: ReadonlyMap<string, string> = new Map()
 
 interface Placement {
   left: number
@@ -32,6 +34,41 @@ interface Placement {
   tailX: number
   below: boolean
   edge: number
+}
+
+/** Phần chung của hai kiểu hộp (neo vào nút / giữa cửa sổ). */
+interface HostPickerProps {
+  readonly title: string
+  readonly subtitle: string
+  /** Máy không chọn được, kèm nhãn nói vì sao (vd "Đã thêm"). */
+  readonly marks: ReadonlyMap<string, string>
+  readonly confirmLabel: string
+  /** Nhãn nút chính khi ô "mở luôn terminal" đang tích. */
+  readonly confirmOpenLabel?: string
+  readonly openTerminalOption?: boolean
+  readonly onPick: (host: HostDto, openTerminal: boolean) => void
+  readonly onClose: () => void
+}
+
+/** Thêm cho hộp giữa cửa sổ (hộp chọn host do plugin hỏi). */
+interface HostPickerDialogExtras {
+  /**
+   * Chỉ những máy này hiện ra và được đếm (vd plugin chỉ nhắm được host SSH). Truyền hàm ổn định
+   * (khai ở module), không tạo mới mỗi lần render.
+   */
+  readonly allow?: (host: HostDto) => boolean
+  /** Dòng tô sẵn lúc mở (vd host plugin gợi ý). */
+  readonly initialId?: string | null
+  /** Nhãn nhấn mạnh thêm trên dòng (vd "Gợi ý"), không khoá dòng như `marks`. */
+  readonly badges?: ReadonlyMap<string, string>
+  /** Icon đầu hộp thay cho chồng server (vd icon của plugin đang hỏi). */
+  readonly headIcon?: ReactNode
+  /** Khối nằm giữa đầu hộp và tab (vd câu hỏi của plugin). */
+  readonly notice?: ReactNode
+  /** Dòng chữ nhỏ ở đáy hộp, cạnh hai nút. */
+  readonly footnote?: ReactNode
+  /** Câu khi không có máy nào chọn được, thay cho "Chưa có server nào". */
+  readonly emptyText?: string
 }
 
 /**
@@ -45,46 +82,10 @@ interface Placement {
  * Không phải modal: không phủ nền, bấm ra ngoài là đóng, Esc đóng và trả focus về nút. Bàn phím:
  * focus nằm ở ô tìm, ↑/↓ đổi dòng, Enter chọn; nhấp đúp một dòng cũng chọn luôn.
  */
-export function HostPickerPopover({
-  anchorRef,
-  title,
-  subtitle,
-  marks,
-  confirmLabel,
-  confirmOpenLabel,
-  openTerminalOption = false,
-  onPick,
-  onClose
-}: {
-  readonly anchorRef: RefObject<HTMLElement | null>
-  readonly title: string
-  readonly subtitle: string
-  /** Máy không chọn được, kèm nhãn nói vì sao (vd "Đã thêm"). */
-  readonly marks: ReadonlyMap<string, string>
-  readonly confirmLabel: string
-  /** Nhãn nút chính khi ô "mở luôn terminal" đang tích. */
-  readonly confirmOpenLabel?: string
-  readonly openTerminalOption?: boolean
-  readonly onPick: (host: HostDto, openTerminal: boolean) => void
-  readonly onClose: () => void
-}) {
-  const t = useT()
-  const hosts = useDataStore((s) => s.hosts)
-  const groups = useDataStore((s) => s.groups)
-  const favIds = useFavoritesStore((s) => s.ids)
-  const toggleFav = useFavoritesStore((s) => s.toggle)
-  const watch = useWatcherStore((s) => s.statuses)
-
-  const [tab, setTab] = useState<HostPickerTab>('all')
-  const [groupKey, setGroupKey] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
-  const [activeId, setActiveId] = useState<string | null>(null)
-  const [openTerminal, setOpenTerminal] = useState(() => localStorage.getItem(OPEN_TERMINAL_KEY) === '1')
+export function HostPickerPopover({ anchorRef, ...props }: HostPickerProps & { readonly anchorRef: RefObject<HTMLElement | null> }) {
+  const { onClose } = props
   const [place, setPlace] = useState<Placement | null>(null)
-
   const boxRef = useRef<HTMLDivElement | null>(null)
-  const listRef = useRef<HTMLDivElement | null>(null)
-  const searchRef = useRef<HTMLInputElement | null>(null)
 
   // Đặt hộp: mặc định mở LÊN trên nút (nút "+" nằm sát đáy khung chat), mũi nhọn chỉ đúng nút
   useLayoutEffect(() => {
@@ -135,6 +136,126 @@ export function HostPickerPopover({
     return () => anchor?.focus({ preventScroll: true })
   }, [anchorRef])
 
+  if (!place) return null
+  return createPortal(
+    <HostPickerBox
+      {...props}
+      boxRef={boxRef}
+      width={place.width}
+      maxH={place.maxH}
+      className="fixed z-[90]"
+      below={place.below}
+      tailX={place.tailX}
+      position={place.below ? { left: place.left, top: place.edge } : { left: place.left, bottom: place.edge }}
+    />,
+    document.body
+  )
+}
+
+/** Cỡ hộp giữa cửa sổ: rộng như hộp neo, chừa lề để vẫn thấy đây là hộp nổi trên app. */
+function dialogSize(): { width: number; maxH: number } {
+  return { width: Math.min(MAX_W, window.innerWidth - 32), maxH: Math.max(240, Math.min(600, window.innerHeight - 48)) }
+}
+
+/**
+ * Cùng hộp "Chọn server", nhưng nằm GIỮA cửa sổ, phủ nền như một hộp thoại: dành cho câu hỏi không
+ * đến từ một nút nào của app (vd plugin gọi `hosts.pick`).
+ *
+ * Khác hộp neo: bấm ra ngoài KHÔNG đóng (bấm hụt không được thành câu trả lời "không"), chỉ Esc /
+ * nút Huỷ / × mới đóng. Esc được bắt ở pha capture của `window` để luôn tới hộp này trước các
+ * `Modal` đang mở bên dưới (chúng cũng nghe Esc ở `window`), kể cả khi focus đã rời ô tìm.
+ */
+export function HostPickerDialog(props: HostPickerProps & HostPickerDialogExtras) {
+  const { onClose } = props
+  const [size, setSize] = useState(dialogSize)
+  const [layer] = useState(() => document.getElementById(MODAL_LAYER_ID))
+  const boxRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const onResize = (): void => setSize(dialogSize())
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.isComposing) return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose])
+
+  const node = (
+    <div
+      className={`${layer ? 'absolute' : 'fixed'} inset-0 z-50 flex items-center justify-center bg-black/60 p-4`}
+      // Bấm nền không đóng và không lấy mất focus của ô tìm (↑/↓/Enter vẫn chạy tiếp)
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) e.preventDefault()
+      }}
+    >
+      <HostPickerBox {...props} boxRef={boxRef} width={size.width} maxH={size.maxH} className="relative" modal />
+    </div>
+  )
+  return createPortal(node, layer ?? document.body)
+}
+
+/** Thân hộp: đầu, tab + ô tìm, cột nhóm + danh sách, đáy. Hai kiểu hộp chỉ khác chỗ đặt. */
+function HostPickerBox({
+  title,
+  subtitle,
+  marks,
+  confirmLabel,
+  confirmOpenLabel,
+  openTerminalOption = false,
+  onPick,
+  onClose,
+  allow,
+  initialId = null,
+  badges = NO_BADGES,
+  headIcon,
+  notice,
+  footnote,
+  emptyText: emptyOverride,
+  boxRef,
+  width,
+  maxH,
+  className,
+  position,
+  below = false,
+  tailX,
+  modal = false
+}: HostPickerProps &
+  HostPickerDialogExtras & {
+    readonly boxRef: RefObject<HTMLDivElement | null>
+    readonly width: number
+    readonly maxH: number
+    readonly className: string
+    readonly position?: CSSProperties
+    readonly below?: boolean
+    /** Có thì vẽ mũi nhọn chỉ vào nút neo. */
+    readonly tailX?: number
+    readonly modal?: boolean
+  }) {
+  const t = useT()
+  const allHosts = useDataStore((s) => s.hosts)
+  const groups = useDataStore((s) => s.groups)
+  const favIds = useFavoritesStore((s) => s.ids)
+  const toggleFav = useFavoritesStore((s) => s.toggle)
+  const watch = useWatcherStore((s) => s.statuses)
+  const hosts = useMemo(() => (allow ? allHosts.filter(allow) : allHosts), [allHosts, allow])
+
+  const [tab, setTab] = useState<HostPickerTab>('all')
+  const [groupKey, setGroupKey] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [activeId, setActiveId] = useState<string | null>(initialId)
+  const [openTerminal, setOpenTerminal] = useState(() => localStorage.getItem(OPEN_TERMINAL_KEY) === '1')
+
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const searchRef = useRef<HTMLInputElement | null>(null)
+
   const view = useMemo(
     () => hostPickerView({ hosts, groups, favoriteIds: favIds, tab, groupKey, query }),
     [hosts, groups, favIds, tab, groupKey, query]
@@ -146,6 +267,7 @@ export function HostPickerPopover({
 
   // Giữ dòng đang chọn trong tầm nhìn — tự chỉnh scrollTop của danh sách, KHÔNG scrollIntoView:
   // hàm đó cuộn luôn cả các khung cha (kể cả khung overflow:hidden) và làm cả app trượt đi.
+  // Chạy cả khi đổi cỡ hộp (dòng chọn sẵn ở cuối danh sách dài phải hiện ra ngay lúc mở).
   useEffect(() => {
     const list = listRef.current
     const row = list?.querySelector<HTMLElement>(`[data-idx="${activeIndex}"]`)
@@ -154,11 +276,10 @@ export function HostPickerPopover({
     else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) {
       list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight + 4
     }
-    // place: lần render đầu chưa có hộp (chưa đo chỗ) nên phải chạy lại khi hộp hiện ra
-  }, [activeIndex, place])
+  }, [activeIndex, width, maxH])
 
   const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups])
-  const compact = (place?.width ?? MAX_W) < COMPACT_W
+  const compact = width < COMPACT_W
   const hasGroups = view.groupRows.some((r) => r.key !== HOST_PICKER_UNGROUPED)
   const showGroups = !compact && hasGroups
 
@@ -169,12 +290,12 @@ export function HostPickerPopover({
   }
 
   const emptyText = (): string => {
-    if (hosts.length === 0) return t('hostpick.empty')
+    if (hosts.length === 0) return emptyOverride ?? t('hostpick.empty')
     if (view.matched > 0) return t('hostpick.noMatchGroup')
     if (query.trim()) return t('hostpick.noMatch', { q: query.trim() })
     if (tab === 'recent') return t('hostpick.emptyRecent')
     if (tab === 'favorite') return t('hostpick.emptyFavorite')
-    return t('hostpick.empty')
+    return emptyOverride ?? t('hostpick.empty')
   }
 
   const tabs: { id: HostPickerTab; label: string; icon: string }[] = [
@@ -183,23 +304,22 @@ export function HostPickerPopover({
     { id: 'favorite', label: t('hostpick.tabFavorite'), icon: 'star' }
   ]
 
-  if (!place) return null
   const style: CSSProperties = {
-    left: place.left,
-    width: place.width,
-    maxHeight: place.maxH,
+    ...position,
+    width,
+    maxHeight: maxH,
     // Nhiều máy: cao cố định, gõ tìm / đổi nhóm không làm mép trên nhảy lên nhảy xuống
-    height: hosts.length > 6 ? Math.min(place.maxH, 560) : undefined,
-    ...(place.below ? { top: place.edge } : { bottom: place.edge })
+    height: hosts.length > 6 ? Math.min(maxH, modal ? 600 : 560) : undefined
   }
 
-  return createPortal(
+  return (
     <div
       ref={boxRef}
       role="dialog"
+      aria-modal={modal || undefined}
       aria-label={title}
-      className="hp-box ui-dialog bg-elevated border-edge-strong fixed z-[90] flex flex-col rounded-xl border shadow-2xl"
-      data-below={place.below || undefined}
+      className={`hp-box ui-dialog bg-elevated border-edge-strong ${className} flex flex-col rounded-xl border shadow-2xl`}
+      data-below={below || undefined}
       style={style}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
@@ -220,20 +340,24 @@ export function HostPickerPopover({
         }
       }}
     >
-      <span className="hp-tail" style={{ left: place.tailX }} aria-hidden="true" />
+      {tailX !== undefined && <span className="hp-tail" style={{ left: tailX }} aria-hidden="true" />}
 
       {/* Đầu hộp */}
       <div className="flex shrink-0 items-start gap-3 px-4 pt-3.5 pb-3">
         <span className="hp-head-icon" style={{ '--tone': 'var(--c-accent)' } as CSSProperties}>
-          <ServerStack live className="" size={34} />
-          <span className="ui-classic-only">
-            <HostGlyph color="var(--c-accent)" />
-          </span>
+          {headIcon ?? (
+            <>
+              <ServerStack live className="" size={34} />
+              <span className="ui-classic-only">
+                <HostGlyph color="var(--c-accent)" />
+              </span>
+            </>
+          )}
         </span>
         <span className="min-w-0 flex-1">
           <span className="text-content block text-[15px] leading-tight font-semibold">{title}</span>
           {/* Cửa sổ thấp: bỏ dòng mô tả, nhường chỗ cho danh sách */}
-          {(place?.maxH ?? 560) >= 460 && <span className="text-subtle mt-0.5 block text-[11px] leading-snug">{subtitle}</span>}
+          {maxH >= 460 && <span className="text-subtle mt-0.5 block text-[11px] leading-snug">{subtitle}</span>}
         </span>
         <button
           type="button"
@@ -245,6 +369,8 @@ export function HostPickerPopover({
           ×
         </button>
       </div>
+
+      {notice && <div className="shrink-0 px-4 pb-3">{notice}</div>}
 
       {/* Tab + ô tìm */}
       <div className="shrink-0 space-y-2.5 px-4 pb-3">
@@ -352,6 +478,7 @@ export function HostPickerPopover({
               const user = h.username ?? [...chain].reverse().find((g) => g.username)?.username ?? null
               const port = h.port !== DEFAULT_PORT[h.protocol] && h.protocol !== 'serial' ? `:${h.port}` : ''
               const mark = marks.get(h.id)
+              const badge = badges.get(h.id)
               const fav = favIds.includes(h.id)
               const st = watch[h.id]
               const on = i === activeIndex
@@ -399,6 +526,7 @@ export function HostPickerPopover({
                   {/* Nhãn: lý do khoá dòng đứng đầu và không bao giờ bị cắt; tên nhóm co lại trước */}
                   <span className="flex max-w-[52%] min-w-0 shrink-0 items-center justify-end gap-1 overflow-hidden">
                     {mark && <span className="hp-chip hp-chip-mark">{mark}</span>}
+                    {badge && <span className="hp-chip hp-chip-hint">{badge}</span>}
                     {/* Nhóm đã tên "Production" thì chip nhóm nói đủ, không nhắc lại phần kế thừa. Khung hẹp
                         không có chip nhóm nên luôn hiện, bản viết tắt. */}
                     <HostTagChips host={h} inherited={compact || leaf?.name.trim().toLowerCase() !== 'production'} short={compact} max={compact ? 1 : 2} />
@@ -449,7 +577,7 @@ export function HostPickerPopover({
             <span className="truncate">{t('hostpick.openTerminal')}</span>
           </label>
         )}
-        <span className="flex-1" />
+        {footnote ? <span className={`text-subtle min-w-0 flex-1 text-[11px] leading-snug ${compact ? 'basis-full' : ''}`}>{footnote}</span> : <span className="flex-1" />}
         <button type="button" onClick={onClose} className="ui-btn ui-btn-default border-edge-strong text-muted hover:bg-hover rounded-lg border px-4 py-1.5 text-sm font-medium">
           {t('common.cancel')}
         </button>
@@ -463,8 +591,7 @@ export function HostPickerPopover({
           <span aria-hidden="true">→</span>
         </button>
       </div>
-    </div>,
-    document.body
+    </div>
   )
 }
 

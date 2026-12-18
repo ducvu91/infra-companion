@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { PROMPT_ANSWER_TIMEOUT_MS, type PluginV2Permission } from '@infra/shared'
+import { useCallback, useEffect, useMemo } from 'react'
+import { PROMPT_ANSWER_TIMEOUT_MS, type HostDto, type PluginV2Permission } from '@infra/shared'
 import { useT, type I18nKey } from '../../i18n'
 import { useDataStore } from '../../stores/data'
 import { usePluginsV2Store } from '../../stores/pluginsV2'
 import { useToastsStore } from '../../stores/toasts'
+import { HostPickerDialog } from '../HostPickerPopover'
 import { Button, Modal } from '../ui'
+import { PluginIcon } from './PluginIcon'
 
 export const PERMISSION_META: Record<PluginV2Permission, { icon: string; label: I18nKey; desc: I18nKey }> = {
   'hosts.exec': { icon: '🖥️', label: 'pv2.perm.hostsExec', desc: 'pv2.permDesc.hostsExec' },
@@ -102,29 +104,26 @@ export function PluginConsentDialog() {
   )
 }
 
+/** Plugin chỉ nhắm được host SSH (lệnh của nó chạy qua SSH). Khai ở module: hộp chọn cần hàm ổn định. */
+const isSshHost = (h: HostDto): boolean => h.protocol === 'ssh'
+const NO_MARKS: ReadonlyMap<string, string> = new Map()
+
 /**
  * Plugin hỏi chọn host (`hosts.pick`). Chọn tức là cho plugin dùng host đó; lệnh vẫn đi qua chính
- * sách duyệt của main. Chỉ trả về id cho plugin, không bao giờ địa chỉ hay tài khoản.
+ * sách duyệt của main. Plugin chỉ nhận cái main đưa (id / nhãn / nhãn môi trường), không bao giờ
+ * địa chỉ hay tài khoản — còn hộp này là giao diện của app nên hiện đủ user@địa chỉ như hộp chọn
+ * server ở mọi chỗ khác.
+ *
+ * Dùng chung hộp "Chọn server" của app (tab Tất cả / Gần đây / Yêu thích, cột nhóm, ô tìm), đặt
+ * giữa cửa sổ vì câu hỏi không đến từ nút nào. Mỗi câu hỏi dựng lại hộp (`key`): câu sau trong hàng
+ * đợi bắt đầu sạch, chọn sẵn host plugin gợi ý.
  */
 export function PluginHostPickPrompt() {
   const t = useT()
   const queue = usePluginsV2Store((s) => s.pickQueue)
+  const plugins = usePluginsV2Store((s) => s.overview?.plugins)
   const hosts = useDataStore((s) => s.hosts)
-  const groups = useDataStore((s) => s.groups)
   const current = queue[0]
-  const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<string | null>(null)
-  const inputRef = useRef<HTMLInputElement | null>(null)
-
-  // Câu mới lên đầu hàng: chọn sẵn host plugin gợi ý (nếu có), xoá ô tìm
-  const requestId = current?.question.requestId ?? null
-  useEffect(() => {
-    setQuery('')
-    const suggested = current?.question.suggestedHostId ?? null
-    setSelected(suggested && hosts.some((h) => h.id === suggested && h.protocol === 'ssh') ? suggested : null)
-    inputRef.current?.focus()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- chỉ khi đổi câu hỏi
-  }, [requestId])
 
   // Main tự trả "không chọn" khi hết giờ: gỡ hộp trước lúc đó và nói cho user biết
   useEffect(() => {
@@ -141,74 +140,46 @@ export function PluginHostPickPrompt() {
     return () => clearTimeout(timer)
   }, [queue, t])
 
-  const groupName = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups])
-  const list = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return hosts
-      .filter((h) => h.protocol === 'ssh')
-      .filter((h) => !q || h.label.toLowerCase().includes(q) || (h.groupId && groupName.get(h.groupId)?.toLowerCase().includes(q)) || h.tags?.some((tag) => tag.toLowerCase().includes(q)))
-      .sort((a, b) => a.label.localeCompare(b.label))
-  }, [hosts, query, groupName])
+  const requestId = current?.question.requestId ?? null
+  const pluginId = current?.question.pluginId ?? null
+  const plugin = useMemo(() => (pluginId ? (plugins?.find((p) => p.id === pluginId) ?? null) : null), [plugins, pluginId])
+  // Host gợi ý chỉ được tô sẵn khi nó còn và đúng là host plugin chọn được
+  const suggestedId = current?.question.suggestedHostId ?? null
+  const suggested = suggestedId && hosts.some((h) => h.id === suggestedId && isSshHost(h)) ? suggestedId : null
+  const suggestedLabel = t('pv2.pick.suggested')
+  const badges = useMemo<ReadonlyMap<string, string>>(() => (suggested ? new Map([[suggested, suggestedLabel]]) : NO_MARKS), [suggested, suggestedLabel])
+  const answer = useCallback((hostId: string | null): void => {
+    if (requestId) usePluginsV2Store.getState().answerPick(requestId, hostId)
+  }, [requestId])
+  const decline = useCallback(() => answer(null), [answer])
 
   if (!current) return null
   const { question } = current
-  const answer = (hostId: string | null): void => usePluginsV2Store.getState().answerPick(question.requestId, hostId)
 
   return (
-    <Modal
+    <HostPickerDialog
+      key={question.requestId}
       title={t('pv2.pick.title', { name: question.pluginName })}
-      onClose={() => answer(null)}
-      closeOnBackdrop={false}
-      width="w-[480px] max-w-full"
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button onClick={() => answer(null)}>{t('common.cancel')}</Button>
-          <Button variant="primary" disabled={!selected} onClick={() => selected && answer(selected)}>
-            {t('pv2.pick.confirm')}
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-2 text-sm">
-        {/* Chữ do plugin soạn: hiện như văn bản thường, có nhãn nguồn */}
-        {question.title && (
-          <div className="border-edge bg-panel text-content rounded-md border px-3 py-2 text-xs">
+      subtitle={t('pv2.pick.subtitle')}
+      headIcon={plugin ? <PluginIcon plugin={plugin} size={30} /> : undefined}
+      notice={
+        // Chữ do plugin soạn: hiện như văn bản thường, có nhãn nguồn
+        question.title ? (
+          <div className="border-edge bg-panel text-content rounded-lg border px-3 py-2 text-xs leading-relaxed">
             <span className="text-subtle">{t('pv2.pick.asks', { name: question.pluginName })} </span>
-            {question.title}
+            <span className="break-words whitespace-pre-wrap">{question.title}</span>
           </div>
-        )}
-        <input
-          ref={inputRef}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-              const pick = selected ?? (list.length === 1 ? list[0]!.id : null)
-              if (pick) answer(pick)
-            }
-          }}
-          placeholder={t('pv2.pick.search')}
-          className="ui-input border-edge-strong bg-input text-content focus:border-accent w-full rounded-md border px-2.5 py-1.5 text-xs outline-none"
-        />
-        <div className="border-edge max-h-72 overflow-y-auto rounded-md border">
-          {list.length === 0 && <p className="text-subtle px-3 py-6 text-center text-xs">{t('pv2.pick.empty')}</p>}
-          {list.map((h) => (
-            <button
-              key={h.id}
-              type="button"
-              onClick={() => setSelected(h.id)}
-              onDoubleClick={() => answer(h.id)}
-              aria-pressed={selected === h.id}
-              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs ${selected === h.id ? 'bg-accent/20 text-content' : 'text-muted hover:bg-hover'}`}
-            >
-              <span className="text-content truncate font-medium">{h.label}</span>
-              {h.groupId && groupName.get(h.groupId) && <span className="text-subtle truncate">{groupName.get(h.groupId)}</span>}
-              {h.id === question.suggestedHostId && <span className="bg-accent/15 text-accent-fg ml-auto shrink-0 rounded px-1.5 text-[10px]">{t('pv2.pick.suggested')}</span>}
-            </button>
-          ))}
-        </div>
-        <p className="text-subtle text-[11px]">{t('pv2.pick.footnote', { name: question.pluginName })}</p>
-      </div>
-    </Modal>
+        ) : undefined
+      }
+      allow={isSshHost}
+      initialId={suggested}
+      badges={badges}
+      marks={NO_MARKS}
+      emptyText={t('pv2.pick.noSsh')}
+      footnote={t('pv2.pick.footnote', { name: question.pluginName })}
+      confirmLabel={t('pv2.pick.confirm')}
+      onPick={(host) => answer(host.id)}
+      onClose={decline}
+    />
   )
 }

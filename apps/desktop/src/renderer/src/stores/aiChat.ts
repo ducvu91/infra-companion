@@ -71,8 +71,8 @@ interface AiChatState {
   stop: () => void
   newChat: () => void
   /**
-   * Mở cuộc trò chuyện MỚI bắt đầu bằng các tin cho sẵn (vd báo cáo log + câu trả lời AI đã có, xem
-   * `logReportChatSeed`) rồi trả id của nó. Gửi câu hỏi tiếp theo bằng `send` như thường.
+   * Mở cuộc trò chuyện MỚI bắt đầu bằng các tin cho sẵn (rỗng = trống trơn) rồi trả id của nó. Gửi
+   * câu hỏi tiếp theo bằng `send` như thường.
    */
   startChat: (messages: AiChatMessageDto[], pinnedHostIds: string[]) => string
   /**

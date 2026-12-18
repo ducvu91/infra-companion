@@ -5,7 +5,6 @@ import { ProcessesPage } from './ProcessesPage'
 import { ReplicationPage } from './replication/ReplicationPage'
 import { ServicesPage } from './ServicesPage'
 import { TunnelsModal } from './TunnelsModal'
-import { LogReportPage } from './logReport/LogReportPage'
 import { CronModal } from './CronModal'
 import { KeyRotatePage } from './keyRotate/KeyRotatePage'
 import { DiskUsageModal } from './DiskUsageModal'
@@ -49,7 +48,6 @@ const TOOLS: Partial<Record<ToolTabKind, { icon: string; titleKey: I18nKey; rend
   ai: { icon: '✨', titleKey: 'ai.title', render: () => <AiModal embedded /> },
   replication: { icon: '🔁', titleKey: 'repl.title', render: (active) => <ReplicationPage active={active} /> },
   help: { icon: '❓', titleKey: 'help.title', render: () => <HelpModal embedded /> },
-  'log-report': { icon: '🔬', titleKey: 'la.title', render: (active) => <LogReportPage active={active} /> },
   cron: { icon: '⏰', titleKey: 'cron.title', render: () => <CronModal embedded /> },
   'key-rotate': { icon: '♻️', titleKey: 'rotate.title', render: () => <KeyRotatePage /> },
   'disk-usage': { icon: '💾', titleKey: 'disk.title', render: () => <DiskUsageModal host={null} embedded /> },

@@ -11,15 +11,9 @@ import { MarketTab, PluginRow } from './LegacyPlugins'
 import { CodeDialogHost, GithubDialogHost, MarketplaceV2Section, UpdatesV2Tab } from './MarketplaceV2'
 import { PERMISSION_META } from './PluginDialogs'
 import { PluginIcon } from './PluginIcon'
+import { PluginSdkTab } from './PluginSdkTab'
 import { useAgo } from './useAgo'
 import { usePluginMarketStore } from '../../stores/pluginMarket'
-
-const SDK_BASE = 'https://github.com/xShiroeNguyenx/infra-companion/tree/main/packages/plugin-sdk'
-const SDK_LINKS = [
-  { icon: '📘', key: 'pv2.sdk.docs', url: `${SDK_BASE}#readme` },
-  { icon: '🧱', key: 'pv2.sdk.template', url: `${SDK_BASE}/template/my-plugin` },
-  { icon: '🧪', key: 'pv2.sdk.examples', url: `${SDK_BASE}/examples` }
-] as const
 
 type CenterTab = 'overview' | 'installed' | 'market' | 'updates' | 'sdk' | 'install'
 type Filter = 'all' | 'running' | 'disabled' | PluginV2Category
@@ -52,6 +46,15 @@ export function PluginCenter() {
   const loading = usePluginsV2Store((s) => s.loading)
   const legacy = usePluginStore((s) => s.plugins)
   const [tab, setTab] = useState<CenterTab>('overview')
+  const target = usePluginsV2Store((s) => s.centerTarget)
+
+  // Nơi khác mở thẳng tới một tab (vd thẻ "Tìm plugin" ở trang Tất cả tính năng) — kể cả khi trang
+  // này đang mở sẵn ở tab khác. Đọc xong thì xoá, để mở lại lần sau về đúng Tổng quan.
+  useEffect(() => {
+    if (!target) return
+    setTab(target)
+    usePluginsV2Store.setState({ centerTarget: null })
+  }, [target])
 
   // Mở trang là quét lại thư mục: plugin vừa chép vào hiện ngay, không cần khởi động lại app
   useEffect(() => {
@@ -115,7 +118,7 @@ export function PluginCenter() {
           </div>
         )}
         {tab === 'updates' && <UpdatesV2Tab />}
-        {tab === 'sdk' && <SdkTab />}
+        {tab === 'sdk' && <PluginSdkTab />}
         {tab === 'install' && <InstallTab />}
       </div>
 
@@ -529,54 +532,7 @@ function InstalledTab() {
   )
 }
 
-// ── SDK & cài từ thư mục ────────────────────────────────────────────────────
-
-const SAMPLE_MANIFEST = `{
-  "apiVersion": 2,
-  "id": "hello-host",
-  "name": "Hello host",
-  "version": "0.1.0",
-  "category": "tools",
-  "permissions": ["hosts.exec"],
-  "contributes": {
-    "tabs": [{ "id": "main", "title": "Hello host", "entry": "index.html" }]
-  }
-}`
-
-function SdkTab() {
-  const t = useT()
-  return (
-    <div className="mx-auto max-w-3xl space-y-4 text-xs">
-      <p className="text-muted leading-relaxed">{t('pv2.sdk.intro')}</p>
-      <ol className="text-content list-decimal space-y-1.5 pl-5">
-        <li>{t('pv2.sdk.step1')}</li>
-        <li>{t('pv2.sdk.step2')}</li>
-        <li>{t('pv2.sdk.step3')}</li>
-        <li>{t('pv2.sdk.step4')}</li>
-      </ol>
-      <pre className="border-edge bg-input text-content overflow-auto rounded-md border p-3 font-mono text-[11px] leading-relaxed">{SAMPLE_MANIFEST}</pre>
-      <section className="border-edge bg-panel rounded-md border p-3">
-        <h3 className="text-content mb-1.5 font-semibold">{t('pv2.sdk.limitsTitle')}</h3>
-        <ul className="text-muted list-disc space-y-1 pl-5 text-[11px]">
-          <li>{t('pv2.sdk.limit1')}</li>
-          <li>{t('pv2.sdk.limit2')}</li>
-          <li>{t('pv2.sdk.limit3')}</li>
-          <li>{t('pv2.sdk.limit4')}</li>
-        </ul>
-      </section>
-      <div className="flex flex-wrap gap-2">
-        <Button className="!px-3 !py-1 !text-xs" onClick={() => window.infra.pluginsV2.openFolder()}>
-          📂 {t('plugins.openFolder')}
-        </Button>
-        {SDK_LINKS.map((link) => (
-          <a key={link.key} href={link.url} target="_blank" rel="noreferrer" className="ui-btn border-edge-strong text-muted hover:bg-hover rounded border px-3 py-1 text-xs font-medium">
-            {link.icon} {t(link.key)} ↗
-          </a>
-        ))}
-      </div>
-    </div>
-  )
-}
+// ── Cài từ thư mục (tab SDK & Phát triển nằm ở PluginSdkTab.tsx) ────────────
 
 function InstallTab() {
   const t = useT()

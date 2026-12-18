@@ -5,6 +5,30 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.14.0] — 2026-12-18
+
+### Added
+
+- **Free plugins in the Marketplace.** The official Marketplace now lists Hello World, Output Highlighter and Access Log Analyzer. Install them with one click: no code and no source link needed. If you still have the older versions of these three (marked *Not isolated*), remove those first; Plugin Center tells you when it needs that.
+- **Your plugins on the All features page.** A new **Plugins** group shows a card for each plugin that is on and has a page. Click a card to open that page. The search box finds plugins too. With no plugins yet, a card takes you to the Marketplace.
+- **The host picker for plugins matches the app's own.** When a plugin asks for a server, you get the same picker as the app's tools: All / Recent / Favourites tabs, search, groups and ⭐. The server the plugin suggests is already selected and marked *Suggested*. Only SSH hosts are listed, because plugin commands run over SSH.
+
+### Changed
+
+- **A clearer SDK page in Plugin Center.** **SDK & development** now walks through five steps: folder layout, `manifest.json`, the plugin API, testing and publishing. Each step has code you can copy, and the testing step has buttons that open the plugins folder and rescan it. Links go to the guide, the template and the sample plugins on GitHub.
+- **Publishing tool (`infra-publish.mjs`) for plugin publishers:**
+  - **Automatic backups.** Run `backup --dir <folder>` once. From then on, every command that changes your keys or codes copies the key folder there and keeps the newest 20 copies. The folder must be outside every git repository.
+  - **Restoring an older backup no longer breaks your source.** A catalog's number now follows the clock, so a catalog signed from an older backup is still newer than the one the app last saw.
+
+### Removed
+
+- **Log analysis.** The tool is gone from All features, the ⋯ menu, the Command Palette, the Dashboard and the tab bar. So are its parts: access and error log reports, run history, export to .md and .html, *Run* on suggested commands, *Ask AI* with follow-up questions, and the multi-host `tail -F` Logs tab. The 3D assistant's Monitoring alert now has only a Monitoring button, and the assistant no longer suggests this tool.
+  - If you had pinned it or used it often, it drops out of the Dashboard grid and the assistant's quick menu on its own.
+  - AI chats you saved with a log report attached still open, and you can keep asking about them.
+  - Docker logs (`-f`) and Local dev logs are unchanged.
+
+---
+
 ## [0.13.1] — 2026-12-18
 
 This is 0.13.0 for Windows. The Windows build of 0.13.0 stopped at an automated check and was never published, so Windows goes straight from 0.12.6 to this version. On macOS and Linux nothing changes from 0.13.0.

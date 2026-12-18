@@ -1,4 +1,3 @@
-import { splitLogAiAnswer } from './logAi'
 import type { AiDiagnoseDetailDto } from './types'
 
 /**
@@ -42,8 +41,8 @@ export interface AiChatContextDto {
   /** Vài chục dòng cuối của terminal đó (đã che bí mật). */
   terminal?: string
   /**
-   * Báo cáo Phân tích log mà cuộc trò chuyện này hỏi tiếp. Chỉ nằm ở tin MỞ ĐẦU cuộc trò chuyện
-   * (`logReportChatSeed`).
+   * Bản tóm tắt báo cáo log đính kèm tin MỞ ĐẦU của các cuộc trò chuyện tạo ở bản trước. App không
+   * còn tạo mới, nhưng cuộc đã lưu vẫn mở lại, hiện chip và hỏi tiếp được nên phải giữ trường này.
    */
   logReport?: AiChatLogReportContextDto
   /** Dữ liệu một plugin v2 soạn rồi mở chat kèm theo (`ai.openChat`). Chỉ nằm ở tin mở đầu. */
@@ -51,12 +50,11 @@ export interface AiChatContextDto {
 }
 
 /**
- * Báo cáo đính kèm khi "hỏi tiếp" câu trả lời AI của trang Phân tích log.
+ * Báo cáo log đính kèm một cuộc trò chuyện đã lưu (xem `AiChatContextDto.logReport`).
  *
- * `brief` là đúng bản tóm tắt nút "Hỏi AI" của trang đã gửi (`logReportBrief`): SỐ TỔNG app đếm
- * trên server, top IP / đường dẫn / chữ ký lỗi, không có dòng log thô. IP khách trong đó là chính
- * đối tượng cần hỏi ("IP này là bot hay proxy?"), nên main KHÔNG xoá IPv4 như với terminal, chỉ
- * xoá địa chỉ của các host đã lưu.
+ * `brief` là SỐ TỔNG đếm trên server, top IP / đường dẫn / chữ ký lỗi, không có dòng log thô. IP
+ * khách trong đó là chính đối tượng cần hỏi ("IP này là bot hay proxy?"), nên main KHÔNG xoá IPv4
+ * như với terminal, chỉ xoá địa chỉ của các host đã lưu.
  */
 export interface AiChatLogReportContextDto {
   /** Nhãn trên chip của tin nhắn, vd "app-01 · 24 giờ · 17/12 11:42". */
@@ -64,10 +62,9 @@ export interface AiChatLogReportContextDto {
   brief: string
 }
 
-/** Trần ký tự bản tóm tắt báo cáo gửi kèm (bản thật thường 3–10 nghìn). */
+/** Trần ký tự một bản tóm tắt gửi kèm (báo cáo log cũ, dữ liệu plugin). */
 export const AI_CHAT_LOG_REPORT_CHARS = 30_000
 
-/** Đọc ngữ cảnh báo cáo từ dữ liệu renderer gửi lên: sai kiểu hoặc rỗng → bỏ, quá dài → cắt. */
 /**
  * Dữ liệu plugin v2 đính kèm khi nó mở chat AI (`ai.openChat`). Khác báo cáo log ở chỗ app không
  * biết bên trong là gì: main che bí mật + địa chỉ host đã lưu như mọi chữ khác gửi AI, và model
@@ -87,6 +84,7 @@ export function cleanPluginChatContext(raw: unknown): AiChatPluginContextDto | u
   return { pluginName: line(pluginName, 80), title: line(title, 160), brief: brief.trim().slice(0, AI_CHAT_LOG_REPORT_CHARS) }
 }
 
+/** Đọc báo cáo log đính kèm từ dữ liệu renderer gửi lên: sai kiểu hoặc rỗng → bỏ, quá dài → cắt. */
 export function cleanLogReportContext(raw: unknown): AiChatLogReportContextDto | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const { title, brief } = raw as { title?: unknown; brief?: unknown }
@@ -95,40 +93,6 @@ export function cleanLogReportContext(raw: unknown): AiChatLogReportContextDto |
     title: typeof title === 'string' ? title.replace(/\s+/g, ' ').trim().slice(0, 160) : '',
     brief: brief.trim().slice(0, AI_CHAT_LOG_REPORT_CHARS)
   }
-}
-
-/**
- * Hai tin mở đầu cuộc trò chuyện "hỏi tiếp" từ trang Phân tích log: câu của user kèm báo cáo, rồi
- * câu trả lời AI đã có — để model đọc tiếp đúng chỗ đang dở, và user thấy lại nó trong khung chat.
- *
- * Câu trả lời cũ được viết theo khuôn của trang (dòng `===FIX===` trước phần khắc phục); trong khung
- * chat dòng đó vô nghĩa nên đổi thành một tiêu đề.
- */
-export function logReportChatSeed(input: {
-  hostLabel: string
-  title: string
-  brief: string
-  answer: string
-  /** Câu mở đầu thay lời user, theo ngôn ngữ giao diện. Cũng là tiêu đề cuộc trò chuyện. */
-  askText: string
-  /** Tiêu đề phần khắc phục, theo ngôn ngữ giao diện. */
-  fixHeading: string
-  ts: number
-}): AiChatMessageDto[] {
-  const parts = splitLogAiAnswer(input.answer)
-  const answer = [parts.analysis, parts.fix ? `## ${input.fixHeading}\n\n${parts.fix}` : '']
-    .filter((x) => x.trim() !== '')
-    .join('\n\n')
-  const logReport = cleanLogReportContext({ title: input.title, brief: input.brief })
-  return [
-    {
-      role: 'user',
-      text: input.askText,
-      ts: input.ts,
-      context: { hostLabel: input.hostLabel, ...(logReport ? { logReport } : {}) }
-    },
-    { role: 'assistant', steps: [{ text: answer, calls: [] }], ts: input.ts }
-  ]
 }
 
 export type AiChatMessageDto =

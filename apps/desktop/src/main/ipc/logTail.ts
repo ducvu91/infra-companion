@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { execStream, type StreamHandle } from '@infra/core'
-import { IPC, tailCommand, type LogTailEvent, type LogTailStartResult } from '@infra/shared'
+import { IPC, type LogTailEvent, type LogTailStartResult } from '@infra/shared'
 import { makeHostKeyVerifier, prepareConnection } from './connection'
 import { touchActivity } from './vault'
 
@@ -16,8 +16,6 @@ interface Session {
   sender: WebContents
   pending: Array<{ text: string; source: 'stdout' | 'stderr' }>
   timer: NodeJS.Timeout | null
-  /** Hạn chót của lệnh chạy-một-lần (vd nút "Chạy" của Phân tích log); `tail -F` thì không có. */
-  deadline: NodeJS.Timeout | null
 }
 
 const sessions = new Map<string, Session>()
@@ -43,7 +41,6 @@ function dispose(id: string, reason?: { code: number | null; error?: string }): 
   const session = sessions.get(id)
   if (!session) return
   if (session.timer) clearTimeout(session.timer)
-  if (session.deadline) clearTimeout(session.deadline)
   flush(id)
   session.handle.stop()
   sessions.delete(id)
@@ -51,16 +48,15 @@ function dispose(id: string, reason?: { code: number | null; error?: string }): 
 }
 
 /**
- * Mở một lệnh chạy dài trên host và đẩy từng dòng về renderer qua `LOG_TAIL_EVENT`. Dùng chung
- * cho `tail -F` (F30) và `docker logs -f` (F06): cùng một kỷ luật dọn dẹp, cùng kênh sự kiện,
- * cùng `LOG_TAIL_STOP` để dừng. Lệnh do NƠI GỌI ở main dựng — hàm này không nhận lệnh từ renderer.
+ * Mở một lệnh chạy dài trên host và đẩy từng dòng về renderer qua `LOG_TAIL_EVENT`, dừng bằng
+ * `LOG_TAIL_STOP` (vd `docker logs -f`, F06). Lệnh do NƠI GỌI ở main dựng — hàm này không nhận
+ * lệnh từ renderer.
+ *
+ * ⚠️ Kỷ luật dọn dẹp là phần quan trọng nhất: mỗi phiên bỏ quên giữ một kết nối SSH mở và để
+ * lệnh chạy tiếp trên remote. Vì thế dọn ở CẢ BA đường — user bấm dừng, lệnh tự thoát, và cửa
+ * sổ renderer bị đóng (`destroyed`, không có sự kiện nào từ phía UI cả).
  */
-export async function startLogStream(
-  event: IpcMainInvokeEvent,
-  hostId: string,
-  command: string,
-  opts: { timeoutMs?: number } = {}
-): Promise<LogTailStartResult> {
+export async function startLogStream(event: IpcMainInvokeEvent, hostId: string, command: string): Promise<LogTailStartResult> {
   touchActivity()
   try {
     const prepared = await prepareConnection(event.sender, hostId)
@@ -78,10 +74,7 @@ export async function startLogStream(
       onClose: (info) => dispose(id, info)
     })
 
-    // Hết giờ thì dừng và báo 'timeout' — lệnh một lần treo (grep trên log khổng lồ, mysql chờ
-    // mạng…) không được giữ kết nối SSH mãi; UI dịch mã này thành câu nói được nguyên nhân.
-    const deadline = opts.timeoutMs ? setTimeout(() => dispose(id, { code: null, error: 'timeout' }), opts.timeoutMs) : null
-    sessions.set(id, { handle, sender, pending: [], timer: null, deadline })
+    sessions.set(id, { handle, sender, pending: [], timer: null })
 
     // Cửa sổ đóng thì KHÔNG có sự kiện nào từ UI báo dừng — phải tự dọn ở đây
     sender.once('destroyed', () => dispose(id))
@@ -92,26 +85,14 @@ export async function startLogStream(
   }
 }
 
-/**
- * F30 — theo dõi một file log mà không chiếm terminal.
- *
- * ⚠️ Đây là kênh exec CHẠY DÀI đầu tiên của app ngoài phiên terminal và tunnel, nên kỷ luật
- * dọn dẹp là phần quan trọng nhất: mỗi phiên bỏ quên giữ một kết nối SSH mở và để `tail -F`
- * chạy tiếp trên remote. Vì thế dọn ở CẢ BA đường — user bấm dừng, lệnh tự thoát, và cửa sổ
- * renderer bị đóng (`destroyed`, không có sự kiện nào từ phía UI cả).
- */
+/** User bấm dừng một phiên (đóng khung xem, đổi host…). Phiên được mở ở IPC của tính năng dùng nó. */
 export function registerLogTailIpc(): void {
-  ipcMain.handle(
-    IPC.LOG_TAIL_START,
-    (event: IpcMainInvokeEvent, hostId: string, path: string): Promise<LogTailStartResult> => startLogStream(event, hostId, tailCommand(path))
-  )
-
   ipcMain.handle(IPC.LOG_TAIL_STOP, (_e, id: string): void => {
     dispose(id, { code: null })
   })
 }
 
-/** Dừng mọi phiên tail — gọi lúc thoát app. */
+/** Dừng mọi phiên — gọi lúc thoát app. */
 export function disposeLogTails(): void {
   for (const id of [...sessions.keys()]) dispose(id)
 }

@@ -39,6 +39,19 @@ export interface PickRequest {
   expiresAt: number
 }
 
+/** Tab của Plugin Center mà nơi khác có thể mở thẳng tới. */
+export type PluginCenterTarget = 'installed' | 'market'
+
+/**
+ * Plugin đặt được lên trang "Tất cả tính năng": chạy được và có ít nhất một trang (plugin chỉ có
+ * lệnh / trang nền thì không có gì để mở). Yêu thích lên trước, rồi theo tên.
+ */
+export function pluginsWithPages(plugins: readonly PluginV2Dto[]): PluginV2Dto[] {
+  return plugins
+    .filter((p) => pluginRunnable(p) && p.tabs.length > 0)
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+}
+
 interface PluginsV2State {
   overview: PluginsV2OverviewDto | null
   loading: boolean
@@ -47,6 +60,10 @@ interface PluginsV2State {
   consentBusy: boolean
   /** Plugin hỏi chọn host — trả lời lần lượt, cái đầu hàng đợi đang hiện. */
   pickQueue: PickRequest[]
+  /** Plugin Center cần chuyển sang tab này (Plugin Center đọc xong thì xoá). */
+  centerTarget: PluginCenterTarget | null
+  /** Mở (hoặc đưa ra trước) tab Plugin Center, ở đúng tab con. */
+  openCenter: (target: PluginCenterTarget) => void
   load: () => Promise<void>
   rescan: () => Promise<void>
   apply: (overview: PluginsV2OverviewDto) => void
@@ -85,6 +102,12 @@ export const usePluginsV2Store = create<PluginsV2State>((set, get) => {
     consent: null,
     consentBusy: false,
     pickQueue: [],
+    centerTarget: null,
+
+    openCenter: (target) => {
+      set({ centerTarget: target })
+      useTabsStore.getState().openToolTab('plugins')
+    },
 
     load: async () => {
       set({ loading: true })

@@ -24,7 +24,6 @@ const TOOL_TAB_META: Record<ToolTabKind, { label: string; icon: string }> = {
   replication: { label: 'Replication', icon: '🔁' },
   help: { label: 'Help', icon: '❓' },
   features: { label: 'Tính năng', icon: '⊞' },
-  'log-report': { label: 'Log analysis', icon: '🔬' },
   cron: { label: 'Cron', icon: '⏰' },
   'key-rotate': { label: 'Key rotate', icon: '♻️' },
   'disk-usage': { label: 'Disk', icon: '💾' },

@@ -1,6 +1,6 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { catalogHasUpdate, contentKeyFromCatalog, parseCatalog, type CatalogV1 } from './catalog'
@@ -21,7 +21,7 @@ const EXAMPLE = join(SDK_DIR, 'examples', 'access-log-analyzer')
 
 interface Publisher {
   keysDir: string
-  state: { key: string; catalogUrl: string; sequence: number; licenses: Array<{ lid: string }> }
+  state: { key: string; catalogUrl: string; sequence: number; licenses: Array<{ lid: string }>; backupDir?: string }
 }
 interface Tool {
   initPublisher(dir: string, opts: Record<string, unknown>): Publisher
@@ -31,6 +31,12 @@ interface Tool {
   issueLicense(pub: Publisher, opts: Record<string, unknown>, now?: number): { lid: string; code: string }
   revokeLicense(pub: Publisher, lid: string): void
   sourceLink(pub: Publisher): string
+  nextSequence(previous: unknown, now?: number): number
+  BACKUP_KEEP: number
+  setBackupDir(pub: Publisher, dir: string | null): string | null
+  backupTarget(state: Publisher['state'], env?: Record<string, string | undefined>): { dir: string; from: string } | null
+  snapshotPublisher(keysDir: string, backupDir: string, now?: number): { path: string; pruned: string[] }
+  gitWorkTreeOf(dir: string): string | null
 }
 
 const NOW = Date.UTC(2026, 11, 18)
@@ -325,5 +331,143 @@ describe('gói mã hoá', () => {
     writeFileSync(copy, src)
     const mod = (await import(pathToFileURL(copy).href)) as Partial<Tool>
     expect(typeof mod.initPublisher).toBe('function')
+  })
+})
+
+/** Tên thư mục bản sao lưu công cụ tạo ở thời điểm `t` (giờ UTC, tới giây). */
+const snapName = (t: number): string => `infra-publisher-${new Date(t).toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`
+
+function catalogSeqOf(text: string, key: string): number {
+  const r = parseCatalog(text, key)
+  if (!r.ok) throw new Error(`catalog: ${r.error} ${r.detail ?? ''}`)
+  return r.catalog.sequence
+}
+
+function listFiles(dir: string, base = dir): string[] {
+  return readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? listFiles(join(dir, e.name), base) : [relative(base, join(dir, e.name)).split(sep).join('/')]))
+    .sort()
+}
+
+describe('sao lưu thư mục người phát hành + sequence theo đồng hồ', () => {
+  test('khôi phục publisher.json cũ từ bản sao lưu: danh mục mới vẫn cao hơn bản app đã thấy', () => {
+    const keysDir = join(work, 'keys-restore')
+    const backupDir = join(work, 'backup-restore')
+    const out = join(work, 'out-restore')
+    mkdirSync(backupDir)
+    const p = tool.initPublisher(keysDir, { name: 'Restore Test', distRepo: 'example/restore' })
+    tool.packPlugin(p, EXAMPLE, { out, access: 'public' })
+    tool.buildCatalog(p, { out }, NOW)
+    const snap = tool.snapshotPublisher(keysDir, backupDir, NOW)
+    // Sau lần sao lưu: ký thêm vài danh mục, app đã tải cái mới nhất
+    let seen = 0
+    for (let h = 1; h <= 3; h++) seen = catalogSeqOf(readFileSync(tool.buildCatalog(p, { out }, NOW + h * 3600_000), 'utf8'), p.state.key)
+    // Hỏng máy: chép publisher.json của bản sao lưu về
+    copyFileSync(join(snap.path, 'publisher.json'), join(keysDir, 'publisher.json'))
+    const restored = tool.loadPublisher(keysDir)
+    // Cách đếm +1 cũ ra số thấp hơn bản app đã thấy → mọi app từ chối danh mục mới
+    expect(restored.state.sequence + 1).toBeLessThan(seen)
+    const text = readFileSync(tool.buildCatalog(restored, { out }, NOW + 4 * 3600_000), 'utf8')
+    const r = parseCatalog(text, restored.state.key, seen)
+    if (!r.ok) throw new Error(`catalog: ${r.error} ${r.detail ?? ''}`)
+    expect(r.catalog.sequence).toBeGreaterThan(seen)
+    expect(Number.isSafeInteger(r.catalog.sequence)).toBe(true)
+  })
+
+  test('nextSequence: theo giây của đồng hồ, nhiều lần trong một giây thì vẫn +1, giá trị hỏng coi như 0', () => {
+    const sec = Math.floor(NOW / 1000)
+    // Danh mục cũ đếm từ 0 (trước bản này) nhảy lên giờ hiện tại: app đã thấy 7 vẫn nhận
+    expect(tool.nextSequence(7, NOW)).toBe(sec)
+    expect(tool.nextSequence(sec, NOW)).toBe(sec + 1)
+    expect(tool.nextSequence(sec + 5, NOW)).toBe(sec + 6)
+    expect(tool.nextSequence(undefined, NOW)).toBe(sec)
+    expect(tool.nextSequence(-3, NOW)).toBe(sec)
+  })
+
+  test('bản sao lưu chứa đủ mọi file, đúng từng byte, quyền hẹp như bản gốc', () => {
+    // Tiền đề: thư mục tạm không nằm trong repo git, không thì mọi test sao lưu đỏ vì lý do khác
+    expect(tool.gitWorkTreeOf(work)).toBeNull()
+    const backupDir = join(work, 'backup-full')
+    mkdirSync(backupDir)
+    const snap = tool.snapshotPublisher(pub.keysDir, backupDir, NOW)
+    expect(snap.path).toBe(join(backupDir, snapName(NOW)))
+    expect(snap.pruned).toEqual([])
+    const files = listFiles(pub.keysDir)
+    expect(files).toEqual(expect.arrayContaining(['publisher.json', 'signing-key.pem', 'master.key', `content-keys/${packed.id}-${packed.version}.ck`]))
+    expect(listFiles(snap.path)).toEqual(files)
+    for (const f of files) expect(readFileSync(join(snap.path, ...f.split('/'))).equals(readFileSync(join(pub.keysDir, ...f.split('/'))))).toBe(true)
+    // Bản chép dở dang không để lại; hai lần trong cùng một giây không đè nhau
+    expect(readdirSync(backupDir)).toEqual([snapName(NOW)])
+    expect(tool.snapshotPublisher(pub.keysDir, backupDir, NOW).path).toBe(join(backupDir, `${snapName(NOW)}-2`))
+    if (process.platform !== 'win32') {
+      expect(statSync(join(snap.path, 'signing-key.pem')).mode & 0o077).toBe(0)
+      expect(statSync(join(snap.path, 'publisher.json')).mode & 0o077).toBe(0)
+      expect(statSync(join(snap.path, 'content-keys')).mode & 0o077).toBe(0)
+      expect(statSync(snap.path).mode & 0o077).toBe(0)
+    }
+  })
+
+  test('giữ 20 bản mới nhất, không đụng thư mục / file khác trong thư mục sao lưu', () => {
+    expect(tool.BACKUP_KEEP).toBe(20)
+    const backupDir = join(work, 'backup-prune')
+    mkdirSync(backupDir)
+    const old = Array.from({ length: 25 }, (_, i) => snapName(Date.UTC(2025, 0, 1 + i)))
+    for (const name of old) mkdirSync(join(backupDir, name))
+    const unrelated = ['notes', 'infra-publisher-old', 'my-infra-publisher-20250101T000000Z', 'infra-publisher-20250101T000000Z.zip']
+    for (const name of unrelated.slice(0, 3)) mkdirSync(join(backupDir, name))
+    writeFileSync(join(backupDir, unrelated[3]!), 'not a snapshot')
+    const snap = tool.snapshotPublisher(pub.keysDir, backupDir, NOW)
+    // 25 cũ + 1 mới = 26 → bỏ 6 bản cũ nhất
+    expect(snap.pruned).toEqual(old.slice(0, 6))
+    expect(readdirSync(backupDir).sort()).toEqual([...old.slice(6), snapName(NOW), ...unrelated].sort())
+  })
+
+  test('--keys-dir trỏ thẳng vào một bản sao lưu cũ: dọn bản cũ không xoá chính thư mục đang dùng', () => {
+    const backupDir = join(work, 'backup-live')
+    mkdirSync(backupDir)
+    const live = tool.snapshotPublisher(pub.keysDir, backupDir, Date.UTC(2020, 0, 1)).path
+    for (let i = 0; i < 20; i++) mkdirSync(join(backupDir, snapName(Date.UTC(2021, 0, 1 + i))))
+    const snap = tool.snapshotPublisher(live, backupDir, NOW)
+    expect(snap.pruned).toEqual([snapName(Date.UTC(2021, 0, 1))])
+    expect(existsSync(join(live, 'signing-key.pem'))).toBe(true)
+  })
+
+  test('thư mục sao lưu trong thư mục người phát hành hay trong repo git → từ chối, không tạo gì', () => {
+    expect(() => tool.setBackupDir(pub, join(pub.keysDir, 'backup'))).toThrow(/inside the publisher folder/)
+    expect(() => tool.setBackupDir(pub, pub.keysDir)).toThrow(/inside the publisher folder/)
+    expect(() => tool.snapshotPublisher(pub.keysDir, join(pub.keysDir, 'content-keys'), NOW)).toThrow(/inside the publisher folder/)
+    expect(existsSync(join(pub.keysDir, 'backup'))).toBe(false)
+    const repo = join(work, 'some-repo')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    expect(() => tool.setBackupDir(pub, join(repo, 'backups'))).toThrow(/git repository/)
+    expect(existsSync(join(repo, 'backups'))).toBe(false)
+    // git worktree: `.git` là file chứ không phải thư mục
+    const worktree = join(work, 'some-worktree')
+    mkdirSync(worktree)
+    writeFileSync(join(worktree, '.git'), 'gitdir: ../elsewhere\n')
+    expect(() => tool.snapshotPublisher(pub.keysDir, join(worktree, 'a', 'b'), NOW)).toThrow(/git repository/)
+    expect(tool.loadPublisher(pub.keysDir).state.backupDir).toBeUndefined()
+  })
+
+  test('cài đặt backupDir: lưu vào publisher.json, biến môi trường thắng, không lọt vào danh mục', () => {
+    // Có dấu cách: không thể tình cờ xuất hiện trong chữ ký / khoá base64url của danh mục
+    const dir = tool.setBackupDir(pub, join(work, 'usb drive', 'infra'))!
+    expect(existsSync(dir)).toBe(true)
+    expect(tool.loadPublisher(pub.keysDir).state.backupDir).toBe(dir)
+    expect(tool.backupTarget(pub.state, {})).toEqual({ dir, from: 'publisher.json' })
+    expect(tool.backupTarget(pub.state, { INFRA_PUBLISHER_BACKUP: join(work, 'other') })).toEqual({ dir: resolve(work, 'other'), from: 'INFRA_PUBLISHER_BACKUP' })
+    // Đường dẫn máy người phát hành không được đi vào danh mục công khai
+    const text = readFileSync(tool.buildCatalog(pub, { out: join(work, 'out-backup') }, NOW), 'utf8')
+    expect(text).not.toContain('backupDir')
+    expect(text).not.toContain('usb drive')
+    tool.setBackupDir(pub, null)
+    expect(tool.backupTarget(pub.state, {})).toBeNull()
+    expect(tool.loadPublisher(pub.keysDir).state.backupDir).toBeUndefined()
+  })
+
+  test('thư mục sao lưu không còn (ổ đã rút) → báo lỗi, không tự tạo thư mục mới', () => {
+    const gone = join(work, 'unplugged', 'backup')
+    expect(() => tool.snapshotPublisher(pub.keysDir, gone, NOW)).toThrow(/does not exist/)
+    expect(existsSync(join(work, 'unplugged'))).toBe(false)
   })
 })

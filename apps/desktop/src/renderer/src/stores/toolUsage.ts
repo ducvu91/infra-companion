@@ -18,10 +18,11 @@ const PINNED_KEY = 'infra.toolPinned'
 
 /**
  * Id từng có ô trong lưới nhưng nay không còn là công cụ. `watcher` = công tắc "Kiểm tra kết nối
- * server", đã về Cài đặt → Ứng dụng (v0.12.3). Phải lọc khỏi danh sách ghim đã lưu: lưới bỏ qua id
- * lạ khi vẽ, nhưng `movePin` tính chỉ số trên danh sách GỐC — còn sót một id là kéo thả lệch một ô.
+ * server", đã về Cài đặt → Ứng dụng (v0.12.3); `log-report` = công cụ đã gỡ khỏi app. Phải lọc khỏi
+ * danh sách ghim đã lưu: lưới bỏ qua id lạ khi vẽ, nhưng `movePin` tính chỉ số trên danh sách GỐC —
+ * còn sót một id là kéo thả lệch một ô.
  */
-const RETIRED_TOOLS: ReadonlySet<string> = new Set(['watcher'])
+const RETIRED_TOOLS: ReadonlySet<string> = new Set(['watcher', 'log-report'])
 
 /** Số ô công cụ trong lưới, KHÔNG tính ô "Tất cả" ở cuối. */
 export const TOOL_GRID_SLOTS = 10
@@ -32,6 +33,7 @@ function readUsage(): Record<string, ToolUsage> {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
     const out: Record<string, ToolUsage> = {}
     for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (RETIRED_TOOLS.has(key)) continue
       // Dữ liệu localStorage có thể do bản cũ/bản sau ghi — bỏ mục nào không đúng hình dạng
       // thay vì để `NaN` trôi vào phép tính điểm và làm sort trả về thứ tự vô nghĩa.
       if (

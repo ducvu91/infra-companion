@@ -54,8 +54,8 @@ const running = new Map<string, AbortController>()
  * Kèm theo: xoá địa chỉ host (`hostnames` + IPv4) như mọi công cụ MCP đã làm — terminal hay có
  * "Connecting to …", banner đăng nhập có IP. AI chỉ cần tên host, không cần địa chỉ của nó.
  *
- * Báo cáo Phân tích log đính kèm (hỏi tiếp từ trang đó) cũng che bí mật lại, nhưng chỉ xoá địa chỉ
- * host đã lưu: IP khách trong báo cáo là thứ user đang hỏi, và nút "Hỏi AI" của trang đã gửi y nguyên.
+ * Báo cáo log đính kèm (cuộc trò chuyện đã lưu từ bản trước) cũng che bí mật lại, nhưng chỉ xoá
+ * địa chỉ host đã lưu: IP khách trong báo cáo là thứ cuộc trò chuyện đó đang hỏi.
  */
 function sanitizeMessages(raw: unknown, hostnames: readonly string[] = []): AiChatMessageDto[] {
   if (!Array.isArray(raw)) return []

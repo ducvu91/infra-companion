@@ -1,21 +1,7 @@
 import { existsSync } from 'node:fs'
 import { generateKeyPair, generateKeyPairSync, randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
-import {
-  logHistorySummary,
-  normalizeKeyLabel,
-  parseLogHistorySummary,
-  parseStoredLogReport,
-  LOG_HISTORY_PER_HOST,
-  LOG_HISTORY_TOTAL,
-  LOG_RANGES,
-  LOG_REPORT_SCHEMA,
-  SSH_RSA_GENERATE_BITS,
-  type LogHistoryItem,
-  type LogRange,
-  type LogReportDto,
-  type StoredLogReport
-} from '@infra/shared'
+import { normalizeKeyLabel, SSH_RSA_GENERATE_BITS } from '@infra/shared'
 import { publicKeyInfo } from './keyInfo'
 import type { DatabaseSync } from 'node:sqlite'
 import { utils as sshUtils } from 'ssh2'
@@ -1530,95 +1516,6 @@ export class VaultService {
 
   deleteAiChat(id: string): void {
     this.ensureDb().prepare('DELETE FROM ai_chats WHERE id = ?').run(id)
-  }
-
-  // -------------------------------------------------------------------------
-  // Phân tích log — các lần chạy đã lưu (vault v23). Báo cáo + câu trả lời AI mã hoá bằng DEK;
-  // cột summary chỉ có số đếm. Giữ LOG_HISTORY_PER_HOST lần mỗi máy, LOG_HISTORY_TOTAL lần tổng.
-  // -------------------------------------------------------------------------
-
-  saveLogReport(dto: LogReportDto, ai: string | null = null): void {
-    if (typeof dto.runId !== 'string' || !dto.runId || dto.runId.length > 100) throw new Error('Invalid run id')
-    const db = this.ensureDb()
-    const dek = this.requireDek()
-    const summary = logHistorySummary(dto)
-    db.prepare(
-      `INSERT INTO log_reports (id, host_id, range_key, schema, summary, data_enc, has_ai, started_at, finished_at)
-       VALUES (?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(id) DO UPDATE SET
-         summary = excluded.summary, data_enc = excluded.data_enc, has_ai = excluded.has_ai, finished_at = excluded.finished_at`
-    ).run(
-      dto.runId,
-      dto.hostId,
-      dto.range,
-      LOG_REPORT_SCHEMA,
-      JSON.stringify(summary),
-      encryptField(dek, JSON.stringify({ dto, ai })),
-      ai ? 1 : 0,
-      dto.startedAt,
-      dto.finishedAt
-    )
-    db.prepare(
-      `DELETE FROM log_reports WHERE host_id = ? AND id NOT IN
-         (SELECT id FROM log_reports WHERE host_id = ? ORDER BY finished_at DESC LIMIT ${LOG_HISTORY_PER_HOST})`
-    ).run(dto.hostId, dto.hostId)
-    db.prepare(
-      `DELETE FROM log_reports WHERE id NOT IN (SELECT id FROM log_reports ORDER BY finished_at DESC LIMIT ${LOG_HISTORY_TOTAL})`
-    ).run()
-  }
-
-  /** Danh sách của một máy, mới nhất trước — không cần giải mã (chỉ đọc cột số đếm). */
-  listLogReports(hostId: string): LogHistoryItem[] {
-    const rows = this.ensureDb()
-      .prepare(
-        'SELECT id, host_id, range_key, schema, summary, has_ai, started_at, finished_at FROM log_reports WHERE host_id = ? ORDER BY finished_at DESC LIMIT ?'
-      )
-      .all(hostId, LOG_HISTORY_PER_HOST) as Array<{
-      id: string
-      host_id: string
-      range_key: string
-      schema: number
-      summary: string
-      has_ai: number
-      started_at: number
-      finished_at: number
-    }>
-    return rows
-      .filter((r) => r.schema === LOG_REPORT_SCHEMA && (LOG_RANGES as readonly string[]).includes(r.range_key))
-      .map((r) => ({
-        id: r.id,
-        hostId: r.host_id,
-        range: r.range_key as LogRange,
-        startedAt: r.started_at,
-        finishedAt: r.finished_at,
-        summary: parseLogHistorySummary(r.summary),
-        hasAi: r.has_ai === 1
-      }))
-  }
-
-  getLogReport(id: string): StoredLogReport | null {
-    const dek = this.requireDek()
-    const row = this.ensureDb().prepare('SELECT schema, data_enc FROM log_reports WHERE id = ?').get(id) as
-      | { schema: number; data_enc: string }
-      | undefined
-    if (!row) return null
-    const raw = decryptField(dek, row.data_enc)
-    return raw ? parseStoredLogReport(raw, row.schema) : null
-  }
-
-  /** Gắn câu trả lời AI vào lần chạy đã lưu (null = xoá). */
-  setLogReportAi(id: string, ai: string | null): void {
-    const stored = this.getLogReport(id)
-    if (!stored) return
-    const dek = this.requireDek()
-    const text = ai && ai.trim() ? ai.slice(0, 200_000) : null
-    this.ensureDb()
-      .prepare('UPDATE log_reports SET data_enc = ?, has_ai = ? WHERE id = ?')
-      .run(encryptField(dek, JSON.stringify({ dto: stored.dto, ai: text })), text ? 1 : 0, id)
-  }
-
-  deleteLogReport(id: string): void {
-    this.ensureDb().prepare('DELETE FROM log_reports WHERE id = ?').run(id)
   }
 
   // -------------------------------------------------------------------------

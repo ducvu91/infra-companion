@@ -597,7 +597,6 @@ export default function App() {
     { id: 'open-net', label: t('menu.net'), run: () => setModal('net') },
     { id: 'open-ai', label: t('menu.ai'), run: () => setModal('ai') },
     { id: 'open-replication', label: `🔁 ${t('repl.title')}`, run: () => useTabsStore.getState().openToolTab('replication') },
-    { id: 'open-log-report', label: `🔬 ${t('la.title')}`, run: () => useTabsStore.getState().openToolTab('log-report') },
     { id: 'open-recordings', label: t('menu.recordings'), run: () => setModal('recordings') },
     { id: 'open-features', label: t('menu.features'), run: () => useTabsStore.getState().openToolTab('features') },
     { id: 'open-sync', label: t('menu.sync'), run: () => setModal('sync') },

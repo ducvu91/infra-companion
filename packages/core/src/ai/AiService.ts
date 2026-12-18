@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { LOG_AI_FIX_MARKER, effectiveAiModel } from '@infra/shared'
+import { effectiveAiModel } from '@infra/shared'
 import { parseGeminiReply } from './chat/providers'
 
 export type AiProvider = 'claude' | 'openai' | 'gemini' | 'ollama'
@@ -26,7 +26,7 @@ export interface AiAskResult {
   command?: string
 }
 
-export type AiMode = 'generate' | 'explain' | 'explain-error' | 'log-report'
+export type AiMode = 'generate' | 'explain' | 'explain-error'
 
 export interface AiAskRequest {
   mode: AiMode
@@ -48,26 +48,10 @@ const SYSTEM_EXPLAIN =
 const SYSTEM_EXPLAIN_ERROR =
   'Bạn là trợ lý debug. Người dùng đưa output/lỗi từ terminal. Giải thích nguyên nhân và đề xuất cách khắc phục (kèm lệnh nếu phù hợp, đặt trong ```sh```). Ngắn gọn, tiếng Việt.'
 
-/**
- * Trang Phân tích log: nhận BẢN TÓM TẮT số liệu (không phải log thô) + các phát hiện của luật.
- * Ngôn ngữ trả lời do `context` quy định (user đang dùng giao diện tiếng gì).
- */
-const SYSTEM_LOG_REPORT =
-  'You are a senior site reliability engineer. The user gives an aggregated summary of a web server access log and error log ' +
-  '(counts, top lists, rule-based findings), not raw lines. Explain what most likely happened and why, citing the numbers. ' +
-  'Structure: 1) Main cause (2-4 sentences), 2) Evidence (bullets with numbers from the summary), 3) Impact. ' +
-  // Dòng phân cách để trang tách phần khắc phục ra thẻ riêng (splitLogAiAnswer ở shared)
-  `Then a line containing only ${LOG_AI_FIX_MARKER} and, after it, the fix guide with no heading of its own: ` +
-  'numbered steps in the order to do them, each saying what to check or change and why; read-only diagnostic commands in ```sh``` blocks; ' +
-  'start every step that changes the server (config edit, reload/restart, blocking, deleting) with "⚠️" and say how to verify or undo it. ' +
-  'Do not invent numbers that are not in the summary; if the data cannot tell, say what to check instead. ' +
-  'No confidence percentages. Be concise (under ~450 words). Use Markdown.'
-
 const SYSTEM_PROMPTS: Record<AiMode, string> = {
   generate: SYSTEM_GENERATE,
   explain: SYSTEM_EXPLAIN,
-  'explain-error': SYSTEM_EXPLAIN_ERROR,
-  'log-report': SYSTEM_LOG_REPORT
+  'explain-error': SYSTEM_EXPLAIN_ERROR
 }
 
 /** Mạng treo không để user chờ vô hạn (undici mặc định ~5 phút, không hủy được từ UI). */
@@ -250,7 +234,6 @@ function buildPrompt(req: AiAskRequest): string {
   const ctx = req.context ? `\n\n--- Bối cảnh ---\n${req.context}` : ''
   if (req.mode === 'generate') return `Yêu cầu: ${req.input}${ctx}`
   if (req.mode === 'explain') return `Giải thích lệnh sau:\n${req.input}${ctx}`
-  if (req.mode === 'log-report') return `${req.input}${ctx}`
   return `Output/lỗi từ terminal:\n${req.input}${ctx}`
 }
 

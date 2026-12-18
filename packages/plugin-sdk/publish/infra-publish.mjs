@@ -12,19 +12,27 @@
  *   node infra-publish.mjs license list
  *   node infra-publish.mjs catalog          re-sign catalog.json (after editing publisher.json by hand)
  *   node infra-publish.mjs link             print the source link (IPS1.…) people paste into the app
+ *   node infra-publish.mjs backup --dir <folder>   back the publisher folder up to <folder> after every change
+ *   node infra-publish.mjs backup           take a backup now
+ *   node infra-publish.mjs backup --off     stop the automatic backups
  *
  * Secrets live OUTSIDE your repo, in the publisher folder (default ~/.infra-publisher, or
  * --keys-dir / INFRA_PUBLISHER_DIR): signing-key.pem, master.key, content-keys/. Back that folder up:
  * losing signing-key.pem means every user must add your source again; losing master.key means every
  * activation code must be issued again.
  *
+ * With a backup folder set ("backup --dir", or INFRA_PUBLISHER_BACKUP which wins over it), every
+ * command that changes the publisher folder copies it to <folder>/infra-publisher-<UTC time>/ and keeps
+ * the newest 20 of those copies. The folder must be outside the publisher folder and outside every git
+ * repository (a USB drive, a synced folder). To restore, copy the NEWEST copy back.
+ *
  * Formats are documented in docs/PLUGIN-V2.md ("Phân phối") and read by packages/core/src/plugins/v2/
  * (catalog.ts, license.ts, container.ts). Core tests run this file and check the app reads its output.
  */
 import { createCipheriv, createHash, createHmac, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export const PACKAGE_MAGIC = 'INFRAPKG'
@@ -326,10 +334,22 @@ function readContentKey(pub, id, version) {
   return Buffer.from(readFileSync(path, 'utf8').trim(), 'base64url')
 }
 
-/** Build + sign catalog.json from publisher.json (bumps `sequence`: the app refuses an older catalog). */
+/**
+ * Next catalog `sequence`. The app refuses a catalog whose sequence is lower than the highest it has
+ * seen (someone serving an old catalog again). Counting +1 from publisher.json alone goes BACKWARDS
+ * when an older publisher.json comes back from a backup, and every installed app would then refuse
+ * your new catalogs. The clock (seconds) keeps it moving forward; +1 still wins when several catalogs
+ * are signed within one second.
+ */
+export function nextSequence(previous, now = Date.now()) {
+  const prev = Number.isInteger(previous) && previous >= 0 ? previous : 0
+  return Math.max(prev + 1, Math.floor(now / 1000))
+}
+
+/** Build + sign catalog.json from publisher.json (raises `sequence`: the app refuses an older catalog). */
 export function buildCatalog(pub, opts = {}, now = Date.now()) {
   const s = pub.state
-  s.sequence += 1
+  s.sequence = nextSequence(s.sequence, now)
   const plugins = Object.entries(s.plugins)
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([id, p]) => {
@@ -373,6 +393,132 @@ export function buildCatalog(pub, opts = {}, now = Date.now()) {
   writeFileSync(file, `${JSON.stringify({ format: 'infra-plugin-catalog', payload, signature })}\n`)
   saveState(pub)
   return file
+}
+
+// ---------------------------------------------------------------- backup
+
+/** Snapshots kept per backup folder (only the tool's own `infra-publisher-<time>` folders count). */
+export const BACKUP_KEEP = 20
+const SNAPSHOT_RE = /^infra-publisher-(\d{8}T\d{6}Z)(?:-(\d+))?$/
+
+/** Real path, also for a folder that does not exist yet (junctions, symlinks, 8.3 names resolved). */
+function realPath(path) {
+  let p = resolve(path)
+  const rest = []
+  for (;;) {
+    try {
+      return join(realpathSync.native(p), ...rest)
+    } catch {
+      const parent = dirname(p)
+      if (parent === p) return resolve(path)
+      rest.unshift(basename(p))
+      p = parent
+    }
+  }
+}
+
+/** `child` is `parent` itself or below it (path.relative ignores case on Windows, like the disk). */
+function isInside(child, parent) {
+  const r = relative(parent, child)
+  return r === '' || (r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r))
+}
+
+/** The git working tree holding `dir` (a `.git` folder or file in it or above it), or null. */
+export function gitWorkTreeOf(dir) {
+  let d = realPath(dir)
+  for (;;) {
+    if (existsSync(join(d, '.git'))) return d
+    const parent = dirname(d)
+    if (parent === d) return null
+    d = parent
+  }
+}
+
+function checkBackupDir(keysDir, backupDir) {
+  const dir = realPath(backupDir)
+  if (isInside(dir, realPath(keysDir))) {
+    fail(`The backup folder ${backupDir} is inside the publisher folder ${keysDir}: a copy that is lost together with the original is no backup. Choose another drive or a synced folder.`)
+  }
+  const repo = gitWorkTreeOf(dir)
+  if (repo) fail(`The backup folder ${backupDir} is inside the git repository ${repo}. These are secret keys: keep them out of every repository.`)
+}
+
+/** Where snapshots go: INFRA_PUBLISHER_BACKUP, else `backupDir` in publisher.json, else null (not set up). */
+export function backupTarget(state, env = process.env) {
+  if (env.INFRA_PUBLISHER_BACKUP) return { dir: resolve(env.INFRA_PUBLISHER_BACKUP), from: 'INFRA_PUBLISHER_BACKUP' }
+  if (typeof state.backupDir === 'string' && state.backupDir) return { dir: state.backupDir, from: 'publisher.json' }
+  return null
+}
+
+/** Remember the backup folder in publisher.json (created if missing). `null` turns automatic backups off. */
+export function setBackupDir(pub, dir) {
+  if (dir === null) {
+    delete pub.state.backupDir
+    saveState(pub)
+    return null
+  }
+  if (typeof dir !== 'string' || !dir.trim()) fail('--dir needs a folder')
+  const abs = resolve(dir)
+  checkBackupDir(pub.keysDir, abs)
+  mkdirSync(abs, { recursive: true, mode: 0o700 })
+  pub.state.backupDir = abs
+  saveState(pub)
+  return abs
+}
+
+function copyTree(from, to) {
+  mkdirSync(to, { mode: 0o700 })
+  for (const name of readdirSync(from)) {
+    const st = statSync(join(from, name))
+    if (st.isDirectory()) copyTree(join(from, name), join(to, name))
+    else if (st.isFile()) writeFileSync(join(to, name), readFileSync(join(from, name)), { mode: 0o600, flag: 'wx' })
+  }
+}
+
+function pruneSnapshots(backupDir, keep, keysDir) {
+  const live = realPath(keysDir)
+  const snaps = readdirSync(backupDir, { withFileTypes: true })
+    .map((e) => ({ e, m: SNAPSHOT_RE.exec(e.name) }))
+    .filter(({ e, m }) => m && e.isDirectory())
+    .map(({ e, m }) => ({ name: e.name, stamp: m[1], n: Number(m[2] ?? 1) }))
+    .sort((a, b) => (a.stamp === b.stamp ? a.n - b.n : a.stamp < b.stamp ? -1 : 1))
+  const pruned = []
+  for (const s of snaps.slice(0, Math.max(0, snaps.length - keep))) {
+    const full = join(backupDir, s.name)
+    // Working straight from a restored copy (--keys-dir pointing at one): never delete the live folder
+    if (isInside(live, realPath(full))) continue
+    rmSync(full, { recursive: true, force: true })
+    pruned.push(s.name)
+  }
+  return pruned
+}
+
+/**
+ * Copy the whole publisher folder to `<backupDir>/infra-publisher-<UTC time>/` (files 0600, folders
+ * 0700, like writeSecret), then keep the newest BACKUP_KEEP of the tool's own snapshots. Anything else
+ * in the backup folder is left alone. The backup folder must exist already: an unplugged drive has to
+ * fail loudly, not quietly fill a new empty folder on the wrong disk.
+ */
+export function snapshotPublisher(keysDir, backupDir, now = Date.now()) {
+  const src = resolve(keysDir)
+  const dir = resolve(backupDir)
+  checkBackupDir(src, dir)
+  if (!existsSync(join(src, 'publisher.json'))) fail(`No publisher folder at ${src}`)
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) fail(`The backup folder ${dir} does not exist (drive not plugged in?). Plug it in, or choose another with "backup --dir <folder>".`)
+  const stamp = `${new Date(now).toISOString().slice(0, 19).replace(/[-:]/g, '')}Z`
+  let name = `infra-publisher-${stamp}`
+  for (let n = 2; existsSync(join(dir, name)); n++) name = `infra-publisher-${stamp}-${n}`
+  // Copied under a name that is not a snapshot's, then renamed: a copy cut halfway never counts as one
+  const partial = join(dir, `.${name}.partial`)
+  rmSync(partial, { recursive: true, force: true })
+  try {
+    copyTree(src, partial)
+    renameSync(partial, join(dir, name))
+  } catch (e) {
+    rmSync(partial, { recursive: true, force: true })
+    throw e
+  }
+  return { path: join(dir, name), pruned: pruneSnapshots(dir, BACKUP_KEEP, src) }
 }
 
 // ---------------------------------------------------------------- CLI
@@ -427,6 +573,35 @@ function printUpload(pub, files) {
   console.log('')
 }
 
+/** How to run this tool again on the same publisher folder (with --keys-dir when it is not the default). */
+function selfCommand(keysDir) {
+  return keysDir === resolve(defaultKeysDir()) ? 'node infra-publish.mjs' : `node infra-publish.mjs --keys-dir "${keysDir}"`
+}
+
+function printSnapshot(snap) {
+  const pruned = snap.pruned.length ? ` (removed ${snap.pruned.length} older, keeping the newest ${BACKUP_KEEP})` : ''
+  console.log(`Backup: ${snap.path}${pruned}`)
+}
+
+/**
+ * After every command that changed the publisher folder: copy it to the backup folder, or say in one
+ * line that nothing does. A failed backup does not undo the command (its files are written and the
+ * upload commands printed), but it must not pass quietly either.
+ */
+function backupAfterWrite(pub) {
+  const target = backupTarget(pub.state)
+  if (!target) {
+    console.log(`Reminder: ${pub.keysDir} is not backed up automatically. Once: ${selfCommand(pub.keysDir)} backup --dir <folder outside any git repo>`)
+    return
+  }
+  try {
+    printSnapshot(snapshotPublisher(pub.keysDir, target.dir))
+  } catch (e) {
+    console.error(`\nWARNING: backup FAILED: ${e.message}`)
+    console.error(`The change is saved in ${pub.keysDir} but NOT backed up. Fix the cause, then run: ${selfCommand(pub.keysDir)} backup\n`)
+  }
+}
+
 function main(argv) {
   const args = parseArgs(argv)
   const [cmd, sub, arg] = args._
@@ -443,9 +618,11 @@ function main(argv) {
         keysTag: args.keysTag
       })
       console.log(`Publisher folder: ${keysDir}`)
-      console.log('BACK IT UP NOW (password manager / USB). It holds your signing key and master secret.\n')
+      console.log('BACK IT UP. It holds your signing key and master secret. To copy it after every change to a USB')
+      console.log(`drive or a synced folder (outside any git repo): ${selfCommand(keysDir)} backup --dir <folder>\n`)
       console.log(`Catalog URL: ${pub.state.catalogUrl}`)
       console.log(`Source link (safe to share — restricted plugins stay locked):\n\n${sourceLink(pub)}\n`)
+      backupAfterWrite(pub)
       return
     }
     case 'github': {
@@ -454,6 +631,7 @@ function main(argv) {
       const catalog = buildCatalog(pub, { out: args.out })
       console.log(`GitHub sign-in set to ${pub.state.github.repo}. Pack restricted plugins again so their .ck files exist.`)
       printUpload(pub, { packages: [], catalog })
+      backupAfterWrite(pub)
       return
     }
     case 'pack': {
@@ -463,6 +641,7 @@ function main(argv) {
       const catalog = buildCatalog(pub, { out: args.out })
       console.log(`Packed ${packed.id} ${packed.version} (${Math.round(packed.size / 1024)} KiB) → ${rel(packed.file)}`)
       printUpload(pub, { packages: [packed], catalog })
+      backupAfterWrite(pub)
       return
     }
     case 'catalog': {
@@ -470,6 +649,7 @@ function main(argv) {
       const catalog = buildCatalog(pub, { out: args.out })
       console.log(`Signed ${rel(catalog)} (sequence ${pub.state.sequence})`)
       printUpload(pub, { packages: [], catalog })
+      backupAfterWrite(pub)
       return
     }
     case 'license': {
@@ -482,6 +662,7 @@ function main(argv) {
         console.log('Send this code to the holder only AFTER the catalog upload (it is a secret, like a password):\n')
         console.log(code)
         console.log('')
+        backupAfterWrite(pub)
         return
       }
       if (sub === 'revoke') {
@@ -490,6 +671,7 @@ function main(argv) {
         const catalog = buildCatalog(pub, { out: args.out })
         console.log(`Revoked ${arg}. The app drops it once it sees the new catalog.`)
         printUpload(pub, { packages: [], catalog })
+        backupAfterWrite(pub)
         return
       }
       if (sub === 'list') {
@@ -507,8 +689,32 @@ function main(argv) {
       console.log(sourceLink(loadPublisher(keysDir)))
       return
     }
-    default:
-      console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 21).map((l) => l.replace(/^ \*\/?\s?/, '')).join('\n'))
+    case 'backup': {
+      // loadPublisher first: a damaged folder (key unreadable) must not be copied over good backups
+      const pub = loadPublisher(keysDir)
+      if (args.off === true) {
+        setBackupDir(pub, null)
+        console.log(`Automatic backups are off. Back ${keysDir} up yourself after every change.`)
+        return
+      }
+      if (args.dir !== undefined) console.log(`Every command that changes ${keysDir} now copies it to ${setBackupDir(pub, args.dir)}`)
+      const target = backupTarget(pub.state)
+      if (!target) fail(`No backup folder yet. Choose one outside any git repo: ${selfCommand(keysDir)} backup --dir <folder>`)
+      if (target.from === 'INFRA_PUBLISHER_BACKUP') console.log(`INFRA_PUBLISHER_BACKUP is set, so backups go to ${target.dir}`)
+      try {
+        printSnapshot(snapshotPublisher(keysDir, target.dir))
+      } catch (e) {
+        if (e instanceof PublishError) throw e
+        fail(`Backup failed: ${e.message}`)
+      }
+      return
+    }
+    default: {
+      // Help = the comment at the top of this file
+      const lines = readFileSync(new URL(import.meta.url), 'utf8').split(/\r?\n/)
+      const end = lines.findIndex((l) => l.startsWith(' */'))
+      console.log(lines.slice(1, end).map((l) => l.replace(/^ \*\s?/, '')).join('\n'))
+    }
   }
 }
 

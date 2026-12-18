@@ -82,8 +82,8 @@ export function registerDockerIpc(): void {
     }
   )
 
-  // `docker logs -f`: dòng về qua LOG_TAIL_EVENT, dừng bằng LOG_TAIL_STOP — cùng cơ chế (và cùng
-  // kỷ luật dọn dẹp) với F30, xem `startLogStream`.
+  // `docker logs -f`: dòng về qua LOG_TAIL_EVENT, dừng bằng LOG_TAIL_STOP — kỷ luật dọn dẹp ở
+  // `startLogStream`.
   ipcMain.handle(
     IPC.DOCKER_FOLLOW,
     async (event, hostId: string, ref: string, tail: number, sudo: boolean): Promise<LogTailStartResult> => {

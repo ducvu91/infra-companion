@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AI_CHAT_LOG_REPORT_CHARS,
   AI_CHAT_SAVED_RESULT_CHARS,
   chatForSave,
   chatScopeHostIds,
   chatTitle,
+  cleanLogReportContext,
   diagnosisToChat,
   findMentionedHosts,
   shellBlocks,
@@ -194,5 +196,28 @@ describe('diagnosisToChat', () => {
     const failed = diagnosisToChat({ ...base, status: 'error', error: 'API 401' })[1]
     expect(stopped).toMatchObject({ stopped: true })
     expect(failed).toMatchObject({ error: 'API 401' })
+  })
+})
+
+describe('cuộc trò chuyện cũ có báo cáo log đính kèm', () => {
+  // Bản trước tạo các cuộc mở đầu bằng `context.logReport`; mở lại và lưu lại phải giữ nguyên nó
+  const old: AiChatMessageDto[] = [
+    { role: 'user', text: 'Phân tích báo cáo log của app-01', ts: 1, context: { hostLabel: 'app-01', logReport: { title: 'app-01 · 24h', brief: 'Top IPs: 203.0.113.10 12600' } } },
+    { role: 'assistant', ts: 1, steps: [{ text: 'Nguyên nhân: backend quá tải.', calls: [] }] }
+  ]
+
+  it('lưu lại không làm mất báo cáo đính kèm', () => {
+    expect(chatForSave(old)[0]).toEqual(old[0])
+  })
+
+  it('sai kiểu hoặc tóm tắt rỗng → bỏ', () => {
+    for (const bad of [null, 'text', 5, {}, { title: 'x' }, { title: 'x', brief: '   ' }, { brief: 7 }]) expect(cleanLogReportContext(bad)).toBeUndefined()
+  })
+
+  it('gọn nhãn, cắt bản tóm tắt quá dài, nhãn sai kiểu thành rỗng', () => {
+    const out = cleanLogReportContext({ title: '  app-01 ·\n 24h  ', brief: 'y'.repeat(AI_CHAT_LOG_REPORT_CHARS + 50) })
+    expect(out?.title).toBe('app-01 · 24h')
+    expect(out?.brief).toHaveLength(AI_CHAT_LOG_REPORT_CHARS)
+    expect(cleanLogReportContext({ title: 3, brief: 'b' })).toEqual({ title: '', brief: 'b' })
   })
 })

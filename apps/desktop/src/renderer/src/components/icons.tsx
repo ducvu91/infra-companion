@@ -357,7 +357,9 @@ export function CategoryGlyph({ id, size = 16 }: { id: string; size?: number }) 
         <circle cx="12" cy="12" r="3" />
         <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" />
       </>
-    )
+    ),
+    // Mảnh ghép: nhóm Plugin ở tab Tất cả tính năng
+    plugins: <path d="M3.5 8.5h4a2.5 2.5 0 1 1 4 0h4v4a2.5 2.5 0 1 1 0 4v4h-12z" />
   }
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="shrink-0" {...LINE} strokeWidth={1.9}>

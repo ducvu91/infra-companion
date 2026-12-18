@@ -426,7 +426,7 @@ export const RUNBOOK_LIBRARY: readonly Runbook[] = [
     title: 'Đọc access log nginx: IP nào cào, lỗi 5xx ở đâu',
     category: 'logs',
     tags: ['nginx', 'access.log', 'awk', '5xx', 'top ip', 'bot'],
-    summary: 'Vài dòng awk trả lời nhanh: ai đang gọi nhiều nhất, URL nào lỗi, lỗi bắt đầu từ lúc nào. App có 🪵 Xem log để theo dõi sống, kể cả nhiều host cùng lúc.',
+    summary: 'Vài dòng awk trả lời nhanh: ai đang gọi nhiều nhất, URL nào lỗi, lỗi bắt đầu từ lúc nào.',
     warnings: ['Sau load balancer, cột $1 là IP của LB — đọc IP thật ở `$http_x_forwarded_for` (cần log_format có trường này).'],
     variants: [
       {

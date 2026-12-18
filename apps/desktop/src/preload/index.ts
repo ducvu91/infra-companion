@@ -269,21 +269,8 @@ const api: InfraApi = {
     onRotateProgress: (cb) => subscribe<import('@infra/shared').RotateProgress>(IPC.KEY_ROTATE_PROGRESS, cb)
   },
   logTail: {
-    start: (hostId, path) => ipcRenderer.invoke(IPC.LOG_TAIL_START, hostId, path),
-    runFinding: (runId, findingId, index) => ipcRenderer.invoke(IPC.LOG_TAIL_RUN, runId, findingId, index),
     stop: (id) => ipcRenderer.invoke(IPC.LOG_TAIL_STOP, id),
     onEvent: (cb) => subscribe<LogTailEvent>(IPC.LOG_TAIL_EVENT, cb)
-  },
-  logReport: {
-    detect: (hostId) => ipcRenderer.invoke(IPC.LOG_REPORT_DETECT, hostId),
-    run: (input) => ipcRenderer.invoke(IPC.LOG_REPORT_RUN, input),
-    cancel: (runId) => ipcRenderer.invoke(IPC.LOG_REPORT_CANCEL, runId),
-    onProgress: (cb) => subscribe<import('@infra/shared').LogReportProgress>(IPC.LOG_REPORT_PROGRESS, cb),
-    history: (hostId) => ipcRenderer.invoke(IPC.LOG_REPORT_HISTORY, hostId),
-    load: (id) => ipcRenderer.invoke(IPC.LOG_REPORT_LOAD, id),
-    saveAi: (id, text) => ipcRenderer.invoke(IPC.LOG_REPORT_SAVE_AI, id, text),
-    delete: (id) => ipcRenderer.invoke(IPC.LOG_REPORT_DELETE, id),
-    exportFile: (input) => ipcRenderer.invoke(IPC.LOG_REPORT_EXPORT, input)
   },
   diag: {
     disk: (hostId, path) => ipcRenderer.invoke(IPC.DIAG_DISK, hostId, path),

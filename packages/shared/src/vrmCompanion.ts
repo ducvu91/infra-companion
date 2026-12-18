@@ -88,7 +88,7 @@ export function bubbleText(kind: AppEventKind, title: string): string {
 /** Một nút trên bong bóng: mở đúng một công cụ (id trong danh mục công cụ của renderer). */
 export interface VrmBubbleAction {
   tool: string
-  /** Host của sự kiện — công cụ nào biết chọn host (Phân tích log) thì mở sẵn ở host đó. */
+  /** Host của sự kiện — để công cụ biết chọn host có thể mở sẵn ở host đó. */
   hostId: string | null
 }
 
@@ -116,8 +116,8 @@ export function eventActions(ev: {
   const list: VrmBubbleAction[] = (() => {
     switch (ev.source) {
       case 'monitor':
-        // Tải cao / đĩa đầy: xem số đo trước, rồi xem log của chính máy đó
-        return [{ tool: 'monitor', hostId: h }, ...(h ? [{ tool: 'log-report', hostId: h }] : [])]
+        // Tải cao / đĩa đầy: xem số đo của chính máy đó
+        return [{ tool: 'monitor', hostId: h }]
       case 'watcher':
         return [{ tool: 'monitor', hostId: h }]
       case 'http':
@@ -206,7 +206,6 @@ export function dozeNod(tMs: number, periodMs = DOZE_NOD_MS): number {
  */
 export const TOOL_INTRO_IDS: readonly string[] = [
   'monitor',
-  'log-report',
   'http-checks',
   'tunnels',
   'snippets',

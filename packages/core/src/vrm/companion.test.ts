@@ -85,14 +85,8 @@ describe('chữ trong bong bóng', () => {
 describe('nút trên bong bóng cảnh báo', () => {
   const alert = { kind: 'alert' as const, severity: 'warning' as const, hostId: 'h1' }
 
-  it('Monitoring: mở Monitoring, rồi Phân tích log của đúng host đó', () => {
-    expect(eventActions({ ...alert, source: 'monitor' })).toEqual([
-      { tool: 'monitor', hostId: 'h1' },
-      { tool: 'log-report', hostId: 'h1' }
-    ])
-  })
-
-  it('không có host thì không mời Phân tích log (không biết xem log máy nào)', () => {
+  it('Monitoring: mở Monitoring, mang theo host của cảnh báo', () => {
+    expect(eventActions({ ...alert, source: 'monitor' })).toEqual([{ tool: 'monitor', hostId: 'h1' }])
     expect(eventActions({ ...alert, source: 'monitor', hostId: null })).toEqual([{ tool: 'monitor', hostId: null }])
   })
 

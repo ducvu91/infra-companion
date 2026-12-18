@@ -288,6 +288,12 @@ HTTPS), app tự kiểm. Code ở core: `distCodec.ts`, `license.ts`, `catalog.t
 - URL danh mục phải là `https` (`http` chỉ cho `127.0.0.1` / `localhost` để thử), không có user:pass.
   Danh mục ≤ 2 MiB, gói ≤ 64 MiB; tải có timeout và chặn cỡ ngay khi đang tải.
 - App tải danh mục khi mở Marketplace, và mỗi 6 giờ cho nguồn có plugin đã cài.
+- **Marketplace chính thức**: `docs/landing/registry/catalog.json` + `docs/landing/registry/packages/*.ipkg`,
+  sinh bằng `node scripts/build-official-catalog.mjs` (đóng gói các plugin mẫu trong
+  `packages/plugin-sdk/examples/` dạng công khai, ký bằng khoá registry của app). Flow Pages đưa lên
+  khi push `main`, nên danh mục mới tới người dùng **không cần** phát hành app. Danh mục và gói phải
+  vào cùng một commit (sha256 của gói nằm trong danh mục đã ký); `officialCatalog.test.ts` đỏ khi
+  chúng lệch nhau, hay khi plugin mẫu đổi version mà quên chạy lại script.
 
 ### Gói `.ipkg`
 
@@ -353,6 +359,36 @@ HTTPS), app tự kiểm. Code ở core: `distCodec.ts`, `license.ts`, `catalog.t
 (`pack`), dựng và ký danh mục (`catalog`), cấp / thu hồi / liệt kê mã (`license`), in link nguồn
 (`link`). Khoá ký và khoá gốc nằm **ngoài repo** (`~/.infra-publisher`, đổi bằng
 `INFRA_PUBLISHER_DIR`). Công cụ chỉ in lệnh `gh release` để người phát hành tự chạy.
+
+**Sao lưu tự động.** Mỗi lệnh ghi vào thư mục người phát hành (`init`, `pack`, `catalog`,
+`license issue`, `license revoke`, `github`) đều thêm thứ mất là không lấy lại được (khoá nội dung
+mới, giấy phép mới), nên phải sao lưu sau **mỗi** lệnh chứ không phải một lần.
+
+- `backup --dir <thư mục>` ghi thư mục sao lưu vào `publisher.json` (`backupDir`) và chép bản đầu
+  tiên. Từ đó mỗi lệnh ghi chép cả thư mục sang `<thư mục>/infra-publisher-<giờ UTC>/` (file 0600,
+  thư mục 0700 như `writeSecret`; Windows bỏ qua mode, quyền theo thư mục cha), in đường dẫn, giữ
+  **20** bản mới nhất. Chỉ xoá thư mục đúng mẫu tên của chính nó, thứ khác trong đó để yên; bản chép
+  dở dang mang tên khác nên không bao giờ được tính.
+- `backup` chép ngay; `backup --off` tắt; biến `INFRA_PUBLISHER_BACKUP` thắng cài đặt trong file.
+- Từ chối thư mục sao lưu nằm **trong thư mục người phát hành** (mất cùng lúc với bản gốc) hay **trong
+  một repo git** (có `.git` ở nó hoặc thư mục cha, kể cả worktree): đây là khoá bí mật, không được vào
+  repo nào.
+- Thư mục sao lưu không còn (ổ USB đã rút) thì **không tự tạo** (trên Linux, tạo lại đường dẫn của ổ
+  chưa gắn là ghi lên ổ hệ thống mà tưởng đã sao lưu): lệnh vẫn xong, in `WARNING: backup FAILED` ra
+  stderr kèm lệnh chạy lại. Chưa cài thư mục sao lưu thì cuối mỗi lệnh ghi có một dòng nhắc.
+- Lệnh `backup` gọi `loadPublisher` trước: thư mục hỏng (khoá không đọc được) không được chép đè lên
+  các bản tốt rồi đẩy chúng ra khỏi 20 bản.
+- `--keys-dir` trỏ thẳng vào một bản sao lưu: bước dọn bản cũ bỏ qua chính thư mục đang dùng.
+- Khôi phục = chép bản **mới nhất** về `~/.infra-publisher`. Bản cũ hơn thì mất những gì làm sau nó:
+  mã kích hoạt cấp sau rơi khỏi danh mục (người nhận không cài / cập nhật được tới khi cấp mã mới),
+  plugin đóng gói sau phải đóng lại với version mới.
+
+**`sequence` theo đồng hồ.** `sequence = max(cũ + 1, giây Unix hiện tại)`, không chỉ `cũ + 1`. App
+từ chối danh mục có `sequence` thấp hơn bản cao nhất đã thấy; khôi phục `publisher.json` cũ từ bản sao
+lưu mà đếm +1 thì `sequence` lùi và **mọi** máy đã cài từ chối danh mục mới. Theo đồng hồ thì chỉ còn
+lùi khi ký liền nhiều danh mục trong cùng một giây rồi khôi phục ngay. App không phải đổi gì:
+`parseCatalog` chỉ đòi số nguyên ≥ 0, giây Unix nằm xa dưới `Number.MAX_SAFE_INTEGER`, và nguồn đang
+có `sequence` nhỏ (đếm kiểu cũ) nhảy lên giờ hiện tại vẫn là tăng.
 
 ### Cài từ thư mục
 
@@ -456,7 +492,6 @@ cần Marketplace và SDK có trước.
 ## Để sau v2
 
 - Quyền `network` (danh sách origin, proxy qua main).
-- Đăng danh mục Marketplace chính thức (`catalog.json` ký bằng khoá registry của app).
 - Cài từ file gói tải tay (hiện chỉ cài qua danh mục của một nguồn).
 - Tách bộ UI dùng chung thành package có version (hiện plugin tự mang UI của nó).
 - Gỡ hẳn plugin v1.
