@@ -69,6 +69,13 @@ export async function downloadVerified(url: string, dest: string, opts: Download
     await rename(part, dest)
   } catch (error) {
     out.destroy()
+    /**
+     * Chờ stream ĐÓNG HẲN rồi mới xoá. `createWriteStream` mở file bất đồng bộ: hỏng ngay ở chunk
+     * đầu (vượt `maxBytes`) là lúc file còn chưa được tạo — `rm` chạy trước, rồi stream mới mở
+     * file và để lại một `.part` rỗng. Máy bận thì dính (test đỏ khi chạy cả bộ, xanh khi chạy lẻ).
+     * Xét `closed` trước: lỗi sau `finish` (sai hash) thì stream đã đóng, chờ `close` là treo mãi.
+     */
+    if (!out.closed) await once(out, 'close')
     await rm(part, { force: true })
     if (error instanceof DownloadError) throw error
     throw new DownloadError('network', error instanceof Error ? error.message : String(error))

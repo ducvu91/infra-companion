@@ -36,11 +36,24 @@ interface VrmChatState {
    * một lần mở; là bộ đếm chứ không phải cờ để hai yêu cầu liên tiếp không bị gộp thành một.
    */
   openRequest: number
+  /**
+   * Bộ đếm yêu cầu BẬT/TẮT bong bóng chat (phím Ctrl+Shift+I). Tách khỏi `openRequest` vì nút thu
+   * về ở dock AI luôn muốn MỞ, còn phím tắt thì bấm lần hai phải đóng.
+   */
+  toggleRequest: number
+  /**
+   * Mở chat ngay khi nhân vật dựng xong — cho phím tắt lúc nhân vật đang tắt. Không dùng được bộ
+   * đếm ở trên: panel mới mount coi số đếm hiện có là "đã thấy" (cố ý, để mount lại không tự bật
+   * chat), nên yêu cầu gửi trước lúc mount sẽ bị bỏ qua.
+   */
+  openWhenReady: boolean
   setDraft: (v: string) => void
   setBusy: (v: boolean) => void
   setMini: (v: boolean) => void
   setAttached: (v: boolean) => void
   requestOpen: () => void
+  requestToggle: () => void
+  setOpenWhenReady: (v: boolean) => void
   push: (turn: VrmChatTurn) => void
   /** Trả lịch sử về một mốc đã biết (dùng khi lượt hỏi thất bại). */
   restore: (history: VrmChatTurn[], draft: string) => void
@@ -54,11 +67,15 @@ export const useVrmChatStore = create<VrmChatState>((set) => ({
   mini: false,
   attached: false,
   openRequest: 0,
+  toggleRequest: 0,
+  openWhenReady: false,
   setDraft: (draft) => set({ draft }),
   setBusy: (busy) => set({ busy }),
   setMini: (mini) => set({ mini }),
   setAttached: (attached) => set({ attached }),
   requestOpen: () => set((s) => ({ openRequest: s.openRequest + 1 })),
+  requestToggle: () => set((s) => ({ toggleRequest: s.toggleRequest + 1 })),
+  setOpenWhenReady: (openWhenReady) => set({ openWhenReady }),
   push: (turn) => set((s) => ({ history: appendTurn(s.history, turn) })),
   restore: (history, draft) => set({ history, draft }),
   clear: () => set({ history: [], draft: '' })

@@ -32,6 +32,7 @@ export const APP_SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   { key: 'dashboard.sc.broadcast', combo: ['Ctrl', 'Shift', 'B'] },
   { key: 'dashboard.sc.sidebar', combo: ['Ctrl', 'Shift', 'H'] },
   { key: 'dashboard.sc.ai', combo: ['Ctrl', 'I'] },
+  { key: 'dashboard.sc.vrmChat', combo: ['Ctrl', 'Shift', 'I'] },
   // F24 — ô tìm lệnh đã chạy. Ctrl+Shift+R chứ không Ctrl+R: Ctrl+R để dành cho
   // reverse-search của bash trong terminal.
   { key: 'cmdHistory.title', combo: ['Ctrl', 'Shift', 'R'] },

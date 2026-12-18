@@ -8,6 +8,7 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { VRM_PROBE_BYTES, probeVrm } from '@infra/core'
 import {
   cleanFolderMotions,
+  cleanMiniSize,
   cleanPos,
   DEFAULT_VRM_FOLDER_MOTIONS,
   DEFAULT_VRM_SETTINGS,
@@ -35,7 +36,11 @@ import {
   type VrmReadResult,
   type VrmSampleProgress,
   type VrmSampleResult,
-  type VrmSettingsDto
+  type VrmSavePngResult,
+  type VrmSettingsDto,
+  isPngBytes,
+  snapshotFileName,
+  SNAPSHOT_MAX_BYTES
 } from '@infra/shared'
 
 /**
@@ -154,7 +159,13 @@ async function readSettingsRaw(): Promise<VrmSettingsDto> {
       desktopOverlay: raw.desktopOverlay !== false,
       clickThrough: raw.clickThrough === true,
       groundRing: raw.groundRing !== false,
-      peek: raw.peek !== false
+      peek: raw.peek !== false,
+      focus: raw.focus === true,
+      mini: raw.mini === true,
+      miniCollapsed: raw.miniCollapsed === true,
+      miniSize: cleanMiniSize(raw.miniSize),
+      miniPosX: cleanPos(raw.miniPosX),
+      miniPosY: cleanPos(raw.miniPosY)
     }
   } catch {
     return { ...DEFAULT_VRM_SETTINGS }
@@ -786,10 +797,43 @@ export function registerVrmIpc(): () => void {
       desktopOverlay: next.desktopOverlay !== false,
       clickThrough: next.clickThrough === true,
       groundRing: next.groundRing !== false,
-      peek: next.peek !== false
+      peek: next.peek !== false,
+      focus: next.focus === true,
+      mini: next.mini === true,
+      miniCollapsed: next.miniCollapsed === true,
+      miniSize: cleanMiniSize(next.miniSize),
+      miniPosX: cleanPos(next.miniPosX),
+      miniPosY: cleanPos(next.miniPosY)
     }
     await writeSettingsFile(clean)
     return clean
+  })
+
+  /**
+   * Lưu ảnh chụp nhân vật. Renderer chỉ GỢI Ý tên; thư mục và tên cuối cùng do user chọn trong hộp
+   * Lưu của hệ điều hành, nên renderer không ghi được ra chỗ nào user không chọn.
+   *
+   * Kiểm chữ ký PNG + trần kích thước TRƯỚC khi mở hộp: bytes hỏng mà vẫn mở hộp Lưu thì user
+   * chọn chỗ xong mới biết hỏng, hoặc tệ hơn — ghi ra một file `.png` không mở được.
+   */
+  ipcMain.handle(IPC.VRM_SAVE_PNG, async (event, bytes: unknown, name: unknown): Promise<VrmSavePngResult> => {
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength > SNAPSHOT_MAX_BYTES || !isPngBytes(bytes)) {
+      return { ok: false, reason: 'invalid' }
+    }
+    const suggested = typeof name === 'string' && name.endsWith('.png') ? name : snapshotFileName(null, new Date())
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const options = {
+      defaultPath: join(app.getPath('pictures'), basename(suggested)),
+      filters: [{ name: 'PNG', extensions: ['png'] }]
+    }
+    const pick = parent ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options)
+    if (pick.canceled || !pick.filePath) return { ok: false, reason: 'canceled' }
+    try {
+      await writeFile(pick.filePath, bytes)
+      return { ok: true, path: pick.filePath }
+    } catch (error) {
+      return { ok: false, reason: 'io', message: error instanceof Error ? error.message : String(error) }
+    }
   })
 
   return () => {
@@ -800,6 +844,7 @@ export function registerVrmIpc(): () => void {
     ipcMain.removeHandler(IPC.VRM_READ)
     ipcMain.removeHandler(IPC.VRM_GET_SETTINGS)
     ipcMain.removeHandler(IPC.VRM_SET_SETTINGS)
+    ipcMain.removeHandler(IPC.VRM_SAVE_PNG)
     ipcMain.removeHandler(IPC.VRM_PICK_ANIMATION)
     ipcMain.removeHandler(IPC.VRM_MOTION_LIST)
     ipcMain.removeHandler(IPC.VRM_MOTION_DOWNLOAD)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   buildContext,
   clampAnswer,
@@ -745,22 +745,37 @@ export function VrmChatBubble({
   )
 }
 
+/** Một nút trên bong bóng thoại — chỉ MỞ một công cụ, không làm gì khác. */
+export interface VrmBubbleButton {
+  label: string
+  onClick: () => void
+}
+
 /**
  * Bong bóng thoại nổi trên đầu nhân vật khi có thông báo.
  *
- * `pointer-events-none` tuyệt đối: bong bóng nằm đè lên chỗ user hay bấm (đầu nhân vật, menu
- * chuột phải). Từng dính đúng lỗi này với hai nút ✕/⚙ ẩn — `opacity-0` không tắt vùng nhận
- * chuột, và một ô vô hình nuốt click là loại lỗi user không bao giờ đoán ra.
+ * Không có nút thì `pointer-events-none` tuyệt đối: bong bóng nằm đè lên chỗ user hay bấm (đầu
+ * nhân vật, menu chuột phải). Từng dính đúng lỗi này với hai nút ✕/⚙ ẩn — `opacity-0` không tắt
+ * vùng nhận chuột, và một ô vô hình nuốt click là loại lỗi user không bao giờ đoán ra. Có nút thì
+ * bong bóng nhận chuột — nó đang HIỆN và có nút để bấm, không phải vùng vô hình.
  */
 export function VrmSpeechBubble({
   text,
   severity,
   anchor,
-  opaque
+  opaque,
+  tone: toneKind,
+  actions,
+  onHover
 }: {
   readonly text: string
   readonly severity: 'info' | 'warning' | 'critical'
   readonly anchor: { left: number; top: number; width: number; height: number }
+  /** `success` = "đã ổn lại": viền + nền xanh, khác hẳn màu cảnh báo. */
+  readonly tone?: 'success'
+  readonly actions?: readonly VrmBubbleButton[]
+  /** Chuột vào/ra bong bóng — nơi gọi hoãn tự tắt trong lúc user đang với tới nút. */
+  readonly onHover?: (over: boolean) => void
   /**
    * Nền ĐỤC — cho cửa sổ nhân vật ngoài desktop: phía sau là wallpaper/app khác của user, nền 20%
    * alpha trên đó là chữ trắng trên hình nền sáng, không đọc được (đã chụp thử). Trong app thì
@@ -769,9 +784,23 @@ export function VrmSpeechBubble({
   readonly opaque?: boolean
 }) {
   // Kẹp trong cửa sổ: nhân vật đứng sát mép phải nên bong bóng căn giữa theo khung sẽ tràn ra
-  const W = 220
+  const W = actions?.length ? 240 : 220
   const left = Math.min(Math.max(8, anchor.left + anchor.width / 2 - W / 2), Math.max(8, window.innerWidth - W - 8))
-  const tone = opaque
+  /**
+   * Đáy bong bóng đặt sát đỉnh đầu theo chiều cao ĐO ĐƯỢC. Bản cũ trừ cứng 56px (vừa một bong bóng
+   * hai dòng); có hàng nút thì bong bóng cao gần gấp đôi và đè lên mặt nhân vật.
+   */
+  const boxRef = useRef<HTMLDivElement | null>(null)
+  const [height, setHeight] = useState(48)
+  useLayoutEffect(() => {
+    const h = boxRef.current?.offsetHeight
+    if (h && Math.abs(h - height) > 1) setHeight(h)
+  })
+  const tone = toneKind === 'success'
+    ? opaque
+      ? 'border-success bg-success text-white'
+      : 'border-success/70 bg-success/20 text-content'
+    : opaque
     ? severity === 'critical'
       ? 'border-danger bg-danger text-white'
       : severity === 'warning'
@@ -785,10 +814,28 @@ export function VrmSpeechBubble({
 
   return (
     <div
-      style={{ left, top: Math.max(8, anchor.top - 56), width: W }}
-      className={`pointer-events-none fixed z-50 rounded-2xl border px-3 py-2 text-[11px] leading-snug shadow-2xl ${opaque ? '' : 'backdrop-blur'} ${tone}`}
+      ref={boxRef}
+      style={{ left, top: Math.max(8, anchor.top - 8 - height), width: W }}
+      data-vrm-overlay
+      onPointerEnter={actions?.length ? () => onHover?.(true) : undefined}
+      onPointerLeave={actions?.length ? () => onHover?.(false) : undefined}
+      className={`${actions?.length ? 'pointer-events-auto' : 'pointer-events-none'} fixed z-50 rounded-2xl border px-3 py-2 text-[11px] leading-snug shadow-2xl ${opaque ? '' : 'backdrop-blur'} ${tone}`}
     >
-      <div className="line-clamp-3">{text}</div>
+      <div className={actions?.length ? 'line-clamp-4' : 'line-clamp-3'}>{text}</div>
+      {actions && actions.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {actions.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              onClick={a.onClick}
+              className="border-edge bg-elevated text-content hover:border-accent hover:bg-accent/15 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors"
+            >
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
       {/* Mũi nhọn chỉ xuống nhân vật — hình thoi xoay 45° cho ra góc nhọn */}
       <div
         className={`absolute -bottom-1 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-r border-b ${tone}`}

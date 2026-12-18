@@ -35,6 +35,25 @@ import {
   vrmSizePresetOf,
   zoomStep,
   type AppEventSeverity,
+  bubbleText,
+  BUBBLE_ACTION_MS,
+  BUBBLE_MS,
+  eventActions,
+  pickTipKind,
+  pickToolIntro,
+  snapshotFileName,
+  TOOL_INTRO_IDS,
+  toolIntroLeft,
+  toolIntroLine,
+  inMiniCircle,
+  miniAlertOf,
+  miniFracOf,
+  miniSizeStep,
+  VRM_MINI_DOT,
+  VRM_MINI_SIZE_DEFAULT,
+  type MiniAlert,
+  type MiniPoint,
+  type VrmBubbleAction,
   type VrmModelDto,
   type VrmSampleModel,
   type VrmSampleProgress,
@@ -53,7 +72,8 @@ import {
   VrmRadialMenu,
   VrmSidePanel,
   VrmSpeechBubble,
-  type RadialAction
+  type RadialAction,
+  type VrmBubbleButton
 } from './VrmRadialMenu'
 import {
   SetIcon,
@@ -63,6 +83,11 @@ import {
   VrmSettingsFrame
 } from './VrmSettingsFrame'
 import { VrmHeartBurst } from './VrmHeartBurst'
+import { VrmConfettiBurst, VrmZzz } from './VrmCompanionFx'
+import { VrmMiniFrame } from './VrmMiniFrame'
+import { useVrmRest } from '../lib/useVrmRest'
+import { useVrmMini } from '../lib/useVrmMini'
+import { useLogReportStore } from '../stores/logReport'
 import { useEventsStore } from '../stores/events'
 import { useUiStore } from '../stores/ui'
 import { useToastsStore } from '../stores/toasts'
@@ -124,6 +149,21 @@ export function useVrmAutoShow(): void {
   }, [])
 }
 
+/** Một nút trên bong bóng: mở công cụ `tool`; `tryIt` = nút "Mở thử" của lời giới thiệu công cụ. */
+type BubbleAction = VrmBubbleAction & { tryIt?: boolean }
+
+/** Bong bóng thoại trên đầu nhân vật. `tone: 'success'` = "đã ổn lại" (xanh, có ✅). */
+interface Bubble {
+  id: number
+  text: string
+  severity: AppEventSeverity
+  tone?: 'success'
+  actions?: BubbleAction[]
+}
+
+/** Các trường cài đặt của dạng bong bóng — shell chỉ được ghi đúng nhóm này. */
+type MiniPatch = Partial<Pick<VrmSettingsDto, 'mini' | 'miniCollapsed' | 'miniSize' | 'miniPosX' | 'miniPosY'>>
+
 type LoadState =
   | { kind: 'idle' }
   | { kind: 'loading'; ratio: number }
@@ -169,10 +209,23 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
    * nguồn nhưng **một chỗ hiện**, nếu không thì hai bong bóng chồng lên nhau trên cùng cái đầu.
    * `id` chỉ để `useEffect` hẹn giờ nhận ra "đây là câu MỚI" và gia hạn lại từ đầu.
    */
-  const [bubble, setBubble] = useState<{ id: number; text: string; severity: AppEventSeverity } | null>(null)
-  const speak = useCallback((text: string) => {
-    setBubble({ id: Date.now(), text, severity: 'info' })
+  const [bubble, setBubble] = useState<Bubble | null>(null)
+  const speak = useCallback((text: string, actions?: BubbleAction[]) => {
+    setBubble({ id: Date.now(), text, severity: 'info', actions })
   }, [])
+  /** Chuột đang trên bong bóng có nút — hoãn tự tắt, không thì bong bóng biến mất lúc user sắp bấm. */
+  const [bubbleHover, setBubbleHover] = useState(false)
+  /**
+   * Khoá lượt pháo giấy (id sự kiện "đã ổn lại"); tự về `null` sau 3 giây — lâu hơn mảnh giấy bay
+   * lâu nhất. Phải tự xoá: để treo thì bật lại hiệu ứng (tắt chế độ tập trung, nạp lại stage) là
+   * bắn lại một lần ăn mừng đã cũ.
+   */
+  const [celebrate, setCelebrate] = useState<number | null>(null)
+  useEffect(() => {
+    if (celebrate === null) return
+    const h = setTimeout(() => setCelebrate(null), 3000)
+    return () => clearTimeout(h)
+  }, [celebrate])
   /**
    * Góc xoay hiện tại, giữ ngoài React state.
    *
@@ -213,6 +266,12 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
   }, [])
 
   const active = settings?.activeId ? (models.find((m) => m.id === settings.activeId) ?? null) : null
+  /** Chế độ tập trung — đọc qua ref trong listener sự kiện (effect đó cố ý chỉ phụ thuộc `reactToEvents`). */
+  const focus = settings?.focus === true
+  const focusRef = useRef(focus)
+  focusRef.current = focus
+  // Gỡ panel thì bỏ luôn yêu cầu "mở chat khi dựng xong" còn treo (Ctrl+Shift+I lúc đang nạp rồi tắt)
+  useEffect(() => () => useVrmChatStore.getState().setOpenWhenReady(false), [])
 
   /**
    * Xin mở cài đặt (`vrmSettingsRequested`) mà panel đang ở màn hình CÓ KHUNG — chưa có model, mất
@@ -423,8 +482,11 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
        * (cúi xin lỗi) và hết chuyện (ăn mừng). Mức `info` không gọi clip: một thông báo bình
        * thường mà nhân vật diễn cả đoạn 7 giây là làm phiền, không phải báo tin.
        */
-      if (ev.kind === 'recover') motionRef.current?.play('recover')
-      else if (ev.severity !== 'info') motionRef.current?.play('alert')
+      if (ev.kind === 'recover') {
+        motionRef.current?.play('recover')
+        // Pháo giấy là HIỆU ỨNG nên chế độ tập trung tắt nó; bong bóng ✅ thì vẫn hiện
+        if (!focusRef.current) setCelebrate(ev.id)
+      } else if (ev.severity !== 'info') motionRef.current?.play('alert')
 
       /**
        * Bong bóng thoại — kênh thứ ba, và là kênh duy nhất nói được **chuyện gì** vừa xảy ra.
@@ -433,7 +495,14 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
        * Một đợt cảnh báo hàng loạt mà xếp hàng mười bong bóng thì tệ hơn là không có — user
        * phải ngồi chờ hết hàng đợi mới thấy được tình hình hiện tại.
        */
-      setBubble({ id: ev.id, text: ev.title, severity: ev.severity })
+      setBubble({
+        id: ev.id,
+        text: bubbleText(ev.kind, ev.title),
+        severity: ev.severity,
+        tone: ev.kind === 'recover' ? 'success' : undefined,
+        // Nút CHỈ mở công cụ liên quan (Monitoring, Phân tích log…), không làm gì khác
+        actions: eventActions(ev)
+      })
     })
   }, [settings?.reactToEvents])
 
@@ -455,11 +524,18 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
 
   // Tự tắt sau 6 giây. Hẹn giờ đặt theo `bubble.id` nên thông báo mới luôn gia hạn lại từ đầu
   // thay vì bị cái cũ tắt sớm.
+  /**
+   * Có nút thì sống lâu hơn (`BUBBLE_ACTION_MS`) và KHÔNG tắt trong lúc chuột đang trên bong bóng:
+   * đọc xong rồi với chuột tới nút mà nó biến mất ngay trước cú bấm là kiểu lỗi làm người ta bỏ dùng.
+   */
   useEffect(() => {
-    if (!bubble) return
-    const h = setTimeout(() => setBubble(null), 6000)
+    if (!bubble || bubbleHover) return
+    const h = setTimeout(() => setBubble(null), bubble.actions?.length ? BUBBLE_ACTION_MS : BUBBLE_MS)
     return () => clearTimeout(h)
-  }, [bubble])
+  }, [bubble, bubbleHover])
+  // Bong bóng mới thay cái cũ ngay dưới con trỏ thì không có `pointerleave` nào báo — xoá cờ theo id
+  useEffect(() => setBubbleHover(false), [bubble?.id])
+  const closeBubble = useCallback(() => setBubble(null), [])
 
   /**
    * Theo kích thước khung bằng `ResizeObserver`, không bằng sự kiện `resize` của window:
@@ -480,6 +556,41 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
   const patch = useCallback(async (p: Partial<VrmSettingsDto>) => {
     setSettings(await window.infra.vrm.setSettings(p))
   }, [])
+
+  /**
+   * Chụp nhân vật ra PNG nền trong suốt. Cười trước nửa giây cho ảnh đẹp, rồi main mở hộp Lưu.
+   *
+   * Báo kết quả rõ ràng ở cả hai đầu: `snapshotPng` trả `null` khi khung hình trống (model chưa
+   * vẽ ra gì) — lưu một file trong suốt hoàn toàn mà báo "đã lưu" là đúng kiểu xanh-mà-hỏng.
+   */
+  const activeLabel = active?.label ?? null
+  const snapshot = useCallback(async () => {
+    const stage = stageRef.current
+    if (!stage) return
+    stage.playExpression(['happy', 'relaxed'])
+    speak('Cười lên nè~ 📸')
+    await new Promise((r) => setTimeout(r, 500))
+    let bytes: Uint8Array | null = null
+    try {
+      bytes = await stage.snapshotPng()
+    } catch {
+      bytes = null
+    }
+    if (!bytes) {
+      useToastsStore.getState().push('Không chụp được ảnh trợ lý ảo: khung hình đang trống.', 'error')
+      return
+    }
+    const res = await window.infra.vrm.savePng(bytes, snapshotFileName(activeLabel, new Date()))
+    if (res.ok) {
+      speak('Lưu ảnh em rồi đó Onii~ ✨')
+      useToastsStore.getState().push(`Đã lưu ảnh trợ lý ảo: ${res.path}`, 'info')
+    } else if (res.reason === 'io') {
+      useToastsStore.getState().push(`Không lưu được ảnh: ${res.message}`, 'error')
+    } else if (res.reason === 'invalid') {
+      useToastsStore.getState().push('Không lưu được ảnh: dữ liệu ảnh không hợp lệ.', 'error')
+    }
+    // 'canceled' = user đóng hộp Lưu — không có gì để báo
+  }, [speak, activeLabel])
 
   /** Vừa thêm một model (chọn file hoặc tải mẫu) → nạp lại danh sách + cấu hình để stage dựng nó. */
   const refreshAfterAdd = useCallback(async () => {
@@ -563,12 +674,27 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
       stage={stageRef.current}
       motion={motion}
       // Đi dạo lúc rảnh luôn bật (0.9.5 bỏ công tắc) — vẫn cần bộ chuyển động đã tải, xem useVrmStroll
-      stroll={load.kind === 'ready'}
+      stroll={load.kind === 'ready' && !focus}
       clickThrough={settings?.clickThrough === true}
       groundRing={settings?.groundRing !== false}
-      peek={settings?.peek !== false}
+      peek={settings?.peek !== false && !focus}
+      focus={focus}
+      onToggleFocus={() => void patch({ focus: !focus })}
+      onSnapshot={() => void snapshot()}
+      mini={settings?.mini === true}
+      miniCollapsed={settings?.miniCollapsed === true}
+      miniSize={settings?.miniSize ?? VRM_MINI_SIZE_DEFAULT}
+      miniPos={
+        settings && settings.miniPosX != null && settings.miniPosY != null
+          ? { x: settings.miniPosX, y: settings.miniPosY }
+          : null
+      }
+      onMini={(p) => void patch(p)}
+      celebrate={celebrate}
       restRotationRef={rotationRef}
       bubble={bubble}
+      onBubbleHover={setBubbleHover}
+      onBubbleClose={closeBubble}
       onSpeak={speak}
       // `undefined` = chưa đọc xong cấu hình, khác với `null` = chưa kéo lần nào (xem chỗ dùng)
       savedPos={
@@ -583,7 +709,17 @@ export function VrmPanel({ onClose }: { readonly onClose: () => void }) {
       onRemoveModel={removeModel}
       // Quên luôn vị trí đã kéo: "về mặc định" mà nhân vật vẫn đứng chỗ cũ thì nút này chỉ làm
       // một nửa việc user mong đợi (cần tải lại panel mới thấy, xem `key` ở dưới)
-      onResetView={() => void patch({ zoom: VRM_ZOOM_DEFAULT, rotationY: 0, posX: null, posY: null })}
+      onResetView={() =>
+        void patch({
+          zoom: VRM_ZOOM_DEFAULT,
+          rotationY: 0,
+          posX: null,
+          posY: null,
+          miniSize: VRM_MINI_SIZE_DEFAULT,
+          miniPosX: null,
+          miniPosY: null
+        })
+      }
       onCloseCharacter={onClose}
       onZoom={(deltaY) => void patch({ zoom: zoomStep(settings?.zoom ?? VRM_ZOOM_DEFAULT, deltaY) })}
       /**
@@ -797,8 +933,19 @@ function VrmStageShell({
   clickThrough,
   groundRing,
   peek: peekSetting,
+  focus,
+  onToggleFocus,
+  onSnapshot,
+  mini,
+  miniCollapsed,
+  miniSize,
+  miniPos,
+  onMini,
+  celebrate,
   restRotationRef,
   bubble,
+  onBubbleHover,
+  onBubbleClose,
   onSpeak,
   savedPos,
   onSavePos,
@@ -837,10 +984,26 @@ function VrmStageShell({
   readonly groundRing: boolean
   /** Setting "thỉnh thoảng ló ra chào" — xem `useVrmPeek`. */
   readonly peek: boolean
+  /** Chế độ tập trung (`VrmSettingsDto.focus`) — đi dạo/ló ra đã tắt từ cha; ở đây tắt phần còn lại. */
+  readonly focus: boolean
+  readonly onToggleFocus: () => void
+  /** Chụp ảnh nhân vật ra PNG (mục 📸 của menu tròn). */
+  readonly onSnapshot: () => void
+  /** Dạng bong bóng (`VrmSettingsDto.mini`) — đầu và vai trong khung tròn, xem `vrmMini.ts`. */
+  readonly mini: boolean
+  readonly miniCollapsed: boolean
+  readonly miniSize: number
+  readonly miniPos: MiniPoint | null
+  readonly onMini: (p: MiniPatch) => void
+  /** Khoá lượt pháo giấy — đổi là bắn; `null` = không bắn. */
+  readonly celebrate: number | null
   /** Góc xoay user chọn — đi dạo xong thì quay mặt về đây. */
   readonly restRotationRef: React.MutableRefObject<number>
   /** Thông báo đang hiện trên đầu nhân vật; `null` = không có. */
-  readonly bubble: { id: number; text: string; severity: AppEventSeverity } | null
+  readonly bubble: Bubble | null
+  readonly onBubbleHover: (over: boolean) => void
+  /** Đóng bong bóng ngay — sau khi user bấm một nút trên đó. */
+  readonly onBubbleClose: () => void
   readonly zoom: number
   readonly onZoom: (deltaY: number) => void
   /** `commit` = user đã thả tay → mới ghi vào settings. */
@@ -852,8 +1015,8 @@ function VrmStageShell({
   /** Bỏ model khỏi danh sách (không xoá file gốc). */
   readonly onRemoveModel: (id: string) => void
   readonly onResetView: () => void
-  /** Cho nhân vật nói một câu trong bong bóng thoại. */
-  readonly onSpeak: (text: string) => void
+  /** Cho nhân vật nói một câu trong bong bóng thoại, kèm nút mở công cụ nếu có. */
+  readonly onSpeak: (text: string, actions?: BubbleAction[]) => void
   /** Vị trí đã lưu theo tỉ lệ cửa sổ (0..1); `null` = chưa kéo lần nào. */
   /** Vị trí đã lưu (tỉ lệ cửa sổ); `null` = chưa kéo lần nào, `undefined` = chưa đọc xong cấu hình. */
   readonly savedPos: { x: number; y: number } | null | undefined
@@ -963,6 +1126,8 @@ function VrmStageShell({
    */
   const reactRef = useRef({ speak: onSpeak, stage, play: motionPlay })
   reactRef.current = { speak: onSpeak, stage, play: motionPlay }
+  const focusRef = useRef(focus)
+  focusRef.current = focus
   /**
    * Công cụ đã diễn rồi — chốt chặn để một lần mở chỉ có MỘT màn.
    *
@@ -972,12 +1137,16 @@ function VrmStageShell({
    * tái hiện lỗi — thứ quyết định "đã diễn chưa" là CÔNG CỤ ĐANG MỞ, không phải danh tính hàm.
    */
   const reactedFor = useRef<string | null>(null)
+  /** Bong bóng đang thu gọn — gán ở dưới, sau khi biết cài đặt/chat có đang mở không. */
+  const collapsedRef = useRef(false)
   useEffect(() => {
     if (!openModal) {
       reactedFor.current = null // đóng công cụ → lần mở sau được diễn lại
       return
     }
     if (reactedFor.current === openModal) return
+    // Chế độ tập trung: mở công cụ thì nhân vật không diễn — mỗi cú bấm một màn 7 giây là gây chú ý
+    if (focusRef.current || collapsedRef.current) return
     const activity = activityForTool(openModal)
     if (!activity) return
     reactedFor.current = openModal
@@ -1004,7 +1173,7 @@ function VrmStageShell({
     let timer = 0
     const fire = (): void => {
       // Đang đi dạo thì nhường: `play` cũng tự nhường (lượt đi giữ vai idle), đây chỉ là chốt sớm
-      if (!hintBusyRef.current && !strollingRef.current) motionRef2.current?.play('idle')
+      if (!hintBusyRef.current && !strollingRef.current && !focusRef.current) motionRef2.current?.play('idle')
       timer = window.setTimeout(fire, motionIdleDelayMs(Math.random))
     }
     timer = window.setTimeout(fire, motionIdleDelayMs(Math.random))
@@ -1027,19 +1196,130 @@ function VrmStageShell({
     setChatOpen(true)
     useVrmChatStore.getState().setMini(false)
   }, [openReq])
+  /** Ctrl+Shift+I khi nhân vật đang hiện: bật/tắt bong bóng chat. Cùng kiểu bộ đếm đã thấy như trên. */
+  const toggleReq = useVrmChatStore((s) => s.toggleRequest)
+  const seenToggle = useRef(toggleReq)
+  useEffect(() => {
+    if (toggleReq === seenToggle.current) return
+    seenToggle.current = toggleReq
+    useVrmChatStore.getState().setMini(false)
+    setChatOpen((v) => !v)
+  }, [toggleReq])
+  /** Ctrl+Shift+I lúc nhân vật đang tắt: App bật panel + đặt cờ; mở chat khi đã đứng trên màn. */
+  const openWhenReady = useVrmChatStore((s) => s.openWhenReady)
+  useEffect(() => {
+    if (!openWhenReady || !stage || !chromeless) return
+    useVrmChatStore.getState().setOpenWhenReady(false)
+    useVrmChatStore.getState().setMini(false)
+    setChatOpen(true)
+  }, [openWhenReady, stage, chromeless])
   /** Bảng hai bên đang mở: biểu cảm / đổi nhân vật; `null` = không mở. */
   const [side, setSide] = useState<'expr' | 'models' | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+  /**
+   * ==== DẠNG BONG BÓNG ==== (`vrmMini.ts`)
+   *
+   * Mở cài đặt thì tạm về toàn thân: khung cài đặt chừa sẵn một khe cho cả người, và đó là chỗ xem
+   * thử nhân vật. Đóng lại là về bong bóng.
+   *
+   * Thu gọn mà đang mở chat thì hiện mặt ra trong lúc chat — nói chuyện với một cái chấm thì kỳ.
+   */
+  const miniOn = mini && chromeless && !showSettings
+  const collapsedOn = miniOn && miniCollapsed && !chatOpen
+  collapsedRef.current = collapsedOn
+  // Canvas là con của khung nhưng do stage tự chèn, nên bo tròn phải ghi thẳng lên nó
+  useLayoutEffect(() => {
+    if (!stage) return
+    stage.canvas.style.borderRadius = miniOn ? '50%' : ''
+    stage.setFraming(miniOn ? 'bust' : 'full')
+  }, [stage, miniOn])
+  // Thu gọn = NGỪNG VẼ. Chấm tròn là khung hình cuối, trình duyệt tự co lại — không tốn GPU nữa
+  useEffect(() => {
+    stage?.setPaused(collapsedOn)
+  }, [stage, collapsedOn])
+  // Chế độ yên: không tự xoay một vòng (cử chỉ nhỏ, nháy mắt vẫn còn). Bong bóng cũng vậy: quay một
+  // vòng trong khung chỉ thấy đầu là vài giây nhìn vào gáy
+  useEffect(() => {
+    stage?.setCalm(focus || miniOn)
+  }, [stage, focus, miniOn])
+  const miniPose = useVrmMini({
+    enabled: miniOn,
+    size: miniSize,
+    collapsed: collapsedOn,
+    saved: miniPos,
+    area: { bottomReserve: STATUSBAR_H, dockW },
+    onCommit: (f) => onMini({ miniPosX: f.x, miniPosY: f.y })
+  })
+  const miniShown = collapsedOn ? VRM_MINI_DOT : miniSize
+  // Bong bóng nảy nhẹ khi hiện ra — thay cho lượt trồi lên từ vòng sáng (dạng này không có chân)
+  useEffect(() => {
+    if (!miniOn || !stage || collapsedRef.current || !vrmIntroWanted()) return
+    boxRef.current?.animate(
+      [
+        // Nảy từ TÂM: neo góc trên trái của khung chỉ dành cho lúc thu gọn
+        { transform: 'scale(0.6)', transformOrigin: 'center', opacity: 0 },
+        { transform: 'scale(1.05)', transformOrigin: 'center', opacity: 1, offset: 0.7 },
+        { transform: 'scale(1)', transformOrigin: 'center', opacity: 1 }
+      ],
+      { duration: 320, easing: 'ease-out' }
+    )
+  }, [miniOn, stage, boxRef])
+  /** Cảnh báo tới lúc đang thu gọn: chấm giữ màu của nó cho tới khi mở ra — bong bóng thoại thì tự tắt. */
+  const bubbleAlert = miniAlertOf(bubble)
+  const [unseen, setUnseen] = useState<MiniAlert | null>(null)
+  useEffect(() => {
+    if (!collapsedOn) setUnseen(null)
+    else if (bubbleAlert) setUnseen(bubbleAlert)
+  }, [collapsedOn, bubbleAlert, bubble?.id])
+  // Mọi bảng nổi bám theo `anchorRect()` ĐO LÚC RENDER, tức trước khi khung kịp đổi dạng → vẽ lại
+  // một lần nữa khi đã đổi xong, không thì bong bóng thoại treo ở chỗ của dạng cũ
+  const [, bumpAnchor] = useState(0)
+  useEffect(() => {
+    const h = window.setTimeout(() => bumpAnchor((n) => n + 1), 340)
+    return () => clearTimeout(h)
+  }, [miniOn])
+
+  const toggleMini = (): void => {
+    if (mini) {
+      onMini({ mini: false })
+      onSpeak('Em đứng dậy nè~ ✨')
+      return
+    }
+    /**
+     * Lần đầu đổi dạng mà user đã kéo nhân vật đi chỗ khác: bong bóng hiện đúng chỗ cái ĐẦU đang đứng.
+     * Cho về góc mặc định thì nhân vật vụt sang đầu kia màn hình. Chưa kéo bao giờ thì góc mặc định
+     * của hai dạng vốn trùng nhau.
+     */
+    let seed: MiniPatch = {}
+    if (miniPos === null && pos) {
+      const r = anchorRect()
+      const f = miniFracOf({ x: r.left + r.width / 2 - miniSize / 2, y: r.top }, miniSize, {
+        viewportW: window.innerWidth,
+        viewportH: window.innerHeight,
+        bottomReserve: STATUSBAR_H,
+        dockW: 0
+      })
+      seed = { miniPosX: f.x, miniPosY: f.y }
+    }
+    onMini({ mini: true, miniCollapsed: false, ...seed })
+    onSpeak('Em vào bong bóng rồi nè~ kéo em đi đâu cũng được 🎈')
+  }
+  const setCollapsed = (on: boolean): void => {
+    // Đang chat thì chấm bị giữ mở (xem trên) — bấm thu gọn mà không đóng chat là bấm không ăn
+    if (on) setChatOpen(false)
+    onMini(on ? { mini: true, miniCollapsed: true } : { miniCollapsed: false })
+  }
+
   /** Vòng sáng dưới chân có đang vẽ không, và nó thò dưới đáy khung bao nhiêu px (xem `VrmGroundRing`). */
-  const ringShown = groundRing && chromeless && !showSettings
+  const ringShown = groundRing && chromeless && !showSettings && !miniOn
   const [ringBelow, setRingBelow] = useState(0)
   /**
    * Lượt xuất hiện (trồi lên từ vòng sáng + vẫy tay) — mỗi sân khấu mới một lần. Trong bảng cài đặt
    * thì không vẽ vòng (đã có bệ sáng), người vẫn trồi lên từ mặt sàn. User tắt vòng sáng thì vòng chỉ
    * hiện làm "cửa" trong lượt này rồi mờ đi (`'leave'`).
    */
-  const intro = useVrmIntro(stage, chromeless)
-  const introRing = intro.active && chromeless && !showSettings
+  const intro = useVrmIntro(stage, chromeless && !miniOn)
+  const introRing = intro.active && chromeless && !showSettings && !miniOn
   /**
    * Lối vào ngoài panel (mục "Trợ lý ảo" ở sidebar, palette…) xin mở khung cài đặt. Chỉ tiêu thụ
    * khi đã `chromeless`: lần mở đầu model còn đang nạp, khung chưa dựng được (khe giữa đo theo
@@ -1071,7 +1351,9 @@ function VrmStageShell({
   const hintsDone = useVrmHintsStore((s) => s.done)
   const markHintDone = useVrmHintsStore((s) => s.markDone)
   const hintBusyRef = useRef(false)
-  hintBusyRef.current = !!menu || !!toolRing || !!side || showSettings || chatOpen || dockOpen || !!bubble
+  // Thu gọn = user muốn nó đứng ngoài lề → gợi ý, giới thiệu công cụ và clip chờ đều nghỉ
+  hintBusyRef.current =
+    !!menu || !!toolRing || !!side || showSettings || chatOpen || dockOpen || !!bubble || collapsedOn
   /** Lượt ló ra (`useVrmPeek`) chờ cả lượt xuất hiện và hộp thoại của app — chúng không làm đi dạo/gợi ý phải chờ. */
   const peekBlockRef = useRef(false)
   peekBlockRef.current = hintBusyRef.current || intro.active || !!openModal
@@ -1087,7 +1369,11 @@ function VrmStageShell({
    * Không cần tạm tắt click-through khi mở menu như `desktop-companion`: bên đó cả cửa sổ pet mù
    * chuột, ở đây menu và các bảng là phần tử riêng ngoài khung, luôn bấm được.
    */
-  const ctActive = clickThroughActive({ setting: clickThrough, chromeless, settingsOpen: showSettings, dockOpen })
+  // Chấm thu gọn thì luôn bấm được: nó chỉ 48px, và bấm vào là cách duy nhất ai cũng biết để mở lại
+  const ctActive =
+    clickThroughActive({ setting: clickThrough, chromeless, settingsOpen: showSettings, dockOpen }) && !collapsedOn
+  const miniOnRef = useRef(miniOn)
+  miniOnRef.current = miniOn
   const ctActiveRef = useRef(ctActive)
   ctActiveRef.current = ctActive
   /** Con trỏ đang trên người (đã trễ `SEE_THROUGH_LEAVE_MS` lúc rời) — chỉ đổi khi vào/ra, không mỗi lần di chuột. */
@@ -1102,7 +1388,8 @@ function VrmStageShell({
       const box = boxRef.current
       if (!box) return false
       const p = pointInBoxNdc(x, y, box.getBoundingClientRect())
-      return p !== null && stage.hitTest(p.nx, p.ny)
+      if (p === null) return false
+      return miniOnRef.current ? inMiniCircle(p.nx, p.ny) : stage.hitTest(p.nx, p.ny)
     }
     const setHover = (v: boolean): void => {
       if (v) {
@@ -1180,25 +1467,58 @@ function VrmStageShell({
   const hintsDoneRef = useRef(hintsDone)
   hintsDoneRef.current = hintsDone
   const lastHintRef = useRef<string | null>(null)
+  /** Lượt nói trước là gợi ý thao tác hay giới thiệu công cụ — để xen kẽ hai loại (`pickTipKind`). */
+  const lastTipKindRef = useRef<'gesture' | 'tool' | null>(null)
+  const tTip = useT()
+  const tTipRef = useRef(tTip)
+  tTipRef.current = tTip
   useEffect(() => {
-    if (!chromeless) return
+    // Chế độ tập trung: không gợi ý, không giới thiệu — nhân vật chỉ lên tiếng khi có cảnh báo
+    if (!chromeless || focus) return
     let timer = 0
+    /** Công cụ trong danh mục THẬT (Sơ đồ hạ tầng có thể đang ẩn) — tính lại mỗi lượt vì lượt dùng đổi liên tục. */
+    const introInput = (): { candidates: string[]; used: string[]; introduced: string[]; shownAt: number[] } => {
+      const usage = useToolUsageStore.getState().usage
+      const candidates = TOOL_INTRO_IDS.filter((id) => TOOLS.some((x) => x.id === id))
+      const used = candidates.filter((id) => {
+        const tool = TOOLS.find((x) => x.id === id)
+        return !!tool && (usage[toolKey(tool)]?.count ?? 0) > 0
+      })
+      const { introduced, introAt } = useVrmHintsStore.getState()
+      return { candidates, used, introduced, shownAt: introAt }
+    }
     const fire = (): void => {
-      // Đang click xuyên qua thì im: mọi gợi ý đều dạy chạm/kéo/nhấn giữ/chuột phải trần — đúng
-      // những thứ lúc này rơi xuống app phía sau. Gợi ý sai còn tệ hơn không gợi ý.
-      if (hintBusyRef.current || ctActiveRef.current) {
+      if (hintBusyRef.current) {
         timer = window.setTimeout(fire, HINT_RETRY_MS)
         return
       }
-      const h = pickHint(hintsDoneRef.current, lastHintRef.current, Math.random)
-      if (!h) return // user đã làm hết → thôi, không hẹn nữa
-      lastHintRef.current = h.id
-      onSpeak(h.text)
+      // Đang click xuyên qua thì không gợi THAO TÁC: mọi gợi ý đều dạy chạm/kéo/nhấn giữ/chuột phải
+      // trần — đúng những thứ lúc này rơi xuống app phía sau. Giới thiệu công cụ thì vẫn được.
+      // Dạng bong bóng: kéo trần là DỜI, không níu và không cần Ctrl → hai câu đó thành chỉ sai
+      const done = miniOnRef.current ? [...hintsDoneRef.current, 'move', 'tug'] : hintsDoneRef.current
+      const gesture = ctActiveRef.current ? null : pickHint(done, lastHintRef.current, Math.random)
+      const input = introInput()
+      const now = Date.now()
+      const toolId = pickToolIntro({ ...input, now })
+      const kind = pickTipKind(!!gesture, !!toolId, lastTipKindRef.current)
+      if (kind === 'gesture' && gesture) {
+        lastHintRef.current = gesture.id
+        lastTipKindRef.current = 'gesture'
+        onSpeak(gesture.text)
+      } else if (kind === 'tool' && toolId) {
+        const tool = TOOLS.find((x) => x.id === toolId)!
+        const t = tTipRef.current
+        useVrmHintsStore.getState().markIntroduced(toolId, now)
+        lastTipKindRef.current = 'tool'
+        onSpeak(toolIntroLine(t(tool.menuKey), t(tool.descKey)), [{ tool: toolId, hostId: null, tryIt: true }])
+      } else if (!toolIntroLeft(input) && pickHint(hintsDoneRef.current, null, Math.random) === null) {
+        return // đã làm hết thao tác và hết công cụ để giới thiệu → thôi hẳn, không hẹn nữa
+      }
       timer = window.setTimeout(fire, hintDelayMs(Math.random))
     }
     timer = window.setTimeout(fire, HINT_FIRST_MS)
     return () => clearTimeout(timer)
-  }, [chromeless, onSpeak])
+  }, [chromeless, onSpeak, focus])
   /** Toạ độ X lúc bắt đầu Shift+kéo; `null` = không đang xoay. */
   const rotating = useRef<number | null>(null)
   /** Điểm bấm lúc bắt đầu kéo-níu (kéo trần trên thân người); `null` = không đang níu. */
@@ -1260,6 +1580,27 @@ function VrmStageShell({
     return actions
   }, [pinnedIds, t, onSpeak])
 
+  /** Nút trên bong bóng → nút bấm được. Công cụ không có trong danh mục (đang ẩn) thì bỏ nút đó. */
+  const bubbleButtons = useMemo<VrmBubbleButton[] | undefined>(() => {
+    if (!bubble?.actions?.length) return undefined
+    const out: VrmBubbleButton[] = []
+    for (const a of bubble.actions) {
+      const tool = TOOLS.find((x) => x.id === a.tool)
+      if (!tool) continue
+      const { name } = splitMenuLabel(t(tool.menuKey))
+      out.push({
+        label: a.tryIt ? t('vrmChat.tryTool') : t('vrmChat.openTool', { name }),
+        onClick: () => {
+          // Phân tích log mở sẵn ở đúng host của cảnh báo; công cụ khác chỉ mở
+          if (tool.id === 'log-report' && a.hostId) useLogReportStore.getState().setHost(a.hostId)
+          openTool(tool)
+          onBubbleClose()
+        }
+      })
+    }
+    return out.length > 0 ? out : undefined
+  }, [bubble, t, onBubbleClose])
+
   /**
    * Vùng **THÂN NGƯỜI** trên màn hình, để bảng hai bên bám đúng hai mép người.
    *
@@ -1270,6 +1611,8 @@ function VrmStageShell({
    * chụp được ("hai cột cách rất xa nhau").
    */
   const anchorRect = (): { left: number; top: number; width: number; height: number } => {
+    // Bong bóng không có lề trong suốt, và chỗ đứng đã tính sẵn — khỏi đo DOM đang trượt dở
+    if (miniOn) return { left: miniPose.box.x, top: miniPose.box.y, width: miniShown, height: miniShown }
     const r = boxRef.current?.getBoundingClientRect()
     return r
       ? vrmBodyRect({ left: r.left, top: r.top, width: r.width, height: r.height })
@@ -1324,7 +1667,7 @@ function VrmStageShell({
     stage,
     motion,
     panelRef,
-    enabled: stroll && chromeless && !showSettings && !dockOpen,
+    enabled: stroll && chromeless && !showSettings && !dockOpen && !miniOn,
     busyRef: hintBusyRef,
     restRotationRef,
     sideMargin,
@@ -1337,7 +1680,7 @@ function VrmStageShell({
    */
   const peek = useVrmPeek({
     stage,
-    enabled: peekSetting && chromeless && !showSettings && !dockOpen && vrmIntroWanted(),
+    enabled: peekSetting && chromeless && !showSettings && !dockOpen && !miniOn && vrmIntroWanted(),
     panelRef,
     blockedRef: peekBlockRef,
     busyRef: hintBusyRef,
@@ -1346,6 +1689,21 @@ function VrmStageShell({
     restRotationRef
   })
   if (peek.active) hintBusyRef.current = true
+  /**
+   * Ngủ gật lúc rảnh (`useVrmRest`). `busy` tính TRƯỚC khi cộng cờ ngủ vào `hintBusyRef` ở dưới — nếu
+   * không, đang ngủ là "đang bận", bận thì tỉnh, tỉnh thì hết bận: nhân vật nhấp nháy ngủ-thức mãi.
+   */
+  const rest = useVrmRest({
+    stage,
+    enabled: chromeless && !showSettings && !dockOpen && !collapsedOn && stage !== null,
+    busy: hintBusyRef.current || intro.active,
+    strollingRef
+  })
+  // Đang ngủ thì đi dạo, ló ra, clip chờ và lời gợi ý đều chờ — ngủ mà vẫn đi dạo là vô lý
+  if (rest.resting) {
+    hintBusyRef.current = true
+    peekBlockRef.current = true
+  }
   // Cho console/harness: `vrmPeekNow()` ló ngay, khỏi chờ 2–3 phút; `vrmPeekNow('side')` chọn đúng kiểu
   useEffect(() => {
     const w = window as unknown as { vrmPeekNow?: (kind?: 'edge' | 'floor' | 'side') => void }
@@ -1398,7 +1756,9 @@ function VrmStageShell({
            * và nhân vật đứng ở khe giữa hai cột (user yêu cầu). Tắt cài đặt thì về đúng chỗ cũ —
            * `left` tính từ tâm nên không đụng tới vị trí đã lưu.
            */
-          showSettings && chromeless
+          miniOn
+            ? { left: miniPose.box.x, top: miniPose.box.y }
+            : showSettings && chromeless
             ? /**
                * Đứng trong KHE GIỮA khung cài đặt — công thức dùng chung, xem `characterSlotInSettings`.
                *
@@ -1460,8 +1820,13 @@ function VrmStageShell({
          * đặt `fixed`. Khung đó là **ANH EM** của thẻ này (xem cuối hàm), không phải con: con `fixed`
          * của một cha có `transform: scale()` sẽ bị co và dời theo cha — đúng lỗi user chụp được.
          */
+        // Trượt xong mới đo lại chỗ bám của các bảng nổi: hẹn giờ cứng thì máy bận là đo giữa đường trượt
+        onTransitionEnd={(e) => {
+          if (e.target === e.currentTarget) bumpAnchor((n) => n + 1)
+        }}
         className={`absolute z-40 flex flex-col ${
-          showSettings && chromeless ? '' : !chromeless ? 'right-3' : pos ? '' : 'bottom-3'
+          // Bong bóng đặt bằng left/top: thêm `bottom-3` nữa là khung bị kéo giãn giữa hai mép
+          miniOn || (showSettings && chromeless) ? '' : !chromeless ? 'right-3' : pos ? '' : 'bottom-3'
         } ${
           chromeless
             ? /**
@@ -1469,7 +1834,8 @@ function VrmStageShell({
                * tay rồi mở cài đặt thì `left`/`top` trượt vào khe). Từ neo mặc định `right`/`bottom`
                * sang `left`/`top` thì **nhảy** — trình duyệt không nội suy giữa hai thuộc tính khác.
                */
-              'pointer-events-none transition-[left,right,bottom,top,transform] duration-300'
+              // Đang kéo bong bóng thì KHÔNG trượt: có transition là nó lẽo đẽo sau con trỏ 0,3 giây
+              `pointer-events-none ${miniPose.dragging ? '' : 'transition-[left,right,bottom,top,transform] duration-300'}`
             : 'bg-elevated/95 border-edge-strong w-80 gap-2 overflow-hidden rounded-lg border p-3 opacity-95 shadow-2xl transition-opacity hover:opacity-100'
         } ${hideFrame && !chromeless ? 'invisible' : ''}`}
       >
@@ -1519,22 +1885,46 @@ function VrmStageShell({
         )}
         <div
           ref={boxRef}
-          style={chromeless ? { height: H, width } : undefined}
+          /**
+           * Thu gọn bằng `transform: scale`, KHÔNG đổi `width`/`height`: đổi cỡ thật là `ResizeObserver`
+           * gọi `resize()` và bộ đệm bị xoá, mà sân khấu đang ngừng vẽ. Neo góc trên trái vì
+           * `miniPose.box` lúc thu gọn đã là góc trên trái của CHẤM.
+           */
+          style={
+            miniOn
+              ? {
+                  height: miniSize,
+                  width: miniSize,
+                  transform: collapsedOn ? `scale(${VRM_MINI_DOT / miniSize})` : undefined,
+                  transformOrigin: 'top left'
+                }
+              : chromeless
+                ? { height: H, width }
+                : undefined
+          }
           /**
            * Click xuyên qua: `pointer-events-none` + mờ còn 15% khi con trỏ trên người. Mờ nhanh
            * (200ms) để chữ phía sau đọc được ngay, hiện lại chậm hơn (400ms) cho dịu mắt — cùng nhịp
            * với `desktop-companion`. Duration theo TRẠNG THÁI ĐÍCH: lúc đang mờ là 200, lúc không
            * mờ là 400, nên chiều vào và chiều ra mỗi chiều một tốc độ.
            */
-          className={`relative shrink-0 transition-opacity ${ctActive && !ctFaded ? 'duration-400' : 'duration-200'} ${
+          className={`relative shrink-0 ${
+            miniOn
+              ? // `rounded-full` còn là vùng nhận chuột: bốn góc vuông ngoài hình tròn không nuốt cú bấm
+                'group/mini rounded-full transition-[opacity,transform] duration-300'
+              : `transition-opacity ${ctActive && !ctFaded ? 'duration-400' : 'duration-200'}`
+          } ${
             chromeless
               ? // Đang trồi lên: chưa cho bấm/kéo — nửa người còn dưới sàn mà raycast vẫn trúng cả thân
                 ctActive || intro.active || peek.active
                 ? 'pointer-events-none'
-                : 'pointer-events-auto cursor-grab active:cursor-grabbing'
+                : collapsedOn
+                  ? 'pointer-events-auto cursor-pointer'
+                  : 'pointer-events-auto cursor-grab active:cursor-grabbing'
               : 'h-[380px] w-full overflow-hidden'
           } ${
-            dockOpen
+            // Bong bóng tự nép ra ngoài dock và chỉ ghi vị trí khi user kéo thật → không cần khoá chuột
+            dockOpen && !miniOn
               ? 'pointer-events-none opacity-40'
               : showSettings && chromeless
                 ? 'opacity-55'
@@ -1548,7 +1938,7 @@ function VrmStageShell({
            * không bấm gì cũng phải chịu. Danh sách đầy đủ đã có ở menu chuột phải và ở các câu gợi ý
            * nhân vật tự nói, nên ở đây chỉ cần chỉ đường tới đó.
            */
-          title="Chuột phải để mở menu"
+          title={collapsedOn ? 'Bấm để mở lại' : 'Chuột phải để mở menu'}
           onContextMenu={(e) => {
             if (!chromeless) return
             // Chuột phải TRONG một bảng nổi là việc của bảng đó, không phải mở menu nhân vật
@@ -1565,7 +1955,8 @@ function VrmStageShell({
             // Lăn trong bảng nổi là để CUỘN BẢNG (bảng cài đặt có vùng cuộn), không phóng nhân vật
             if ((e.target as HTMLElement).closest('[data-vrm-overlay]')) return
             e.preventDefault()
-            onZoom(e.deltaY)
+            if (miniOn) onMini({ miniSize: miniSizeStep(miniSize, e.deltaY) })
+            else onZoom(e.deltaY)
             markHintDone('zoom')
           }}
           onPointerMove={(e) => {
@@ -1574,7 +1965,7 @@ function VrmStageShell({
             if (h && (Math.abs(e.clientX - h.x) > 6 || Math.abs(e.clientY - h.y) > 6)) {
               cancelHold()
               // Nhích quá ngưỡng từ một cú bấm trên người (không Shift) = đang KÉO dời nhân vật
-              if (!e.shiftKey) markHintDone('move')
+              if (!e.shiftKey && !miniOn) markHintDone('move')
             }
 
             // Vị trí con trỏ do listener toàn cửa sổ lo (xem effect `pointermove` ở trên) —
@@ -1584,6 +1975,11 @@ function VrmStageShell({
               // Kéo ngang cả bề rộng khung = xoay đúng một vòng
               onRotateBy(((e.clientX - rotating.current) / r.width) * Math.PI * 2, false)
               rotating.current = e.clientX
+              return
+            }
+            // Dạng bong bóng: kéo trần là dời
+            if (miniOn) {
+              if (miniPose.onPointerMove(e)) cancelHold()
               return
             }
             /**
@@ -1631,6 +2027,25 @@ function VrmStageShell({
              */
             if ((e.target as HTMLElement).closest('[data-vrm-overlay]')) return
 
+            /**
+             * Dạng bong bóng: kéo trần (hay Ctrl+kéo, theo thói quen cũ) đều là DỜI — níu một cái đầu
+             * trong khung tròn không ra hình gì, còn bong bóng thì ai cũng chờ là kéo đi được.
+             * Nhấn giữ vẫn mở chat. Nút trong bong bóng (thu gọn) để yên cho nó tự nhận cú bấm.
+             */
+            if (miniOn) {
+              if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return
+              miniPose.onPointerDown(e)
+              holdStart.current = { x: e.clientX, y: e.clientY }
+              holdTimer.current = window.setTimeout(() => {
+                holdTimer.current = null
+                holdFired.current = true
+                setChatOpen(true)
+                useVrmChatStore.getState().setMini(false)
+                markHintDone('hold')
+              }, 500)
+              return
+            }
+
             // Kéo trần trên THÂN NGƯỜI = níu. Bấm vào góc khung trống thì không — ở đó không có gì
             // để níu, và để nguyên cho hook kéo xử lý thì user vẫn dời được như thói quen cũ.
             if (chromeless && !e.ctrlKey && !e.metaKey && e.button === 0) {
@@ -1675,6 +2090,23 @@ function VrmStageShell({
               onRotateBy(0, true)
               return
             }
+            if (miniOn) {
+              // Xử cú bấm ở ĐÂY chứ không ở `onClick`: kéo xong trình duyệt vẫn sinh `click`, dời bong
+              // bóng mà nó giật mình (hoặc chấm tự bung ra) mỗi lần thả tay
+              if (miniPose.onPointerUp(e) !== 'click') return
+              if (holdFired.current) {
+                holdFired.current = false
+                return
+              }
+              if (collapsedOn) {
+                setCollapsed(false)
+                return
+              }
+              stage?.poke()
+              motion.play('poke')
+              markHintDone('poke')
+              return
+            }
             // Buông tay níu → lò xo trong stage tự đưa thân về chỗ cũ
             if (tugStart.current) {
               tugStart.current = null
@@ -1684,6 +2116,8 @@ function VrmStageShell({
             headerHandlers.onPointerUp(e)
           }}
           onPointerCancel={() => {
+            cancelHold()
+            miniPose.onPointerCancel()
             // Mất pointer giữa chừng (chuyển cửa sổ, alt-tab) cũng phải buông — không thì thân
             // ngả mãi một bên vì không bao giờ có `pointerup`
             if (tugStart.current) {
@@ -1692,7 +2126,7 @@ function VrmStageShell({
             }
           }}
           onClick={(e) => {
-            if (!chromeless || !stage) return
+            if (!chromeless || !stage || miniOn) return // bong bóng: xem `onPointerUp`
             // Nhấn giữ vừa mở chat → KHÔNG `poke` nữa: trình duyệt vẫn sinh `click` sau đó, để
             // nguyên là nhân vật vừa mở chat vừa giật mình phản ứng
             if (holdFired.current) {
@@ -1720,12 +2154,26 @@ function VrmStageShell({
               giữ một thẻ dùng lại thì đổi model là vỡ ngay. */}
           {/* `z-10`: canvas do stage chèn thẳng vào DOM nên đứng sau các nút của React trong
               thứ tự anh em — thiếu z-index thì lời báo lỗi/tiến độ bị canvas che mất. */}
+          {miniOn && (
+            <VrmMiniFrame
+              stage={stage}
+              size={miniSize}
+              scale={miniShown / miniSize}
+              still={focus}
+              alert={bubbleAlert ?? unseen}
+              collapsed={collapsedOn}
+              onCollapse={() => setCollapsed(true)}
+            />
+          )}
           {overlay && <div className="absolute inset-0 z-10 flex items-center justify-center">{overlay}</div>}
           {(ringShown || introRing) && stage && (
             <VrmGroundRing stage={stage} onBelow={setRingBelow} intro={introRing ? (ringShown ? 'stay' : 'leave') : false} />
           )}
           {/* Tim bay lên khi clip "Bắn tim" chạy — tự canh theo giây của clip, xem `VrmHeartBurst` */}
-          <VrmHeartBurst stage={stage} started={motion.started} />
+          {!focus && <VrmHeartBurst stage={stage} started={motion.started} />}
+          {/* Pháo giấy khi hết lỗi + chữ Zzz lúc ngủ gật — cả hai là hiệu ứng, chế độ tập trung tắt */}
+          {!focus && <VrmConfettiBurst stage={stage} fire={celebrate} />}
+          <VrmZzz stage={stage} active={rest.resting && !focus} />
         </div>
 
         {/* Có khung thì controls hiện THẲNG, không giấu sau menu: trong đó có tác giả + giấy phép
@@ -1760,8 +2208,8 @@ function VrmStageShell({
             y={menu.y}
             onDismiss={() => setMenu(null)}
             /**
-             * THỨ TỰ CÓ CHỦ Ý — vòng chia đều từ 12 giờ thuận chiều kim đồng hồ, nên với 6 nút:
-             * index 0 = đỉnh, index 3 = đáy. Giữ SỐ CHẴN để hai mục neo trục dọc thẳng hàng.
+             * THỨ TỰ CÓ CHỦ Ý — vòng chia đều từ 12 giờ thuận chiều kim đồng hồ, nên với 10 nút:
+             * index 0 = đỉnh, index 5 = đáy. Giữ SỐ CHẴN để hai mục neo trục dọc thẳng hàng.
              *
              * User yêu cầu: **chat ở trên cùng, cài đặt ở dưới cùng** — chat là việc dùng nhiều
              * nhất, cài đặt ít dùng nhưng phải tìm thấy ngay. Bên phải là ngoại hình (biểu cảm, đổi
@@ -1789,7 +2237,30 @@ function VrmStageShell({
                 onSelect: () => setSide('expr')
               },
               { id: 'models', icon: '🧑‍🎤', label: 'Đổi trợ lý ảo', onSelect: () => setSide('models') },
+              { id: 'photo', icon: '📸', label: 'Chụp ảnh (PNG)', onSelect: () => onSnapshot() },
+              {
+                id: 'mini',
+                icon: mini ? '🧍' : '🔵',
+                label: mini ? 'Hiện toàn thân' : 'Dạng bong bóng',
+                onSelect: toggleMini
+              },
               { id: 'settings', icon: '⚙', label: 'Cài đặt', onSelect: () => setShowSettings(true) },
+              {
+                id: 'focus',
+                icon: '🎯',
+                // Nhãn nói việc SẼ xảy ra khi bấm, không nói trạng thái hiện tại
+                label: focus ? 'Tắt chế độ tập trung' : 'Chế độ tập trung',
+                onSelect: () => {
+                  onToggleFocus()
+                  onSpeak(focus ? 'Em quay lại chơi với Onii~ nè~ ✨' : 'Em ngồi yên cho Onii~ tập trung nha 🎯 — có cảnh báo em vẫn báo.')
+                }
+              },
+              {
+                id: 'collapse',
+                icon: mini && miniCollapsed ? '➕' : '➖',
+                label: mini && miniCollapsed ? 'Mở bong bóng' : 'Thu gọn',
+                onSelect: () => setCollapsed(!(mini && miniCollapsed))
+              },
               {
                 id: 'reset',
                 icon: '↺',
@@ -1809,8 +2280,16 @@ function VrmStageShell({
         {/* Bong bóng thoại khi có thông báo — chỉ ở chế độ không khung, vì lúc có khung thì
             panel đã là một hộp có chữ, thêm bong bóng nữa là hai lớp chữ chồng nhau.
             Đang mở chat thì nhường chỗ: hai bong bóng cùng nằm trên đầu là chồng lên nhau. */}
-        {bubble && chromeless && !chatOpen && (
-          <VrmSpeechBubble text={bubble.text} severity={bubble.severity} anchor={anchorRect()} />
+        {/* Dạng bong bóng: người nhỏ nên câu nói nằm đúng chỗ vòng menu → mở menu thì câu nói nhường */}
+        {bubble && chromeless && !chatOpen && !(miniOn && (menu || toolRing)) && (
+          <VrmSpeechBubble
+            text={bubble.text}
+            severity={bubble.severity}
+            tone={bubble.tone}
+            anchor={anchorRect()}
+            actions={bubbleButtons}
+            onHover={onBubbleHover}
+          />
         )}
 
         {chatOpen && (
@@ -1999,10 +2478,15 @@ function VrmControls({
               <SetIcon id="user" size={14} />
             </span>
             Kích cỡ hiển thị
+            {/* Cùng hàng với tiêu đề: thêm một dòng riêng là cột này tràn thêm 24px */}
+            {settings.mini && (
+              <span className="text-subtle ml-auto text-[11px] font-normal">thấy khi đóng hộp này</span>
+            )}
           </span>
-          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Kích cỡ hiển thị">
+          {/* Cột cuối `auto`: chia đều bốn ô thì "Bong bóng" tràn ra ngoài ô ở cửa sổ ~1100px */}
+          <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-1.5" role="group" aria-label="Kích cỡ hiển thị">
             {VRM_SIZE_PRESETS.map((p, i) => {
-              const on = sizePreset === p.id
+              const on = !settings.mini && sizePreset === p.id
               return (
                 <button
                   key={p.id}
@@ -2012,7 +2496,7 @@ function VrmControls({
                       ? 'border-accent bg-accent/15 text-content font-semibold'
                       : 'border-edge text-muted hover:border-accent/50 hover:text-content'
                   }`}
-                  onClick={() => onPatch({ zoom: p.zoom })}
+                  onClick={() => onPatch({ zoom: p.zoom, mini: false })}
                 >
                   <span className={on ? 'text-accent' : ''}>
                     <SetIcon id="user" size={15 + i * 3} />
@@ -2021,8 +2505,23 @@ function VrmControls({
                 </button>
               )
             })}
+            <button
+              aria-pressed={settings.mini}
+              title="Khung tròn chỉ thấy đầu và vai, kéo đi được, thu gọn được"
+              className={`flex flex-col items-center justify-end gap-1 rounded-lg border px-2 py-2 text-xs whitespace-nowrap transition-colors ${
+                settings.mini
+                  ? 'border-accent bg-accent/15 text-content font-semibold'
+                  : 'border-edge text-muted hover:border-accent/50 hover:text-content'
+              }`}
+              onClick={() => onPatch({ mini: true, miniCollapsed: false })}
+            >
+              <span className={settings.mini ? 'text-accent' : ''}>
+                <SetIcon id="portrait" size={20} />
+              </span>
+              Bong bóng
+            </button>
           </div>
-          {sizePreset === null && (
+          {!settings.mini && sizePreset === null && (
             <span className="text-subtle text-[11px] leading-snug">
               Đang dùng cỡ tuỳ chỉnh {Math.round(settings.zoom * 100)}% (Ctrl + lăn chuột). Chọn một cỡ ở trên
               để đặt lại.
@@ -2041,6 +2540,8 @@ function VrmControls({
           title="Vòng phép sáng dưới chân khi trợ lý ảo đứng trong app (không vẽ trong hộp cài đặt này)"
           icon="ring"
           checked={settings.groundRing !== false}
+          // Dạng bong bóng không có chân và không rời chỗ → hai công tắc này không có gì để áp lên
+          disabled={settings.mini}
           onChange={(v) => onPatch({ groundRing: v })}
         />
         <SettingsToggle
@@ -2048,8 +2549,10 @@ function VrmControls({
           title="Vài phút một lần, lúc bạn để yên, trợ lý ảo chìm xuống vòng sáng rồi ló ra ở một chỗ khác trong app để vẫy chào"
           icon="user"
           checked={settings.peek !== false}
+          disabled={settings.focus || settings.mini}
           onChange={(v) => onPatch({ peek: v })}
         />
+
         <label className="flex items-center justify-between gap-2 px-1">
           <span className="text-content text-xs font-medium">FPS</span>
           <select
@@ -2216,7 +2719,7 @@ function VrmControls({
         <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-1 text-[11px]">
           {/* Đang bật thì chỉ liệt kê thứ CÒN dùng được — để nguyên bảy dòng cũ là bảng tra nói dối:
               click, kéo, nhấn giữ lúc này đều rơi xuống app phía sau */}
-          {(settings.clickThrough ? GESTURES_CLICK_THROUGH : GESTURES).map((g) => (
+          {(settings.clickThrough ? GESTURES_CLICK_THROUGH : settings.mini ? GESTURES_MINI : GESTURES).map((g) => (
             <Fragment key={g.act + (g.key ?? '')}>
               <span className="text-content flex items-center gap-1.5 font-medium whitespace-nowrap">
                 <span className="text-subtle">
@@ -2268,16 +2771,37 @@ function VrmControls({
    */
   const { activeId: _keepActive, ...defaults } = DEFAULT_VRM_SETTINGS
   const atDefaults = (Object.keys(defaults) as Array<keyof typeof defaults>).every((k) => settings[k] === defaults[k])
+  /**
+   * Chế độ tập trung ở THANH CHÂN chứ không trong thẻ "Hiển thị": thêm một dòng công tắc vào thẻ đó
+   * là cột phải tràn 23px và hiện thanh cuộn (đo bằng harness `settings/cols`). Thanh chân còn
+   * trống, và một công tắc "tắt hết cho yên" đứng riêng thì cũng dễ tìm hơn.
+   */
   const reset = (
-    <button
-      className="border-edge text-muted hover:bg-hover hover:text-content flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs disabled:opacity-40"
-      title="Đưa mọi cài đặt của trợ lý ảo về mặc định (giữ nhân vật đang chọn)"
-      disabled={atDefaults}
-      onClick={() => onPatch(defaults)}
-    >
-      <SetIcon id="reset" size={14} />
-      Khôi phục mặc định
-    </button>
+    <>
+      <button
+        className="border-edge text-muted hover:bg-hover hover:text-content flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs disabled:opacity-40"
+        title="Đưa mọi cài đặt của trợ lý ảo về mặc định (giữ nhân vật đang chọn)"
+        disabled={atDefaults}
+        onClick={() => onPatch(defaults)}
+      >
+        <SetIcon id="reset" size={14} />
+        Khôi phục mặc định
+      </button>
+      <button
+        role="switch"
+        aria-checked={settings.focus}
+        className={`flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs transition-colors ${
+          settings.focus
+            ? 'border-accent bg-accent/15 text-content font-semibold'
+            : 'border-edge text-muted hover:bg-hover hover:text-content'
+        }`}
+        title="Tắt ló ra chào, đi dạo, tự xoay, hiệu ứng (tim, pháo giấy, Zzz), lời gợi ý và giới thiệu công cụ. Có cảnh báo vẫn báo như thường."
+        onClick={() => onPatch({ focus: !settings.focus })}
+      >
+        <SetIcon id="target" size={14} />
+        {settings.focus ? 'Chế độ tập trung: đang bật' : 'Chế độ tập trung'}
+      </button>
+    </>
   )
 
   if (only === 'left') return left
@@ -2311,6 +2835,15 @@ const GESTURES: readonly Gesture[] = [
   { act: 'Nhấn giữ', desc: 'mở khung chat' },
   { act: 'Kéo', desc: 'níu, thả ra là bật về' },
   { key: 'Ctrl', act: 'kéo', desc: 'di chuyển' },
+  { key: 'Shift', act: 'kéo', desc: 'xoay người' },
+  { key: 'Ctrl', act: 'lăn chuột', desc: 'to / nhỏ' },
+  { act: 'Chuột phải', desc: 'mở menu' }
+]
+
+const GESTURES_MINI: readonly Gesture[] = [
+  { act: 'Click', desc: 'phản ứng, hoặc mở lại' },
+  { act: 'Nhấn giữ', desc: 'mở khung chat' },
+  { act: 'Kéo', desc: 'di chuyển' },
   { key: 'Shift', act: 'kéo', desc: 'xoay người' },
   { key: 'Ctrl', act: 'lăn chuột', desc: 'to / nhỏ' },
   { act: 'Chuột phải', desc: 'mở menu' }

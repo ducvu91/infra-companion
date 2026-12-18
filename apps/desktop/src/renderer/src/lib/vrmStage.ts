@@ -15,6 +15,8 @@
 
 import {
   armSignFor,
+  bustChase,
+  bustFrame,
   damp,
   FINGER_CURL,
   FINGER_CURL_RIGHT_SCALE,
@@ -43,6 +45,9 @@ import {
   waveWeight,
   SPIN_MS,
   spinAngle,
+  alphaBounds,
+  dozeNod,
+  snapshotScale,
   spinDelayMs,
   stepArmSwing,
   stepTug,
@@ -61,6 +66,18 @@ import {
   type Layer,
   type Reaction
 } from '@infra/shared'
+
+/** Góc nhìn dọc của camera toàn thân (độ). */
+const FULL_FOV = 30
+/**
+ * Ống kính của khung đầu–vai: hẹp và đứng xa (~1,4 m) như ảnh chân dung. Dùng chung 30° thì camera chỉ
+ * cách mặt ~0,6 m, người cúi tới 20 cm là mặt to thêm một nửa — có model còn chui hẳn vào camera.
+ */
+const BUST_FOV = 14
+/** Đầu đi xa hơn chừng này (m) khỏi chỗ nghỉ thì camera đầu–vai mới bám theo — xem `bustChase`. */
+const BUST_DEAD = 0.015
+/** Mặt được lệch khỏi tâm bong bóng nhiều nhất bằng chừng này chiều cao khung — xem `bustChase`. */
+const BUST_MAX_LAG = 0.1
 
 /** FPS mặc định. 30 đủ mượt cho nhân vật đứng yên và tiết kiệm rõ so với 60. */
 export type FpsCap = 30 | 60
@@ -314,6 +331,34 @@ export interface VrmStage {
    * lọt vào phép đo bề ngang bằng alpha (`measureDrawn`).
    */
   groundEllipse(radiusFrac: number): { cx: number; cy: number; rx: number; ry: number }
+  /**
+   * Ngủ gật: mí mắt sụp dần, đầu gục xuống rồi giật ngẩng lên theo nhịp (`dozeNod`). Vào chậm, ra
+   * nhanh — bị đánh thức thì mở mắt trong chưa tới một giây. Chỉ tác động lớp tự sinh; clip `.vrma`
+   * đang chạy thì clip giữ xương (nơi gọi đã không cho clip chờ chạy lúc đang ngủ).
+   */
+  setDrowsy(on: boolean): void
+  /** Chế độ yên (chế độ tập trung): không tự xoay một vòng. Cử chỉ nhỏ và nháy mắt vẫn còn. */
+  setCalm(on: boolean): void
+  /**
+   * Gọi `cb(now)` ngay sau MỖI lần vẽ một khung hình (đã qua giới hạn FPS); trả hàm gỡ.
+   *
+   * Cho hiệu ứng DOM quanh nhân vật chuyển động cùng nhịp với canvas. Một hoạt ảnh CSS bên cạnh
+   * canvas 30 FPS bắt trình duyệt ghép cả cửa sổ 60 lần/giây — đo được: bong bóng 1,8% GPU lên
+   * 5–7%, hiệu ứng nào cũng vậy. Cập nhật DOM trong cùng khung với canvas thì không thêm khung nào.
+   * Sân khấu dừng (thu gọn, cửa sổ ẩn) thì hiệu ứng cũng dừng theo.
+   */
+  onFrame(cb: (now: number) => void): () => void
+  /**
+   * Khung hình: `'full'` = toàn thân (mặc định), `'bust'` = đầu và vai cho dạng bong bóng — camera
+   * lại gần và bám theo đầu khi clip đưa người đi xa (cúi chào, nhảy mừng). Xem `bustFrame`.
+   */
+  setFraming(mode: 'full' | 'bust'): void
+  /**
+   * Chụp nhân vật ra PNG nền trong suốt, cắt sát người. Vẽ lại MỘT khung ở độ phân giải cao hơn
+   * (`snapshotScale`) rồi trả cỡ cũ ngay trong cùng một lượt chạy JS — màn hình không kịp thấy
+   * khung phóng to. `null` = chưa vẽ ra gì (ảnh trống) hoặc trình duyệt không mã hoá được PNG.
+   */
+  snapshotPng(): Promise<Uint8Array | null>
   /** Dừng vòng lặp render và giải phóng toàn bộ tài nguyên GPU. */
   dispose(): void
 }
@@ -354,7 +399,7 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
   const scene = new THREE.Scene()
 
   // Nền TRONG SUỐT (alpha) để panel giữ được màu theme thay vì một ô xám giữa app
-  const camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 20)
+  const camera = new THREE.PerspectiveCamera(FULL_FOV, width / height, 0.1, 20)
   camera.position.set(0, 1.3, 2.2)
   camera.lookAt(0, 1.25, 0)
 
@@ -695,11 +740,36 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
    * trước-sau không chiếm pixel ngang nào.
    */
   let bbW = box.max.x - box.min.x
+  /** Khung hình đang dùng + số đo của khung đầu–vai (tính sau khi đã vào tư thế nghỉ, ở dưới). */
+  let framing: 'full' | 'bust' = 'full'
+  let bust = bustFrame({ topY: modelHeight, neckY: null, headY: null })
+  /**
+   * Tâm KHUÔN MẶT lúc nghỉ — mốc để biết clip đã đưa nó đi bao xa, và là chỗ camera đo khoảng cách.
+   *
+   * Không lấy gốc toạ độ: có model đứng lệch gốc 20 cm về phía camera, đo từ gốc là camera sát mặt.
+   * Không lấy xương `head`: nó nằm ở gáy, nghiêng đầu 45° thì xương đứng yên còn mặt đã ra khỏi khung.
+   */
+  const bustHome = new THREE.Vector3(0, bust.targetY, 0)
+  /** Từ xương `head` lên giữa mặt, theo trục của chính cái đầu. */
+  const faceLocal = new THREE.Vector3()
+  /** Camera đang bám lệch bao nhiêu (đã làm mượt). */
+  const bustShift = new THREE.Vector3()
+  const bustHead = new THREE.Vector3()
   /**
    * Tính lại MỖI LẦN đổi cỡ, không một lần lúc dựng: `aspect` nằm trong ràng buộc ngang, nên
    * kéo panel hẹp lại mà giữ nguyên khoảng cách là cắt mất hai bên người.
    */
   function frameCamera(): void {
+    if (framing === 'bust') {
+      // Chỉ ràng buộc chiều dọc: hai vai tràn mép là đúng ý, khung tròn cắt ở đó
+      const d = frameDistance({ frameH: bust.frameH, bbW: 0, fovDeg: camera.fov, aspect: camera.aspect })
+      const x = bustHome.x + bustShift.x
+      const y = bust.targetY + bustShift.y
+      const z = bustHome.z + bustShift.z
+      camera.position.set(x, y, z + d)
+      camera.lookAt(x, y, z)
+      return
+    }
     /**
      * Camera LUÔN ôm trọn nhân vật — zoom **không** đụng tới khoảng cách này.
      *
@@ -1097,9 +1167,18 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
   let spinAt = performance.now() + spinDelayMs(Math.random)
   /** 0 = không đang xoay. */
   let spinStart = 0
+  /** Chế độ yên (`setCalm`) — tới lượt tự xoay thì hoãn sang lượt sau thay vì xoay. */
+  let calm = false
+  /** Đang ngủ gật (`setDrowsy`) — khai ở đây vì `spinOffset` đọc nó. */
+  let drowsyOn = false
   function spinOffset(now: number): number {
     if (spinStart === 0) {
       if (now < spinAt) return 0
+      // Hoãn chứ không bỏ: tắt chế độ yên rồi thì nhịp xoay quay lại như cũ, không xoay bù ngay
+      if (calm || drowsyOn) {
+        spinAt = now + spinDelayMs(Math.random)
+        return 0
+      }
       spinStart = now
       if (debug) console.log('[avatar] spin')
     }
@@ -1858,6 +1937,38 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
   }
 
   /**
+   * Ngủ gật (`setDrowsy`). Cộng dồn ở tầng `status` như dáng lo lắng ở trên — không giành xương
+   * nào, nên đầu vẫn liếc theo con trỏ được; mà con trỏ động là user đã đánh thức nó rồi.
+   *
+   * `restLid` để `faceTick` đọc: mí mắt sụp theo độ gục của đầu, gục sâu thì mắt gần nhắm hẳn.
+   */
+  let drowsyAmt = 0
+  let drowsyStart = 0
+  let restNod = 0
+  let restLid = 0
+  /**
+   * Cập nhật độ buồn ngủ — gọi MỖI frame, cả khi clip `.vrma` đang giữ xương: nếu chỉ chạy ở nhánh
+   * tự sinh thì bị đánh thức đúng lúc một clip cảnh báo bắt đầu là mí mắt kẹt ở mức lim dim suốt clip.
+   */
+  function restUpdate(now: number, dt: number): void {
+    // Vào chậm (~2 giây mới lim dim hẳn), ra nhanh (bị gọi là tỉnh liền)
+    drowsyAmt += ((drowsyOn ? 1 : 0) - drowsyAmt) * damp(drowsyOn ? 0.6 : 4, dt)
+    if (drowsyAmt < 0.01) {
+      drowsyAmt = drowsyOn ? drowsyAmt : 0
+      restNod = 0
+      restLid = 0
+      return
+    }
+    restNod = dozeNod(now - drowsyStart)
+    restLid = drowsyAmt * (0.5 + restNod * 0.42)
+  }
+  function restTick(): void {
+    if (drowsyAmt < 0.01) return
+    if (owns('head', 'status')) pose.head.x += drowsyAmt * (0.06 + restNod * 0.24)
+    if (owns('spine', 'status')) pose.spine.x += drowsyAmt * 0.035
+  }
+
+  /**
    * Phản ứng khi bị chạm vào (§4): **một nhịp rồi trả về chỗ cũ**.
    *
    * Đã thử hai kiểu trước và bỏ: nhún lên xuống (trông như bị đè), rồi lắc nghiêng qua lại
@@ -1971,9 +2082,10 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
     }
     const bp = (now - blinkStart) / 180
     if (bp >= 0 && bp <= 1) {
-      em.setValue('blink', Math.sin(bp * Math.PI))
+      em.setValue('blink', Math.max(restLid, Math.sin(bp * Math.PI)))
     } else {
-      em.setValue('blink', 0)
+      // Đang ngủ gật thì mí mắt sụp sẵn (`restTick`); tỉnh thì `restLid` = 0, như cũ
+      em.setValue('blink', restLid)
       // Cái thứ hai của chớp đúp: cách cái đầu một khoảng rất ngắn
       if (blinkLeft > 0 && now - blinkStart > 240) {
         blinkLeft -= 1
@@ -1991,7 +2103,13 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
    */
   function aimLook(): void {
     if (!vrm.lookAt) return
-    if (!lookOn || !cursor) {
+    if (framing === 'bust') {
+      // Camera đang ở sát mặt: lấy bia theo `camera.position.z` như dưới thì bia cách mắt chưa tới nửa
+      // mét, con trỏ nhích nhẹ là mắt liếc kịch khoé. Giữ đúng khoảng cách bia của khung toàn thân.
+      const z = (frameH / 2 / Math.tan((FULL_FOV * Math.PI) / 360)) * 0.55
+      if (!lookOn || !cursor) lookTarget.position.copy(camera.position)
+      else lookTarget.position.set(cursor.x * 2.2, bust.targetY + cursor.y * 1.2, z)
+    } else if (!lookOn || !cursor) {
       // Không có con trỏ → nhìn thẳng vào người xem
       lookTarget.position.set(0, targetY, camera.position.z)
     } else {
@@ -2000,6 +2118,32 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
     lookTarget.updateMatrixWorld(true)
   }
 
+  /** Tâm khuôn mặt (toạ độ thế giới) vào `bustHead`; `false` = model không có xương đầu. */
+  function faceCenter(): boolean {
+    const b = vrm.humanoid?.getNormalizedBoneNode('head' as BoneName)
+    if (!b) return false
+    b.updateWorldMatrix(true, false)
+    bustHead.copy(faceLocal).applyMatrix4(b.matrixWorld)
+    return true
+  }
+
+  /**
+   * Bám đầu ở khung đầu–vai, chạy sau khi xương của frame này đã xong.
+   *
+   * Bám cả trục Z: cúi người là mặt lao về phía camera — không lùi theo thì mặt to ra và tràn khỏi
+   * bong bóng.
+   */
+  function bustTick(dt: number): void {
+    if (!faceCenter()) return
+    const o = { dead: BUST_DEAD, max: bust.frameH * BUST_MAX_LAG, k: damp(10, dt) }
+    bustShift.x = bustChase(bustShift.x, bustHead.x - bustHome.x, o)
+    bustShift.y = bustChase(bustShift.y, bustHead.y - bustHome.y, o)
+    bustShift.z = bustChase(bustShift.z, bustHead.z - bustHome.z, o)
+    frameCamera()
+  }
+
+  /** Xem `onFrame`. */
+  const frameCbs = new Set<(now: number) => void>()
   const tick = (): void => {
     raf = requestAnimationFrame(tick)
     const now = performance.now()
@@ -2079,6 +2223,7 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
       idle(now, dt)
       microTick(now)
       statusTick(now, dt)
+      restTick()
       // Tắt được để test tư thế nghỉ không bị phản ứng chen vào (§19 "Disable interaction")
       if (armDebug.interaction) reactTick(now)
       writePose()
@@ -2118,6 +2263,7 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
     applyBlend(now)
     // Góc user + vòng tự xoay, ghi MỖI frame (không chỉ lúc `setRotationY`) vì offset đổi liên tục
     vrm.scene.rotation.y = baseRotationY + rotY
+    restUpdate(now, dt)
     faceTick(now)
     aimLook()
     // `vrm.update` chạy cả springBone; muốn tắt tóc đu đưa thì bỏ qua và tự cập nhật expression
@@ -2136,7 +2282,9 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
      * Phải chạy SAU `humanoid.update()` vì nó ghi đè xương đầu.
      */
     vrm.lookAt?.update(dt)
+    if (framing === 'bust') bustTick(dt)
     renderer.render(scene, camera)
+    for (const cb of frameCbs) cb(now)
   }
   /**
    * Đo bề ngang MỘT lần ở tư thế nghỉ, rồi cộng lề rộng cho chuyển động.
@@ -2160,6 +2308,22 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
   vrm.update(0.016)
   bbW = measureDrawn(THREE, renderer, scene, camera, frameH).w * WIDTH_MARGIN
   frameCamera()
+  // Cùng tư thế nghỉ đó: xương cổ/đầu cho khung đầu–vai
+  {
+    const restY = (name: string): number | null => {
+      const b = vrm.humanoid?.getNormalizedBoneNode(name as BoneName)
+      return b ? b.getWorldPosition(bustHead).y : null
+    }
+    const headY = restY('head')
+    bust = bustFrame({ topY: modelHeight, neckY: restY('neck'), headY })
+    // Mắt ở ~0,2 đường từ gáy lên đỉnh tóc (đo bốn model mẫu: 0,20–0,23), tâm cả cái đầu ở 0,5. Lấy
+    // giữa hai chỗ đó: nghiêng đầu thì cả mặt lẫn tóc đều chỉ lệch ít, không hi sinh hẳn bên nào.
+    // Và nhô ra TRƯỚC: cúi đầu là mặt đi xuống còn trục đầu đứng yên, để điểm bám trên trục thì cúi
+    // sâu mặt dồn xuống đáy bong bóng. `cos` = hướng trước theo trục cục bộ (0.x ngược dấu 1.0).
+    const skull = headY === null ? 0 : Math.max(0, modelHeight - headY)
+    faceLocal.set(0, skull * 0.33, Math.cos(baseRotationY) * skull * 0.35)
+    if (faceCenter()) bustHome.copy(bustHead)
+  }
 
   raf = requestAnimationFrame(tick)
 
@@ -2173,6 +2337,17 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
       camera.aspect = nw / nh
       camera.updateProjectionMatrix()
       frameCamera()
+      // Đổi cỡ là bộ đệm bị xoá; đang tạm dừng thì không còn frame nào vẽ lại → canvas trống trơn
+      if (paused && !disposed) renderer.render(scene, camera)
+    },
+    setFraming(mode) {
+      if (mode === framing) return
+      framing = mode
+      camera.fov = mode === 'bust' ? BUST_FOV : FULL_FOV
+      camera.updateProjectionMatrix()
+      bustShift.set(0, 0, 0)
+      frameCamera()
+      if (paused && !disposed) renderer.render(scene, camera)
     },
     setFpsCap(cap) {
       frameMs = 1000 / cap
@@ -2182,6 +2357,9 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
       paused = on
       if (on) {
         cancelAnimationFrame(raf)
+        // Khung cuối phải CÓ hình: dừng ngay sau khi dựng (bong bóng đang thu gọn lúc mở app) là
+        // dừng trước frame đầu tiên, và chấm tròn trống trơn mãi mà không lỗi nào báo
+        renderer.render(scene, camera)
         return
       }
       // Bỏ khoảng đã ngừng khỏi đồng hồ: `dt` cả phút ở frame đầu làm tóc/váy và tay văng đi
@@ -2208,6 +2386,7 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
     },
     pxPerMeter() {
       const h = renderer.domElement.clientHeight
+      if (framing === 'bust') return h / bust.frameH // camera đứng theo mặt, không theo mặt phẳng z = 0
       // Chiều cao nhìn thấy ở mặt phẳng z = 0 (chỗ nhân vật đứng) — camera luôn nằm trên trục z
       const visible = 2 * camera.position.z * Math.tan((camera.fov * Math.PI) / 360)
       return visible > 0 ? h / visible : 0
@@ -2345,6 +2524,58 @@ export async function createVrmStage(opts: VrmStageOptions, signal?: AbortSignal
     setPartVisible(name, visible) {
       const p = parts.find((x) => x.name === name)
       if (p) p.object.visible = visible
+    },
+    onFrame(cb) {
+      frameCbs.add(cb)
+      return () => {
+        frameCbs.delete(cb)
+      }
+    },
+    setDrowsy(on) {
+      if (on === drowsyOn) return
+      drowsyOn = on
+      // Nhịp gật gù bắt đầu từ đầu (đang ngẩng) — vào giữa nhịp là đầu sụp ngay frame đầu tiên
+      if (on) drowsyStart = performance.now()
+    },
+    setCalm(on) {
+      calm = on
+    },
+    async snapshotPng() {
+      if (disposed) return null
+      const size = renderer.getSize(new THREE.Vector2())
+      const cw = Math.max(1, Math.floor(size.x))
+      const ch = Math.max(1, Math.floor(size.y))
+      const prevRatio = renderer.getPixelRatio()
+      const full = document.createElement('canvas')
+      const ctx = full.getContext('2d', { willReadFrequently: true })
+      if (!ctx) return null
+      try {
+        renderer.setPixelRatio(snapshotScale(cw, ch))
+        renderer.setSize(cw, ch, false)
+        renderer.render(scene, camera)
+        /**
+         * Chép sang canvas 2D NGAY sau `render`, cùng một lượt chạy: canvas WebGL không bật
+         * `preserveDrawingBuffer` (bật là chậm mọi frame), nên qua lượt sau là bộ đệm đã bị xoá và
+         * ảnh ra trong suốt hoàn toàn — không lỗi nào báo.
+         */
+        full.width = canvas.width
+        full.height = canvas.height
+        ctx.drawImage(canvas, 0, 0)
+      } finally {
+        renderer.setPixelRatio(prevRatio)
+        renderer.setSize(cw, ch, false)
+        renderer.render(scene, camera)
+      }
+      const img = ctx.getImageData(0, 0, full.width, full.height)
+      const k = full.width / cw
+      const box = alphaBounds(img.data, full.width, full.height, 8, Math.round(10 * k))
+      if (!box) return null
+      const out = document.createElement('canvas')
+      out.width = box.w
+      out.height = box.h
+      out.getContext('2d')?.drawImage(full, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h)
+      const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'))
+      return blob ? new Uint8Array(await blob.arrayBuffer()) : null
     },
     async playAnimation(bytes, opts) {
       // Bỏ clip đang chạy trước, kể cả khi lượt mới lỗi — thà về idle còn hơn kẹt nửa vời

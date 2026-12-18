@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { expressionForEvent, statusForEvent, type AppEventDto } from '@infra/shared'
+import { bubbleText, expressionForEvent, statusForEvent, type AppEventDto } from '@infra/shared'
 import { createVrmStage, type VrmStage } from '../lib/vrmStage'
 import { VrmSpeechBubble } from './VrmRadialMenu'
 
@@ -21,7 +21,7 @@ export function VrmOverlayApp() {
   const boxRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<VrmStage | null>(null)
   const buildRef = useRef<AbortController | null>(null)
-  const [bubble, setBubble] = useState<{ id: number; text: string; severity: AppEventDto['severity'] } | null>(null)
+  const [bubble, setBubble] = useState<{ id: number; text: string; severity: AppEventDto['severity']; tone?: 'success' } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -95,7 +95,14 @@ export function VrmOverlayApp() {
       window.infra.vrmOverlay.onEvent((ev) => {
         stageRef.current?.playExpression(expressionForEvent(ev.kind, ev.severity))
         stageRef.current?.setStatus(statusForEvent(ev.kind, ev.severity))
-        setBubble({ id: ev.id, text: ev.title, severity: ev.severity })
+        // "Đã ổn lại" → bong bóng xanh có ✅, như trong app. Không có nút ở đây: bấm vào nhân vật là
+        // mở lại app, thêm nút trên một cửa sổ nhỏ ngoài desktop là hai đích bấm chồng nhau.
+        setBubble({
+          id: ev.id,
+          text: bubbleText(ev.kind, ev.title),
+          severity: ev.severity,
+          tone: ev.kind === 'recover' ? 'success' : undefined
+        })
       }),
     []
   )
@@ -124,7 +131,7 @@ export function VrmOverlayApp() {
       onPointerLeave={() => window.infra.vrmOverlay.release()}
     >
       <div ref={boxRef} className="absolute inset-x-0 bottom-0" style={{ top: HEAD_ROOM_PX }} />
-      {bubble && <VrmSpeechBubble text={bubble.text} severity={bubble.severity} anchor={anchor()} opaque />}
+      {bubble && <VrmSpeechBubble text={bubble.text} severity={bubble.severity} tone={bubble.tone} anchor={anchor()} opaque />}
       {error && (
         // Lỗi nạp thì cửa sổ này không bao giờ được hiện (main chờ READY), dòng này chỉ để đọc khi debug
         <div className="text-subtle absolute bottom-2 left-2 text-[10px]">{error}</div>

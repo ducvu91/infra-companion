@@ -380,6 +380,8 @@ export type SetIconId =
   | 'ring'
   | 'download'
   | 'trash'
+  | 'target'
+  | 'portrait'
 
 /** Bộ icon nét của bảng cài đặt — vẽ tại chỗ để file này vẫn bundle rời được cho harness. */
 export function SetIcon({ id, size = 16 }: { readonly id: SetIconId; readonly size?: number }) {
@@ -503,6 +505,22 @@ export function SetIcon({ id, size = 16 }: { readonly id: SetIconId; readonly si
         <svg {...p}>
           <path d="M4 7h16M10 11v6M14 11v6" />
           <path d="M6 7l1 13h10l1-13M9 7V4h6v3" />
+        </svg>
+      )
+    case 'portrait':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="10" r="3" />
+          <path d="M6.2 18.6c.8-2.9 3-4.4 5.8-4.4s5 1.5 5.8 4.4" />
+        </svg>
+      )
+    case 'target':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="8.5" />
+          <circle cx="12" cy="12" r="4.5" />
+          <circle cx="12" cy="12" r="0.8" fill="currentColor" />
         </svg>
       )
   }

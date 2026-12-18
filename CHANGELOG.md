@@ -5,6 +5,29 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.12.6] — 2026-12-18
+
+### Added
+
+- **Bubble mode for the 3D assistant.** The character shrinks to a round glass frame with just its head and shoulders, for when the full figure takes too much room. Switch with 🔵 in the right-click menu or the **Bong bóng** size button in the settings; 🧍 brings the whole body back.
+  - **Drag it anywhere**, no key needed. It stays inside the window, keeps its place between sessions, and steps aside when the AI column opens. `Ctrl` + scroll changes its size.
+  - **Collapse it to a dot** with the **–** on its rim or ➖ in the menu. Click the dot to open it again.
+  - **Alerts still come through.** The rim turns red, amber or green to match the alert, and the speech bubble and its buttons work as usual.
+  - **Lighter on the graphics card.** On our test machine graphics use went from about 7% at the default size to under 3% in the bubble, and to zero when collapsed, because a collapsed character is not drawn at all.
+- **Alert bubbles have buttons that open the right tool**: Monitoring, Log analysis on the host that raised the alert, URL checks, Replication or Tunnels. A button only opens the tool; it runs nothing. A bubble with buttons stays twelve seconds and does not disappear while your cursor is on it.
+- **The assistant celebrates when something is fixed.** When a monitoring threshold, replication, a URL check, a tunnel or a server connection comes back to normal, the bubble turns green with ✅ and confetti falls around the character.
+- **It dozes off when you leave.** After five idle minutes (ninety seconds between 23:00 and 05:00) its eyes droop, its head nods and a few Z's float away. Any mouse move, key, alert or opening its chat wakes it.
+- **Focus mode** (*Chế độ tập trung*), in the right-click menu (🎯) or at the bottom of the settings, turns off everything the character does to catch your eye: peeking out, strolling, effects, tips and tool introductions. Alerts still come through.
+- **`Ctrl+Shift+I` opens the chat bubble from anywhere in the app.** If the character is off, it appears first.
+- **Save the character as a PNG with a transparent background** (*Chụp ảnh (PNG)* in the right-click menu), cropped close to the figure and up to 2048 pixels on its long side.
+- **The assistant introduces tools you have not opened yet**, with a **Mở thử** button. Each tool comes up once at most, at most two a day and six in all, and then it stops for good.
+
+### Fixed
+
+- **A download that fails right at the start no longer leaves an empty `.part` file behind** (for example a character or motion pack that turns out larger than expected).
+
+---
+
 ## [0.12.5] — 2026-12-17
 
 ### Added

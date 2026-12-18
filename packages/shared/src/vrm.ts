@@ -9,6 +9,7 @@
 
 import type { VrmMeta, VrmSpec } from './vrmTypes'
 import { VRM_ZOOM_DEFAULT } from './vrmFraming'
+import { VRM_MINI_SIZE_DEFAULT } from './vrmMini'
 
 /** Trần dung lượng một model. Model VRM thật thường 15–60 MB; hơn 200 MB là bất thường. */
 export const VRM_MAX_BYTES = 200 * 1024 * 1024
@@ -275,7 +276,35 @@ export interface VrmSettingsDto {
    * Mặc định bật; máy bật "giảm chuyển động" thì không chạy dù bật.
    */
   peek: boolean
+  /**
+   * Chế độ tập trung: một công tắc tắt hết những thứ nhân vật tự làm để gây chú ý — ló ra chào, đi
+   * dạo, tự xoay, clip chờ, hiệu ứng (tim, pháo giấy, Zzz), lời gợi ý và giới thiệu công cụ.
+   *
+   * Vẫn GIỮ phản ứng cảnh báo (biểu cảm, bong bóng, nút mở công cụ): đó là việc chính của nhân
+   * vật, tắt nó đi thì người cần yên tĩnh nên tắt hẳn nhân vật. Mặc định tắt.
+   */
+  focus: boolean
+  /**
+   * Dạng bong bóng: khung tròn chỉ thấy đầu và vai, kéo trần là dời. Xem `vrmMini.ts`.
+   *
+   * Cỡ và vị trí lưu RIÊNG với dạng toàn thân (`zoom`, `posX/Y`) — đổi qua lại hai dạng thì mỗi dạng
+   * về đúng chỗ của nó.
+   */
+  mini: boolean
+  /** Bong bóng đang thu thành một chấm (sân khấu ngừng vẽ). Chỉ có nghĩa khi `mini`. */
+  miniCollapsed: boolean
+  /** Đường kính bong bóng, px. */
+  miniSize: number
+  /** Vị trí: phần của khoảng trống (0 = mép trái/trên, 1 = mép phải/dưới); `null` = chưa kéo. */
+  miniPosX: number | null
+  miniPosY: number | null
 }
+
+/** Kết quả lưu ảnh chụp nhân vật. `canceled` = user đóng hộp Lưu — không phải lỗi, không báo gì. */
+export type VrmSavePngResult =
+  | { ok: true; path: string }
+  | { ok: false; reason: 'canceled' | 'invalid' }
+  | { ok: false; reason: 'io'; message: string }
 
 export const DEFAULT_VRM_SETTINGS: VrmSettingsDto = {
   activeId: null,
@@ -289,7 +318,13 @@ export const DEFAULT_VRM_SETTINGS: VrmSettingsDto = {
   desktopOverlay: true,
   clickThrough: false,
   groundRing: true,
-  peek: true
+  peek: true,
+  focus: false,
+  mini: false,
+  miniCollapsed: false,
+  miniSize: VRM_MINI_SIZE_DEFAULT,
+  miniPosX: null,
+  miniPosY: null
 }
 
 /**

@@ -592,6 +592,8 @@ export const IPC = {
   VRM_OVERLAY_STAGE: 'vrm:overlay-stage',
   /** Main → cửa sổ chính: `true` = ở khay đủ lâu, gỡ nhân vật 3D để trả GPU; `false` = dựng lại. */
   VRM_PARK: 'vrm:park',
+  /** Lưu ảnh chụp nhân vật (PNG nền trong suốt) — main mở hộp Lưu, kiểm chữ ký PNG rồi mới ghi. */
+  VRM_SAVE_PNG: 'vrm:save-png',
   /**
    * MCP server của app (F50): cổng HTTP loopback cho AI bên ngoài gọi vào. GET trả cấu hình +
    * trạng thái thật của cổng; mọi lệnh đổi cấu hình trả lại đúng cặp đó. Token chỉ rời main đúng

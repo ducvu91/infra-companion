@@ -31,6 +31,7 @@ import { WhatsNewHost } from './components/WhatsNewHost'
 import { useJobsStore } from './stores/jobs'
 import { useInventoryStore } from './stores/inventory'
 import { useEventsStore } from './stores/events'
+import { useVrmChatStore } from './stores/vrmChat'
 import { useHttpChecksStore } from './stores/httpChecks'
 import { MonitorTabView } from './components/MonitorTabView'
 import { CompareTabView } from './components/CompareTabView'
@@ -432,6 +433,23 @@ export default function App() {
         event.preventDefault()
         event.stopPropagation()
         useUiStore.getState().toggleWorkbenchBottom()
+      } else if (event.shiftKey && event.code === 'KeyI') {
+        /**
+         * Ctrl+Shift+I: chat với nhân vật — thay cho câu gọi "Hey Companion". Bấm lần nữa là đóng.
+         *
+         * Nhân vật đang tắt thì bật lên rồi mở chat khi dựng xong (`openWhenReady`): model nạp mất vài
+         * giây, gửi yêu cầu mở ngay lúc bấm là gửi vào một panel chưa có. Phím này trống: menu mặc
+         * định của Electron (nơi Ctrl+Shift+I mở DevTools) đã gỡ, bản dev mở DevTools bằng F12.
+         */
+        event.preventDefault()
+        event.stopPropagation()
+        const ui = useUiStore.getState()
+        const chat = useVrmChatStore.getState()
+        if (ui.vrmPanelOpen && chat.attached) chat.requestToggle()
+        else {
+          chat.setOpenWhenReady(true)
+          if (!ui.vrmPanelOpen) ui.setVrmPanelOpen(true)
+        }
       } else if (!event.shiftKey && event.code === 'KeyI') {
         event.preventDefault()
         event.stopPropagation()
