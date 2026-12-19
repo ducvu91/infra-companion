@@ -370,7 +370,9 @@ kích thước, vị trí, `background-image`.
 
 Ảnh minh hoạ công cụ: mọi `<img>` có `data-tool-art="<id>"` (id công cụ trong lưới, cộng `features`,
 `features-banner`, `setup`, `sftp-connect`, `connect-server`, `connect-mascot`), thay được bằng
-`content: url(...)`. Biến màu `--c-*`, `--term-bg`, `--tone-*` và lớp `ui-*`: danh sách đầy đủ ở README
+`content: url(...)`. Từ 0.15.1, mọi ô của lưới công cụ (`.ui-tool`) và mọi thẻ công cụ ở "Tất cả tính
+năng" (`.ui-feature`) có `data-tool="<id>"`, kể cả công cụ chưa có ảnh (chỉ có emoji): theme đổi icon
+được cho mọi công cụ. Thẻ plugin ở "Tất cả tính năng" không có `data-tool`. Biến màu `--c-*`, `--term-bg`, `--tone-*` và lớp `ui-*`: danh sách đầy đủ ở README
 của SDK (mục "Themes").
 
 Chưa làm: cửa sổ tách rời và overlay nhân vật 3D vẫn dùng theme gốc; app mở lên hiện theme gốc một

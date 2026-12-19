@@ -5,6 +5,18 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.15.1] — 2026-12-19
+
+### Changed
+
+- **Clearer names in Settings → Appearance.** The layout setting (Infra default, Navigator, Workbench) is now called **UI layout** instead of *Theme (layout)*, and Dark / Light / Neon plus the themes from plugins are now under **Theme** instead of *Color mode*. Only the names changed: your choices stay as they are.
+
+### For plugin authors
+
+- **Themes can give every tool its own icon.** Every tile in the Dashboard tool grid and every tool card on **All features** now carries `data-tool="<id>"`, including the tools that only have an emoji. Before, a theme could only replace the tools that have a picture. Plugin cards on **All features** have no `data-tool`, so a theme never replaces a plugin's own icon. The SDK guide has an example.
+
+---
+
 ## [0.15.0] — 2026-12-19
 
 ### Added

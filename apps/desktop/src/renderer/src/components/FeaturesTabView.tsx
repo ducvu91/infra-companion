@@ -102,6 +102,9 @@ function FeatureCard({
       onClick={onClick}
       title={desc}
       style={toneStyle(look?.tone)}
+      // Móc cho theme (đổi icon theo công cụ). Thẻ plugin có hình riêng (`visual`) không phải công cụ
+      // "plugins" nên không gắn, kẻo theme thay mất icon của plugin.
+      data-tool={visual ? undefined : id}
       className="ui-feature group border-edge bg-panel hover:border-accent/60 hover:bg-hover flex w-full min-w-0 items-center gap-3 rounded-md border px-3 py-2.5 text-left"
     >
       <span className="ui-feature-icon flex size-10 shrink-0 items-center justify-center">

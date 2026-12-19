@@ -76,6 +76,7 @@ function Tile({
       aria-label={title}
       onClick={onClick}
       style={toneStyle(look?.tone)}
+      data-tool={id}
       className="ui-tool border-edge bg-panel text-muted hover:bg-hover hover:text-content relative flex h-16 w-full min-w-0 flex-col items-center justify-center gap-1 rounded border px-1"
     >
       {/* Dấu ghim nhỏ ở góc: cho biết ô này ở đây vì user CHỐT, không phải vì đang dùng nhiều

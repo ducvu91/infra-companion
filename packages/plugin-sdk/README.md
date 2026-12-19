@@ -460,6 +460,24 @@ that have a picture (e.g. `workspaces`, `snippets`, `tunnels`, `monitor`), plus 
 }
 ```
 
+In light and dark bases these pictures are hidden (they belong to Neon) and an emoji shows instead,
+so a theme on those bases also sets `display: block` on the picture and hides the emoji next to it
+(`img[data-tool-art] + .ui-classic-only`).
+
+**Tool tiles** (since 0.15.1): every tile of the Dashboard tool grid (`.ui-tool`) and every card on
+"All features" (`.ui-feature`) carries `data-tool="<id>"`, including tools that have no picture and
+show only an emoji (`.ui-tool-emoji`, or the `span` inside `.ui-feature-icon`). Plugin cards on "All
+features" have no `data-tool`. To give every tool your own icon:
+
+```css
+:root[data-theme-plugin='paper-theme/paper'] [data-tool='keys'] .ui-tool-emoji {
+  width: 40px;
+  height: 40px;
+  font-size: 0;
+  background: url('img/keys.svg') center / contain no-repeat;
+}
+```
+
 **Colour variables** (on `:root`; the app's named colours such as `bg-panel` or `text-muted` read
 them, so changing a variable restyles every place that uses it):
 
