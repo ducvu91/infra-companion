@@ -70,6 +70,8 @@ export interface BrokerPluginInfo {
   name: string
   manifest: PluginManifestV2
   scriptDigests: Record<string, string>
+  /** id theme → digest file của theme (thiếu = plugin không có theme). */
+  themeDigests?: Record<string, string>
   enabled: boolean
   consent: PluginConsent | null
 }
@@ -205,7 +207,7 @@ export class PluginBroker {
       const plugin = this.plugins.get(pluginId)
       if (!plugin) throw new PluginCallError('unavailable', 'Plugin không còn được cài')
       this.requireRunnable(plugin)
-      const status = consentStatus(plugin.manifest, plugin.scriptDigests, plugin.consent)
+      const status = consentStatus(plugin.manifest, plugin.scriptDigests, plugin.consent, plugin.themeDigests ?? {})
       const check = checkPluginCall(method, plugin.manifest.permissions, plugin.consent, status)
       if (!check.ok) {
         const msg =
@@ -484,7 +486,7 @@ export class PluginBroker {
   // ── tiện ích ────────────────────────────────────────────────────────────────
 
   private runnable(p: BrokerPluginInfo): boolean {
-    return p.enabled && isCompatibleWithApp(p.manifest, this.adapters.appVersion) && consentStatus(p.manifest, p.scriptDigests, p.consent).state !== 'changed'
+    return p.enabled && isCompatibleWithApp(p.manifest, this.adapters.appVersion) && consentStatus(p.manifest, p.scriptDigests, p.consent, p.themeDigests ?? {}).state !== 'changed'
   }
 
   private requireRunnable(p: BrokerPluginInfo): void {
@@ -495,7 +497,7 @@ export class PluginBroker {
   }
 
   private permitted(p: BrokerPluginInfo, method: 'terminal.subscribe'): boolean {
-    return checkPluginCall(method, p.manifest.permissions, p.consent, consentStatus(p.manifest, p.scriptDigests, p.consent)).ok
+    return checkPluginCall(method, p.manifest.permissions, p.consent, consentStatus(p.manifest, p.scriptDigests, p.consent, p.themeDigests ?? {})).ok
   }
 
   private guard(pluginId: string): Guard {

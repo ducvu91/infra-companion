@@ -25,6 +25,8 @@ interface PluginMarketState {
   installing: string | null
   codeOpen: boolean
   github: GithubFlow | null
+  /** Hộp "Mua" / "Xin mã" đang mở; `pluginId` null = liên hệ chung của nguồn (từ hộp 🔑). */
+  buy: BuyTarget | null
   load: () => Promise<void>
   refresh: () => Promise<void>
   install: (sourceId: string, pluginId: string) => Promise<PluginV2InstallResult | null>
@@ -35,6 +37,13 @@ interface PluginMarketState {
   githubCancel: () => void
   githubSignOut: (sourceId: string) => Promise<void>
   setCodeOpen: (open: boolean) => void
+  openBuy: (sourceId: string, pluginId: string | null) => void
+  closeBuy: () => void
+}
+
+export interface BuyTarget {
+  sourceId: string
+  pluginId: string | null
 }
 
 const toast = (message: string, kind: 'error' | 'info' = 'error'): void => useToastsStore.getState().push(message, kind)
@@ -63,6 +72,7 @@ export const usePluginMarketStore = create<PluginMarketState>((set, get) => ({
   installing: null,
   codeOpen: false,
   github: null,
+  buy: null,
 
   load: async () => {
     set({ loading: true })
@@ -181,5 +191,7 @@ export const usePluginMarketStore = create<PluginMarketState>((set, get) => ({
     }
   },
 
-  setCodeOpen: (open) => set({ codeOpen: open })
+  setCodeOpen: (open) => set({ codeOpen: open }),
+  openBuy: (sourceId, pluginId) => set({ buy: { sourceId, pluginId } }),
+  closeBuy: () => set({ buy: null })
 }))

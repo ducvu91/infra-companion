@@ -29,12 +29,12 @@ describe('consentStatus', () => {
 
   test('bản cập nhật thêm quyền → phải duyệt lại', () => {
     const st = consentStatus({ permissions: ['hosts.exec', 'ai', 'terminal.read'] }, digests, consent())
-    expect(st).toEqual({ state: 'changed', addedPermissions: ['terminal.read'], changedScripts: [], addedScripts: [] })
+    expect(st).toEqual({ state: 'changed', addedPermissions: ['terminal.read'], changedScripts: [], addedScripts: [], changedThemes: [], addedThemes: [] })
   })
 
   test('đổi nội dung script → phải duyệt lại (dù quyền không đổi)', () => {
     const st = consentStatus(manifest, { 'du-top': 'b'.repeat(64) }, consent())
-    expect(st).toEqual({ state: 'changed', addedPermissions: [], changedScripts: ['du-top'], addedScripts: [] })
+    expect(st).toEqual({ state: 'changed', addedPermissions: [], changedScripts: ['du-top'], addedScripts: [], changedThemes: [], addedThemes: [] })
   })
 
   test('thêm script mới → phải duyệt lại', () => {
@@ -87,7 +87,7 @@ describe('checkPluginCall', () => {
   })
 
   test('đồng ý lỗi thời chặn cả quyền cũ — plugin chờ duyệt lại không được chạy dở', () => {
-    const stale: ConsentStatus = { state: 'changed', addedPermissions: ['terminal.read'], changedScripts: [], addedScripts: [] }
+    const stale: ConsentStatus = { state: 'changed', addedPermissions: ['terminal.read'], changedScripts: [], addedScripts: [], changedThemes: [], addedThemes: [] }
     expect(checkPluginCall('ai.ask', ['ai', 'terminal.read'], consent(), stale)).toEqual({ ok: false, code: 'needs-consent' })
   })
 

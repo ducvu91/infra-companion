@@ -209,7 +209,7 @@ function ConnectCard({ connecting, onPick, onQuickPick }: { connecting: boolean;
   const folderSync = TOOLS.find((tool) => tool.id === 'folder-sync')
   return (
     <div className="ui-panel ui-sftp-connect border-edge bg-panel @container relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-x-hidden overflow-y-auto rounded-xl border px-6 py-6 text-center">
-      <img src={artConnect} alt="" draggable={false} className="ui-neon-only ui-sftp-art pointer-events-none min-h-24 w-full max-w-md shrink object-contain select-none" />
+      <img src={artConnect} alt="" data-tool-art="sftp-connect" draggable={false} className="ui-neon-only ui-sftp-art pointer-events-none min-h-24 w-full max-w-md shrink object-contain select-none" />
       <span className="ui-classic-only border-accent/40 bg-accent/10 text-accent mb-1 flex size-16 items-center justify-center rounded-2xl border">
         <SftpGlyph id="transfer" size={30} />
       </span>

@@ -1,7 +1,7 @@
 import { createPublicKey, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
-import { net } from 'electron'
+import { clipboard, net, shell } from 'electron'
 import {
   CATALOG_MAX_BYTES,
   GITHUB_RECHECK_MS,
@@ -34,6 +34,7 @@ import {
   recordSourceError,
   removeInstall,
   removeSource,
+  resolveContact,
   serializeGithubTokenSet,
   serializeSourcesState,
   setGithubRecord,
@@ -55,6 +56,8 @@ import type {
   MarketplaceV2Dto,
   MarketplaceV2SourceError,
   PluginV2CodeResult,
+  PluginV2ContactOpenResult,
+  PluginV2ContactPreview,
   PluginV2GithubResult,
   PluginV2GithubStart,
   PluginV2InstallError,
@@ -643,6 +646,40 @@ export class PluginDistribution {
     this.purgeKey(pluginId)
     this.packages.delete(pluginId)
     this.saveState(removeInstall(this.state, pluginId))
+  }
+
+  // ------------------------------------------------------------------ mua / xin mã
+
+  /**
+   * URL trang mua / xin mã của plugin (hoặc của nguồn khi `pluginId` = null), dựng từ danh mục đã
+   * kiểm chữ ký đang giữ trong bộ nhớ. Renderer không bao giờ đưa URL vào đây.
+   */
+  async contactPreview(sourceId: string, pluginId: string | null): Promise<PluginV2ContactPreview> {
+    await this.machineReady
+    const r = resolveContact(this.catalogs[sourceId] ?? null, pluginId, this.machine)
+    if (!r.ok) return r
+    return { ok: true, url: r.url, scheme: r.scheme, kind: r.kind, label: r.label, price: r.price, machineCode: this.machine }
+  }
+
+  /**
+   * Chép mã máy vào clipboard (ở main, đọc lại để chắc đã vào) rồi mở trang bằng trình duyệt / ứng
+   * dụng email của hệ thống. Dựng lại URL ngay lúc bấm: danh mục có thể vừa đổi sau lúc xem trước.
+   */
+  async openContact(sourceId: string, pluginId: string | null): Promise<PluginV2ContactOpenResult> {
+    const r = await this.contactPreview(sourceId, pluginId)
+    if (!r.ok) return { ok: false, error: r.error, detail: null }
+    let copied = false
+    if (this.machine) {
+      clipboard.writeText(this.machine)
+      copied = clipboard.readText() === this.machine
+    }
+    try {
+      await shell.openExternal(r.url)
+    } catch (e) {
+      console.warn(`[plugins-dist] cannot open the ${r.scheme} contact page`, e instanceof Error ? e.message.slice(0, 200) : e)
+      return { ok: false, error: 'open-failed', detail: e instanceof Error ? e.message.slice(0, 200) : null }
+    }
+    return { ok: true, url: r.url, copied }
   }
 
   // ------------------------------------------------------------------ cài đặt

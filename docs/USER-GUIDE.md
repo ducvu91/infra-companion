@@ -315,6 +315,7 @@ Settings opens as a **full-screen page** with a category rail on the left — **
   - **Opacity** (5–100%) and **Blur** (0–24px) — lower opacity or raise blur if text is hard to read over a bright image.
   - **Remove** to clear the background. With a built-in image on, this keeps your own image; with your own image on, it deletes the stored copy.
 - The image is auto-compressed and stored **on this machine** (not synced) — everyone picks their own. Switching to a different image or link replaces the previous one (nothing accumulates).
+- **Themes from plugins** (since v0.15.0): themes that come with installed plugins appear under **Color mode**, with a preview. See §16B-G.
 - **Accent color**: a color picker sets your own accent (primary buttons, selection borders…) on top of the dark/light theme; a Reset button restores the default.
 - **🎨 Custom palette (Theme studio)**: a collapsible section in Settings → Appearance to customize **11 UI colors** (Background, Sidebar/bars, Modals, Inputs, Hover, Borders, Text, Muted text, Danger, Success, Warning). Click a swatch to change it → **applied live**. Overrides are stored **separately per colour mode** (dark, light and neon), so switching between them stays correct. The **✕** next to a color clears that override; **Reset to default** clears them all.
   - **Export / Import theme**: click **Export / Import theme** → a JSON box shows the current theme (accent + palette). **Copy** to share/back up; paste another JSON and **Apply** to load it. (Stored on this machine, not synced.)
@@ -1397,6 +1398,13 @@ A publisher can limit a plugin to the people they choose. Its package stays **en
 - **Activation code for this computer.** Open **🔑 Enter code / add source**, copy **This computer's code** (it holds nothing personal or secret) and send it to the publisher. Paste the code they send back (`IPL1.…`) into the same dialog, then **Install**. The code works on this computer only: after a new computer or a reinstall of the OS, ask for a new code. You do not need the source link, because the code carries it.
 - **Sign in with GitHub**, on the source card, if the publisher lets the members of a GitHub repository use the plugin. The app shows a short code to enter at github.com, then checks your access to that repository every twelve hours. Without a connection it keeps working for thirty days from the last good check. If your sign-in expires, sign in again: the plugin does not need reinstalling.
 
+**Buying, or asking for a code** (since v0.15.0). If the publisher has put a contact page in their catalog, a locked plugin shows its price (when there is one) and a **🛒 Buy** button, or **📩 Get a code** when there is no price. **🔑 Enter code / add source** also has a contact button for each such source, under *No code yet?*. The button opens a dialog with three steps and the exact link it will open:
+1. **Open page** opens the publisher's page in your browser, or a new message in your e-mail app.
+2. This computer's code is copied to the clipboard at that moment (and is often already filled into the link): paste it into their form or message if it is not there yet.
+3. When the publisher sends you an activation code (`IPL1.…`), paste it into **🔑 Enter code / add source**, then **Install**.
+
+Payment and sending the code are entirely between you and the publisher: the app only opens the link shown, which can carry this computer's code and the plugin's id, name and version, nothing else (never your activation codes). Links that are not `https` or `mailto` are never opened. Without a contact page in the catalog there is no button: ask the publisher the way you found them, and send them the code from **🔑 Enter code / add source**.
+
 Codes, sign-in tokens and decryption keys are kept in the encrypted vault, so a restricted plugin stops while the vault is locked and starts again when you unlock it. If the publisher withdraws your code, or you lose access to the repository, the plugin locks the next time the app checks.
 
 > **What this protects, and what not**: a restricted plugin cannot be used by someone who only has the package, a source link or a code made for another computer. It is not copy-proof: someone who **has** been given access and knows how can still extract the plugin on their own computer. Publishers should only grant access to people they trust.
@@ -1511,8 +1519,23 @@ module.exports.deactivate = () => { if (off) off() }
 - Need external libraries? The plugin must **bundle its own `node_modules`**.
 - Output is only forwarded to a plugin while one is subscribed (nobody listening → zero cost).
 
-### G. Not supported yet
-Network access for sandboxed plugins · installing a sandboxed plugin from a downloaded package file (only through a source, or from a folder) · sandboxed plugins in the official Marketplace · new connection protocols (pluggable SessionKind) · transforming the terminal output stream (plugins can only read it).
+### G. Themes from plugins (since v0.15.0)
+
+A sandboxed plugin can bring up to four **themes** that restyle the whole app: colors, fonts, paper or ink textures, corner art, the terminal's colors. The layout and every feature stay the same.
+1. Install the plugin. **Allow plugin…** lists its themes with the full text of their CSS and the fonts and images that come with them, under a red warning (below). The permission is called **Restyle the app**.
+2. Pick the theme in **Settings → Appearance**, under **Themes from plugins**, or click **Use this theme** on the plugin's card in the Plugin Center.
+3. To go back, pick **Dark**, **Light** or **Neon** under **Color mode** in Settings → Appearance. If the theme makes the app hard to use, the tray icon → **Use the default theme** and **Theme: back to default** in the Command Palette do the same without opening Settings.
+
+While a plugin theme is on, your own **accent color** and **custom palette** are kept but not applied; they come back when you return to a built-in theme.
+
+**Why the red warning**: theme CSS is unrestricted. Besides colors and pictures, it can move, hide or show any button, including in the command approval dialog. Only allow themes from people you trust, and read the CSS. What a theme **cannot** do: run code, read your data, or load anything from the network. The app only serves the files listed in the theme's folder and checks them against what you allowed.
+
+**When a theme turns itself off**: if its plugin is turned off, removed, locked (a restricted plugin without a valid code, or the vault is locked), or an update changes the theme's files, the app switches to a built-in theme and says why in Settings → Appearance. It switches back by itself once the theme is usable again; after an update, allow the plugin again first. If the theme's CSS fails to load, the app returns to the built-in theme and shows a notification.
+
+Writing a theme (the `contributes.themes` field, the hooks on the page and the decoration layers) is covered in the SDK guide.
+
+### H. Not supported yet
+Network access for sandboxed plugins · installing a sandboxed plugin from a downloaded package file (only through a source, or from a folder) · new connection protocols (pluggable SessionKind) · transforming the terminal output stream (plugins can only read it).
 
 ---
 
@@ -1730,7 +1753,7 @@ Hair and skirt physics, cursor following and strolling have no switch: they are 
 - **Bulk / Monitor / SFTP / Local-forward tunnels over a login script** rebuild the path non-interactively: `ssh` hops (password hops need `sshpass` on the gate) and `su`/`sudo` steps are supported; setups that force a TTY password prompt may still fail. Login-script tunnels additionally need `nc` on the innermost hop.
 - **Sync** currently has only the **folder** backend (Google Drive/Dropbox/Syncthing/network share); WebDAV, S3, Git are planned.
 - **Secrets manager** supports 1Password, Bitwarden, HashiCorp Vault via CLI; KeePassXC is planned.
-- **Plugins**: sandboxed plugins have no network access yet and install only through a source or from a folder; the official Marketplace has no sandboxed plugins yet; a restricted plugin is not copy-proof for someone who has been given access — see §16B-D and §16B-G.
+- **Plugins**: sandboxed plugins have no network access yet and install only through a source or from a folder; a restricted plugin is not copy-proof for someone who has been given access; a plugin theme can restyle every part of the app, the approval dialog included — see §16B-D, §16B-G and §16B-H.
 - **Phone remote** (§14F) has not yet been tried with a real Cloudflare account in *Fixed* mode. In *Quick* mode the address changes whenever the tunnel restarts, so phones must pair again, and Cloudflare offers that mode for testing only. The phone cannot run snippets, transfer files or receive push notifications. On the phone, the reason shown for a command that changes something (`systemctl restart`…) is in Vietnamese only,.
 - **Remote desktop (VNC/RDP)** tunnels through **jump-host chains** only; a target reachable solely via an interactive **login-script gate** is not yet supported. **RDP** launches the OS client through a tunnel (not embedded); embedded FreeRDP isn't planned. VNC requires a real VNC server on the target and network reachability (LAN or SSH tunnel).
 - **AI Assistant** runs **read-only** commands only: commands that change a server are refused, unusual ones ask you first. To apply a fix you insert it into the terminal and run it yourself. The model must support tool calls.

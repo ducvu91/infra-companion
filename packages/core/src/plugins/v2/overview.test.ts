@@ -29,7 +29,7 @@ function discovered(over: Record<string, unknown> = {}, scripts: Record<string, 
   )
   if (!res.ok) throw new Error(res.errors.join('; '))
   const digests = Object.fromEntries(Object.entries(scripts).map(([id, s]) => [id, scriptDigest(s)]))
-  return { id: 'disk-report', dir: '/plugins/disk-report', manifest: res.manifest, scriptDigests: digests, modifiedAt: 500, encrypted: false }
+  return { id: 'disk-report', dir: '/plugins/disk-report', manifest: res.manifest, scriptDigests: digests, themeFiles: {}, themeDigests: {}, modifiedAt: 500, encrypted: false }
 }
 
 describe('pluginV2Dto / overview', () => {
@@ -70,7 +70,7 @@ describe('pluginV2Dto / overview', () => {
     const after = discovered({ version: '1.1.0', permissions: ['hosts.exec', 'ai', 'terminal.read'] }, { du: SRC + ' | sort' })
     const dto = pluginV2Dto(after, s.plugins['disk-report'], '0.13.0')
     expect(dto.consent).toBe('changed')
-    expect(dto.consentChanges).toEqual({ addedPermissions: ['terminal.read'], changedScripts: ['du'], addedScripts: [] })
+    expect(dto.consentChanges).toEqual({ addedPermissions: ['terminal.read'], changedScripts: ['du'], addedScripts: [], changedThemes: [], addedThemes: [] })
   })
 
   test('app cũ hơn yêu cầu → compatible false', () => {

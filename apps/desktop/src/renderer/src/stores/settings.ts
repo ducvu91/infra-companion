@@ -8,6 +8,7 @@ import {
   cursorRoleVar,
   cursorThemeVars,
   migrateCursorSelection,
+  parseThemeRef,
   resolveBackground,
   type BgPresetId
 } from '@infra/shared'
@@ -66,6 +67,8 @@ export interface CommandAlias {
 }
 
 const THEME_KEY = 'infra.theme'
+/** Theme plugin đang chọn: `<pluginId>/<themeId>`. Không có = theme có sẵn (`THEME_KEY`). */
+const PLUGIN_THEME_KEY = 'infra.theme.plugin'
 const LAYOUT_KEY = 'infra.layout'
 const LANG_KEY = 'infra.lang'
 const ACCENT_KEY = 'infra.accent'
@@ -129,6 +132,12 @@ const TERM_LH_DEFAULT = 1.2
 function readTheme(): ThemeMode {
   const v = localStorage.getItem(THEME_KEY)
   return v === 'light' || v === 'neon' ? v : 'dark'
+}
+
+/** Theme plugin đã chọn; giá trị sai dạng (sửa tay, bản cũ) → không có. */
+function readPluginTheme(): string | null {
+  const v = localStorage.getItem(PLUGIN_THEME_KEY)
+  return v !== null && parseThemeRef(v) ? v : null
 }
 
 /** Theme bố cục — mặc định `infra` (giao diện cũ), giá trị lạ trong localStorage cũng về đó. */
@@ -343,9 +352,16 @@ function readCustomColors(): CustomColors {
   return out
 }
 
+/**
+ * Theme gốc (dark/light/neon) của theme plugin đang tô giao diện; null = không có theme plugin.
+ * Khi có: `data-theme` là theme gốc này, và màu nhấn / bảng màu tự chọn của người dùng KHÔNG áp (style
+ * inline trên <html> thắng mọi stylesheet, kể cả CSS của theme). Đặt qua `setPluginThemeOverride`.
+ */
+let pluginThemeBase: ThemeMode | null = null
+
 /** Áp theme + lang lên <html>. Gọi sớm (main.tsx) để tránh nháy màu khi load. */
 export function applyTheme(theme: ThemeMode): void {
-  document.documentElement.dataset.theme = theme
+  document.documentElement.dataset.theme = pluginThemeBase ?? theme
 }
 /** `data-layout` trên <html> — móc CSS cho theme bố cục (hiện chưa có rule nào cần, để sẵn). */
 export function applyLayout(layout: LayoutTheme): void {
@@ -410,7 +426,7 @@ function darkenHex(hex: string, amount: number): string {
 export function applyAccent(color: string | null): void {
   const root = document.documentElement
   const vars = ['--c-accent', '--c-accent-hover', '--c-accent-fg', '--c-accent-soft']
-  if (!color) {
+  if (!color || pluginThemeBase !== null) {
     for (const v of vars) root.style.removeProperty(v)
     return
   }
@@ -426,7 +442,7 @@ export function applyAccent(color: string | null): void {
  */
 export function applyCustomTheme(theme: ThemeMode, all: CustomColors): void {
   const root = document.documentElement
-  const map = all[theme] ?? {}
+  const map = pluginThemeBase !== null ? {} : (all[theme] ?? {})
   for (const v of CUSTOM_PALETTE_VARS) {
     const hex = map[v]
     if (hex) root.style.setProperty(v, hex)
@@ -434,8 +450,24 @@ export function applyCustomTheme(theme: ThemeMode, all: CustomColors): void {
   }
 }
 
+/**
+ * Bật / gỡ chế độ theme plugin trên <html>: theme gốc của nó thay `data-theme`, màu tự chọn của người
+ * dùng tạm gỡ. Gỡ (null) là áp lại đúng những gì người dùng đã chọn. Thuộc tính `data-theme-plugin` và
+ * thẻ <link> do PluginThemeHost lo.
+ */
+export function setPluginThemeOverride(base: ThemeMode | null): void {
+  pluginThemeBase = base
+  const s = useSettingsStore.getState()
+  applyTheme(s.theme)
+  applyCustomTheme(s.theme, s.customColors)
+  applyAccent(s.accentColor)
+  applyMouseCursor(s.mouseCursor, s.customCursors)
+}
+
 interface SettingsState {
   theme: ThemeMode
+  /** Theme plugin đang chọn (`<pluginId>/<themeId>`), null = theme có sẵn ở `theme`. */
+  pluginTheme: string | null
   /** Theme bố cục: `infra` (mặc định) hay `navigator` (kiểu Termius). */
   layout: LayoutTheme
   language: Language
@@ -493,7 +525,10 @@ interface SettingsState {
   mouseCursor: string
   /** Con trỏ user tự thêm từ file ảnh. */
   customCursors: CustomCursor[]
+  /** Chọn theme có sẵn — cũng là thôi dùng theme plugin. */
   setTheme: (t: ThemeMode) => void
+  /** Chọn theme plugin (null = về theme có sẵn đang lưu ở `theme`). */
+  setPluginTheme: (ref: string | null) => void
   setLayout: (l: LayoutTheme) => void
   setLanguage: (l: Language) => void
   setAccentColor: (c: string | null) => void
@@ -560,6 +595,7 @@ interface SettingsState {
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   theme: readTheme(),
+  pluginTheme: readPluginTheme(),
   layout: readLayout(),
   language: readLang(),
   accentColor: readAccent(),
@@ -590,12 +626,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   customCursors: readCustomCursors(),
   setTheme: (theme) => {
     localStorage.setItem(THEME_KEY, theme)
+    localStorage.removeItem(PLUGIN_THEME_KEY)
+    if (get().pluginTheme !== null) set({ pluginTheme: null })
     applyTheme(theme)
     // Override màu lưu tách theo theme → áp lại bộ của theme mới
     applyCustomTheme(theme, get().customColors)
     // Accent mặc định khác nhau giữa dark/light → dựng lại con trỏ bản tô accent
     applyMouseCursor(get().mouseCursor, get().customCursors)
     set({ theme })
+  },
+  setPluginTheme: (ref) => {
+    const valid = ref !== null && parseThemeRef(ref) ? ref : null
+    if (valid) localStorage.setItem(PLUGIN_THEME_KEY, valid)
+    else localStorage.removeItem(PLUGIN_THEME_KEY)
+    set({ pluginTheme: valid })
   },
   setLayout: (layout) => {
     localStorage.setItem(LAYOUT_KEY, layout)

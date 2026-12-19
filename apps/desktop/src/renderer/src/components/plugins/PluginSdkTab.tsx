@@ -169,6 +169,11 @@ node infra-publish.mjs license issue --name "Holder" --machine XXXX-XXXX-XXXX-XX
 node infra-publish.mjs license list
 node infra-publish.mjs license revoke <license-id>
 
+# optional: strangers get a "Buy" / "Get a code" button that opens your page
+# with their machine code ({machine}) filled in and copied
+node infra-publish.mjs contact --url "https://example.com/buy?machine={machine}&plugin={plugin}"
+node infra-publish.mjs price my-plugin "49 USD / year"
+
 # optional: people who can read your private repo sign in with GitHub
 node infra-publish.mjs github --github-repo you/private-repo --github-client-id <id>`
 
@@ -221,10 +226,11 @@ const MANIFEST_FIELDS: { field: string; note: I18nKey }[] = [
   { field: 'permissions', note: 'pv2.sdk.f.permissions' },
   { field: 'contributes.tabs', note: 'pv2.sdk.f.tabs' },
   { field: 'contributes.commands', note: 'pv2.sdk.f.commands' },
-  { field: 'contributes.scripts', note: 'pv2.sdk.f.scripts' }
+  { field: 'contributes.scripts', note: 'pv2.sdk.f.scripts' },
+  { field: 'contributes.themes', note: 'pv2.sdk.f.themes' }
 ]
 
-const PERMISSIONS: PluginV2Permission[] = ['hosts.exec', 'ai', 'terminal.read', 'terminal.insert']
+const PERMISSIONS: PluginV2Permission[] = ['hosts.exec', 'ai', 'terminal.read', 'terminal.insert', 'theme']
 
 const API_GROUPS: { name: string; note: I18nKey; perm: string | null }[] = [
   { name: 'infra.on · infra.i18n', note: 'pv2.sdk.api.events', perm: null },

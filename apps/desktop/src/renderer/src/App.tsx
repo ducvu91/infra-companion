@@ -52,6 +52,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { HelpModal, type HelpTab } from './components/HelpModal'
 import { PluginBackgroundLayer, PluginTabsLayer } from './components/plugins/PluginFrames'
 import { PluginConsentDialog, PluginHostPickPrompt } from './components/plugins/PluginDialogs'
+import { PluginThemeHost, resetToBuiltInTheme } from './components/plugins/PluginThemeHost'
 import { invokePluginCommand, startPluginBridge } from './lib/pluginBridge'
 import { pluginRunnable, pluginText, setPluginActionErrorText, usePluginsV2Store } from './stores/pluginsV2'
 import { setMarketTexts } from './stores/pluginMarket'
@@ -72,6 +73,7 @@ import { TerminalTabView } from './features/terminal/TerminalTabView'
 import { useDataStore } from './stores/data'
 import { TOOL_TAB_KINDS, useTabsStore, type ToolTabKind } from './stores/tabs'
 import { useSettingsStore } from './stores/settings'
+import { useEffectiveTheme } from './stores/pluginTheme'
 import { useToastsStore } from './stores/toasts'
 import { useUiStore } from './stores/ui'
 import { usePluginStore } from './stores/plugins'
@@ -139,7 +141,9 @@ export default function App() {
   // Theme bố cục: Infra (cột host sổ tại chỗ) hay Navigator (cột trái là menu, nội dung ở vùng chính)
   const layout = useSettingsStore((s) => s.layout)
   const language = useSettingsStore((s) => s.language)
-  const theme = useSettingsStore((s) => s.theme)
+  // Theme đang thật sự áp: theme gốc của theme plugin nếu có (khay vẽ thông báo theo nó)
+  const theme = useEffectiveTheme()
+  const pluginThemeRef = useSettingsStore((s) => s.pluginTheme)
   // F53: đóng cửa sổ có thu vào khay không — main cần biết, gửi sang mỗi khi đổi
   const closeToTray = useTrayStore((s) => s.closeToTray)
   // Tunnel đã ghim ⭐ — menu khay lọc theo danh sách này (xem effect gửi trayPrefs bên dưới)
@@ -656,6 +660,8 @@ export default function App() {
       run: () => useTabsStore.getState().openToolTab('help')
     },
     { id: 'toggle-sidebar', label: t('menu.toggleSidebar'), run: () => useUiStore.getState().toggleSidebar() },
+    // Lối thoát khỏi theme plugin (cùng với mục trên khay): chỉ hiện khi đang chọn một theme plugin
+    ...(pluginThemeRef !== null ? [{ id: 'theme-plugin-reset', label: t('theme.plugin.paletteReset'), run: resetToBuiltInTheme }] : []),
     ...pluginCommands.map((c) => ({
       id: `plugin-${c.pluginId}-${c.commandId}`,
       label: c.title,
@@ -706,7 +712,8 @@ export default function App() {
         <div
           aria-hidden
           // -inset-8 để mép blur tràn ra ngoài viewport (body overflow:hidden cắt), tránh viền nhạt
-          className="pointer-events-none absolute -inset-8"
+          // ui-bg-image: móc cho theme plugin (ẩn / pha ảnh nền của người dùng với nền của theme)
+          className="ui-bg-image pointer-events-none absolute -inset-8"
           style={{
             zIndex: -10,
             backgroundImage: cssUrl(bgImage),
@@ -718,6 +725,8 @@ export default function App() {
           }}
         />
       )}
+      {/* Theme plugin: <link> + thuộc tính trên <html> + lớp trang trí (z -5 sau nội dung, z 45 trên nội dung, dưới modal/toast) */}
+      <PluginThemeHost />
       <div className="flex min-h-0 flex-1">
         {/* Cột trái theo theme: Infra = danh sách host sổ tại chỗ; Navigator = menu, nội dung ở vùng chính */}
         {layout === 'navigator' ? (

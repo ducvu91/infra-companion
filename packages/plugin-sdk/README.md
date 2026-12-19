@@ -21,7 +21,8 @@ from this SDK. The app checks every call against the permissions the user grante
 - [Events](#events)
 - [Running commands on hosts](#running-commands-on-hosts)
 - [Background page and palette commands](#background-page-and-palette-commands)
-- [Theme](#theme)
+- [Matching the app theme](#matching-the-app-theme)
+- [Themes for the app](#themes-for-the-app)
 - [Languages](#languages)
 - [Errors](#errors)
 - [Updates and consent](#updates-and-consent)
@@ -101,7 +102,7 @@ in the package. `import 'infra-plugin.js'` from your bundle also works; it sets 
 | `version` | Semver, e.g. `1.2.0`. |
 | `description` | Optional, up to 1000 characters. Shown on the plugin card and before install. |
 | `author` | Optional, up to 100 characters. |
-| `category` | `monitoring`, `tools`, `utilities`, `system` or `other` (default). Used by the filter chips. |
+| `category` | `monitoring`, `tools`, `utilities`, `system`, `appearance` or `other` (default). Used by the filter chips. |
 | `tags` | Optional, up to 5 labels of 1–24 characters. |
 | `icon` | A file in the package (`.svg`, `.png`, `.webp`) or one emoji. |
 | `engines.infra` | Optional `>=X.Y.Z`. Older apps refuse to load the plugin. Leave it out unless you use an API added after the first v2 release. |
@@ -110,6 +111,9 @@ in the package. `import 'infra-plugin.js'` from your bundle also works; it sets 
 | `contributes.tabs` | Up to 8. `titles` may translate the title for `vi`, `en`, `ja`. A tab may have its own `icon`. |
 | `contributes.commands` | Up to 32 palette commands. The id must start with `<plugin id>.`. `titles` works like for tabs. A plugin with commands needs a tab or a background page to receive them. |
 | `contributes.scripts` | Up to 32. Needs `hosts.exec`. `interpreter` is `sh` or `awk`, the file is at most 256 KiB, and `description` (up to 200 characters) is shown to the user. |
+| `contributes.themes` | Up to 4 themes for the app's own interface. Needs `theme`. See [Themes for the app](#themes-for-the-app). |
+
+A plugin needs at least one tab, a background page or a theme. A theme-only plugin is fine.
 
 ## Permissions
 
@@ -120,6 +124,7 @@ in the package. `import 'infra-plugin.js'` from your bundle also works; it sets 
 | `ai` | Use the AI provider the user configured (it may cost them money) and open the app's AI chat with data attached |
 | `terminal.read` | Receive the output of the user's terminals. Shown with a warning: output can contain secrets |
 | `terminal.insert` | Type into the active terminal **without Enter**; the user reads the text and presses Enter |
+| `theme` | Restyle the app itself with the themes in `contributes.themes`, once the user picks one. Shown with a warning and the full CSS |
 
 Enabling a plugin grants everything it declares, after the user has read the list and every script's
 source. Hosts are granted one by one: the user picks them in the app's host picker (`infra.hosts.pick`).
@@ -161,7 +166,7 @@ when the app refuses or fails. Calls made before the app has verified the page a
 |---|---|
 | `infra.ready` | Resolves when the app has verified the page and sent the theme. |
 | `infra.locale` | Current app language (`"vi"`, `"en"`, `"ja"`; `"en"` until the app says). |
-| `infra.theme` | Last theme snapshot, or `null`. See [Theme](#theme). |
+| `infra.theme` | Last theme snapshot, or `null`. See [Matching the app theme](#matching-the-app-theme). |
 | `infra.context` | `{ tab, suggestedHostId }`: the tab id this page was opened as (`null` for the background page) and the host of the terminal the user was in. The host is only a hint for `hosts.pick`; it grants nothing. |
 | `infra.on(name, handler)` | Subscribe to an [event](#events). Returns an unsubscribe function. `theme.changed`, `locale.changed` and `tab.opened` replay their last value to late subscribers. |
 | `infra.i18n(dicts, fallback = 'en')` | Returns `t(key, vars)` that reads the current locale on every call. `{name}` in a string is replaced from `vars`. |
@@ -279,7 +284,10 @@ Use it to watch the terminal or to handle palette commands without opening a tab
 first tab, brings it to the front and delivers the command there. A command handler never has focus
 (the user clicked the palette, not your page), so it cannot copy or type into the terminal.
 
-## Theme
+## Matching the app theme
+
+This section is about your plugin's own pages. To restyle the app itself, see
+[Themes for the app](#themes-for-the-app).
 
 The SDK sets CSS variables on `<html>` and keeps them up to date. Use them and your plugin matches
 every theme, including the user's custom accent colour:
@@ -303,6 +311,184 @@ body { background: var(--infra-app); color: var(--infra-content); font-family: v
 `<html>` also gets `data-infra-scheme="dark|light"`, `data-infra-theme="<id>"` and `color-scheme`.
 With a custom accent colour, `--infra-accent-soft` can equal the accent itself; for a tinted
 background prefer `color-mix(in srgb, var(--infra-accent) 20%, transparent)`.
+
+## Themes for the app
+
+A plugin with the `theme` permission can restyle the **whole app**, not just its own tab. Installing
+the plugin changes nothing: the theme applies only when the user picks it (Settings → Appearance, or
+**Use this theme** on the plugin card).
+
+```json
+{
+  "apiVersion": 2,
+  "id": "paper-theme",
+  "name": "Paper",
+  "version": "1.0.0",
+  "category": "appearance",
+  "permissions": ["theme"],
+  "contributes": {
+    "themes": [
+      {
+        "id": "paper",
+        "name": "Paper",
+        "names": { "vi": "Giấy", "ja": "和紙" },
+        "base": "light",
+        "style": "theme/paper.css",
+        "preview": "theme/preview.png",
+        "terminal": { "background": "#f7f0e1", "foreground": "#2b2622", "cursor": "#b8322a", "red": "#b8322a" }
+      }
+    ]
+  }
+}
+```
+
+| Field | Rules |
+|---|---|
+| `id` | Kebab-case, up to 40 characters, unique within the plugin. The app stores `"<plugin id>/<theme id>"`. |
+| `name`, `names` | Up to 40 characters. `names` may translate it for `vi`, `en`, `ja`. |
+| `base` | `dark`, `light` or `neon`: the built-in theme underneath yours. Every screen your CSS does not cover still looks like that theme. |
+| `style` | A `.css` file in the package, at most 512 KiB. |
+| `preview` | Optional `.png`, `.webp`, `.jpg` or `.svg`, shown on the theme card in Settings. |
+| `terminal` | Optional xterm palette: `background`, `foreground`, `cursor`, `cursorAccent`, `selectionBackground`, `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white` and the eight `bright*` variants (`brightBlack` … `brightWhite`). Hex only: `#rgb`, `#rrggbb`, `#rrggbbaa`. Missing keys come from the base theme. |
+
+`themes` needs the `theme` permission, and `theme` needs at least one theme.
+
+### Files
+
+The app window can load, for the theme in use: the style file, the preview, and any `.css`, `.woff2`,
+`.svg`, `.png`, `.webp`, `.jpg` file in the **style file's folder** and its subfolders (up to 64 files,
+16 MiB). Keep each theme in its own folder; a style file at the package root makes the whole package
+its folder. Relative `url()` in your CSS resolves against the style file's folder.
+
+Nothing else loads. The app's Content Security Policy only adds `infra-plugin:` for styles, fonts and
+images, so `url(https://…)`, `@import` of a web URL and web fonts are blocked. Bundle your fonts as
+`.woff2` (pick one with the glyphs your users need, e.g. Vietnamese diacritics and Japanese).
+
+### Consent and updates
+
+The permission dialog shows a warning and **the full text of every CSS file**, plus the list of fonts
+and images. All files of a theme are pinned by hash like scripts: a new version that changes, adds or
+removes any of them turns the theme off until the user approves again, and the app goes back to its
+built-in theme meanwhile. A file edited on disk after the last scan is refused, not served.
+
+### What your CSS can do
+
+Anything: any selector, any property. The app does not filter theme CSS. That is why the user sees
+it before allowing it, and why they can always get out:
+
+- tray icon → **Use the default theme**;
+- command palette → **Theme: back to default**;
+- if your CSS fails to load, the app returns to the built-in theme and says so.
+
+The app also leaves your theme when the plugin is turned off, removed, waiting for review or locked,
+and comes back to it when that is fixed.
+
+Scope every rule to your theme, so nothing leaks into another theme of the same plugin:
+
+```css
+:root[data-theme-plugin='paper-theme/paper'] {
+  --c-app: #f3ead8;
+  --c-panel: rgba(250, 244, 230, 0.88);
+  --c-content: #2b2622;
+  --c-accent: #b8322a;
+  --c-accent-hover: #9c2a23;
+  --c-accent-fg: #b8322a;
+  --c-accent-soft: color-mix(in srgb, #b8322a 16%, transparent);
+  --term-bg: #f7f0e1;
+}
+@font-face {
+  font-family: 'Paper Serif';
+  src: url('fonts/paper-serif.woff2') format('woff2');
+}
+:root[data-theme-plugin='paper-theme/paper'] body {
+  font-family: 'Paper Serif', Georgia, serif;
+}
+:root[data-theme-plugin='paper-theme/paper'] #theme-deco-back .theme-deco-br {
+  right: 0;
+  bottom: 0;
+  width: 420px;
+  height: 260px;
+  background: url('img/mountains.svg') no-repeat right bottom / contain;
+  opacity: 0.5;
+}
+:root[data-theme-plugin='paper-theme/paper'][data-view='terminal'] #theme-deco-back {
+  display: none; /* keep the terminal clean */
+}
+```
+
+Your stylesheet is added last, so it wins ties with the built-in rules. A few built-in rules are
+more specific (the neon theme, the background image); repeat an attribute to beat them, e.g.
+`:root[data-theme-plugin='paper-theme/paper'][data-theme]`. While your theme is in use, the user's
+custom accent colour and custom palette are not applied (inline styles would beat your CSS); Settings
+tells them so.
+
+### Hooks
+
+These are stable names you can target. Anything else (Tailwind utility classes, DOM structure) can
+change between app versions.
+
+**Attributes on `<html>`**
+
+| Attribute | Values |
+|---|---|
+| `data-theme` | `dark`, `light`, `neon`: your theme's `base` |
+| `data-theme-plugin` | `<plugin id>/<theme id>` while a plugin theme is in use |
+| `data-view` | The screen in front: `home`, `terminal`, `sftp`, `vnc`, `plugin:<plugin id>`, `tool:<tool>` (e.g. `tool:plugins`, `tool:features`) |
+| `data-modal` | The dialog that is open (e.g. `settings`, `snippets`); absent when none is |
+| `data-layout` | The layout the user picked |
+| `data-bg` | `on` when the user set a background image |
+
+**Decoration layers**, present only while a plugin theme is in use. Both cover the window
+(`position: fixed`), ignore the mouse and are hidden from screen readers. The slots inside are empty
+`position: absolute` boxes: give them a size, a position and a background.
+
+| Layer | Where | Slots |
+|---|---|---|
+| `#theme-deco-back` | Behind the app's content, above the background image | `.theme-deco-paper`, `.theme-deco-tl`, `.theme-deco-tr`, `.theme-deco-bl`, `.theme-deco-br`, `.theme-deco-side` |
+| `#theme-deco-front` | Above the content, below dialogs and toasts | `.theme-deco-front-tl`, `.theme-deco-front-tr`, `.theme-deco-front-bl`, `.theme-deco-front-br` |
+
+For anything in the content area to show the back layer, give its surface a translucent colour
+(`--c-app`, `--c-panel`).
+
+**Tool artwork**: every illustration `<img>` has `data-tool-art="<id>"`: the tool ids of the tool grid
+that have a picture (e.g. `workspaces`, `snippets`, `tunnels`, `monitor`), plus `features`, `features-banner`, `setup`,
+`sftp-connect`, `connect-server`, `connect-mascot`. Replace one with your own picture:
+
+```css
+:root[data-theme-plugin='paper-theme/paper'] img[data-tool-art='snippets'] {
+  content: url('img/snippets.svg');
+}
+```
+
+**Colour variables** (on `:root`; the app's named colours such as `bg-panel` or `text-muted` read
+them, so changing a variable restyles every place that uses it):
+
+| Variable | Use |
+|---|---|
+| `--c-app` | Window background |
+| `--c-panel`, `--c-elevated` | Panels and cards, raised surfaces (menus, dialogs) |
+| `--c-input` | Inputs, code blocks |
+| `--c-hover` | Hover background |
+| `--c-edge`, `--c-edge-strong` | Borders |
+| `--c-content`, `--c-muted`, `--c-subtle` | Text, secondary text, hints |
+| `--c-accent`, `--c-accent-hover`, `--c-accent-fg`, `--c-accent-soft` | Accent: solid, hover, accent-coloured text, tinted background |
+| `--c-danger`, `--c-warning`, `--c-success` | Status only |
+| `--term-bg` | The area around the terminal canvas; match the palette's `background` |
+| `--tone-violet`, `--tone-cyan`, `--tone-amber`, `--tone-blue`, `--tone-pink` | Tool tiles and illustrations |
+
+**Classes** (`ui-*`, on the app's building blocks):
+
+| Area | Classes |
+|---|---|
+| Window | `ui-app`, `ui-bg-image`, `ui-tabsbar`, `ui-tab`, `ui-tab-home`, `ui-navrail`, `ui-navrail-item`, `ui-sidebar`, `ui-side-head`, `ui-side-row`, `ui-statusbar` |
+| Surfaces | `ui-card`, `ui-card-head`, `ui-panel`, `ui-well`, `ui-tile`, `ui-row`, `ui-dialog`, `ui-menu`, `ui-toast` |
+| Controls | `ui-btn`, `ui-btn-primary`, `ui-btn-default`, `ui-tbtn`, `ui-field`, `ui-input`, `ui-seg`, `ui-switch`, `ui-pill`, `ui-chiprow`, `ui-status`, `ui-progress`, `ui-meter` |
+| Terminal | `ui-termframe`, `ui-termbar`, `ui-termbtn`, `ui-termseg` |
+| Screens | `ui-dash-*` (dashboard), `ui-tool*` (tool grid), `ui-features*`, `ui-feature*` (all features), `ui-sftp-*`, `ui-connect*` (connecting screen), `ui-mon-*` (monitoring), `ui-tun*` (tunnels), `ui-snip-*` (snippets), `ui-host*` (host cards), `ui-settings` |
+| Theme-only parts | `ui-neon-only` (shown only with `data-theme='neon'`), `ui-classic-only` (hidden with neon) |
+
+The built-in neon theme in the app's `main.css` (`:root[data-theme='neon'] …` rules) is a complete
+example of restyling these classes.
 
 ## Languages
 
@@ -339,7 +525,7 @@ string; English reaches the most users.
 ## Updates and consent
 
 To ship a new version, raise `version`, replace the files and let the user click **Rescan**. A new
-version that adds a permission or changes a script is turned off until the user reviews it: the
+version that adds a permission, changes a script or changes a theme's files is turned off until the user reviews it: the
 dialog shows what is new. Other changes apply when the tab reopens.
 
 ## Publishing
@@ -373,8 +559,8 @@ issued again. Never commit it.
 ### Backups
 
 Every command that changes the folder (`init`, `pack`, `catalog`, `license issue`, `license revoke`,
-`github`) changes something you would lose with it: a new content key, a new licence. So back it up
-after **every** such command, not once.
+`github`, `contact`, `price`) changes something you would lose with it: a new content key, a new
+licence, a new catalog. So back it up after **every** such command, not once.
 
 - `backup --dir <folder>` remembers the folder (in `publisher.json`) and takes the first copy. From
   then on each of those commands copies the whole publisher folder to
@@ -400,7 +586,7 @@ after **every** such command, not once.
 `--access restricted` makes a plugin installable only by people you choose:
 
 - **Activation codes.** The user opens *Enter code* in Plugin Center and sends you the machine code
-  shown there. You run
+  shown there (the **Buy** / **Get a code** button below does that for people who do not know you). You run
   `node infra-publish.mjs license issue --name "Holder" --machine XXXX-XXXX-XXXX-XXXX [--plugins id1,id2] [--days 365]`,
   upload the new catalog, **then** send the printed `IPL1.…` code. A code works on that machine only.
   `license revoke <id>` + uploading the catalog locks the plugin again the next time the app reads
@@ -414,6 +600,42 @@ after **every** such command, not once.
 A restricted package stays encrypted on the user's disk and is decrypted in memory while the vault is
 unlocked. This keeps the plugin away from people you did not give access to. It cannot stop someone
 you **did** give access to from extracting it on their own machine: without a server, nothing can.
+
+### Selling, or letting strangers ask for a code
+
+People who find your restricted plugin in the Marketplace see it locked. Give them a way to reach
+you, and the locked card shows a **Buy** button (when the plugin has a price) or **Get a code**. The
+button opens a dialog with three steps and the exact link, then opens your page with their machine
+code already on the clipboard. Payment and sending the code stay yours: you still run
+`license issue` and send the `IPL1.…` code yourself.
+
+```sh
+# where buyers go, for the whole source: a form, a shop page or an e-mail address
+node infra-publish.mjs contact --url "https://example.com/buy?machine={machine}&plugin={plugin}" --label "Buy page"
+node infra-publish.mjs contact --url "mailto:user@example.com?subject=Code%20for%20{name}&body={machine}"
+
+# a price shown on the locked card (free text), optionally with the plugin's own page
+node infra-publish.mjs price my-plugin "49 USD / year"
+node infra-publish.mjs price my-plugin "49 USD / year" --buy-url "https://example.com/my-plugin"
+node infra-publish.mjs pack dist/my-plugin --price "49 USD / year"     # same, while packing
+
+node infra-publish.mjs price my-plugin --off      # remove its price and buy URL
+node infra-publish.mjs contact --off              # remove the contact page
+node infra-publish.mjs price                      # list prices and the link each button opens
+```
+
+- URLs: `https://` (no user:password) or `mailto:`, at most 500 characters, no spaces (write `%20`,
+  and quote the URL in your shell because of `&`). `{machine}`, `{plugin}`, `{name}` and `{version}`
+  are replaced, URL-encoded, when the buyer clicks; from the source-wide contact button in *Enter
+  code*, the plugin ones are empty. Any other `{…}` is refused, so a typo shows up here, not on the
+  buyer's screen.
+- A plugin's `--buy-url` wins over the source `contact`. Prices: at most 40 characters. Only restricted
+  plugins have a price; a price and buy URL carry over to the next `pack` of that plugin.
+- `init` takes the same as `--contact-url <url> [--contact-label <text>]`.
+- These commands re-sign the catalog and print the upload commands, like `pack`. The tool refuses
+  anything the app would drop (and checks again when `catalog` re-signs a hand-edited
+  `publisher.json`); without a contact or price the catalog is exactly what it was before.
+- Older apps ignore these fields: they still list your plugins, without the button.
 
 ## Debugging
 

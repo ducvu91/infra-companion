@@ -371,6 +371,8 @@ export const IPC = {
   PLUGINS_V2_PICK_HOST: 'plugins-v2:pick-host',
   PLUGINS_V2_NOTIFY: 'plugins-v2:notify',
   PLUGINS_V2_OPEN_CHAT: 'plugins-v2:open-chat',
+  /** renderer → main: theme plugin đang dùng (hoặc null) — main chỉ phục vụ file của theme này cho trang app. */
+  PLUGINS_V2_SET_THEME: 'plugins-v2:set-theme',
   // Nguồn plugin + Marketplace v2
   PLUGINS_V2_MARKETPLACE: 'plugins-v2:marketplace',
   PLUGINS_V2_REFRESH_SOURCES: 'plugins-v2:refresh-sources',
@@ -383,6 +385,9 @@ export const IPC = {
   PLUGINS_V2_GITHUB_CANCEL: 'plugins-v2:github-cancel',
   PLUGINS_V2_GITHUB_SIGNOUT: 'plugins-v2:github-signout',
   PLUGINS_V2_GITHUB_OPEN: 'plugins-v2:github-open',
+  // Nút "Mua" / "Xin mã": chỉ nhận id nguồn + id plugin, main tự dựng URL từ danh mục đã kiểm
+  PLUGINS_V2_CONTACT_PREVIEW: 'plugins-v2:contact-preview',
+  PLUGINS_V2_OPEN_CONTACT: 'plugins-v2:open-contact',
 
   MARKETPLACE_LIST: 'marketplace:list',
   MARKETPLACE_INSTALL: 'marketplace:install',
@@ -477,6 +482,8 @@ export const IPC = {
   APP_LOGIN_ITEM_SET: 'app:login-item-set',
   /** Main báo renderer: user bấm "mở khoá" trên menu khay → hiện màn nhập master password. */
   APP_UNLOCK_REQUESTED: 'app:unlock-requested',
+  /** Main báo renderer: user bấm "Dùng theme mặc định" trên menu khay → bỏ theme plugin. */
+  APP_THEME_RESET_REQUESTED: 'app:theme-reset-requested',
 
   // ── Trung tâm thông báo + đánh dấu sự kiện ───────────────────────────────
   EVENTS_LIST: 'events:list',

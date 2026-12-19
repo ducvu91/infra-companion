@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
@@ -7,6 +8,7 @@ import {
   PluginBroker,
   PluginCallError,
   applyConsent,
+  appMayLoadPluginFile,
   brokerPluginsFrom,
   buildConsentRequest,
   buildPluginsV2Overview,
@@ -35,12 +37,17 @@ import {
 import {
   IPC,
   hostTagViews,
+  parseThemeRef,
+  pluginThemeProblem,
   redactOutput,
+  themeRef,
   type McpApprovalQuestion,
   type MarketplaceV2Dto,
   type PluginV2ActionError,
   type PluginV2ActionResult,
   type PluginV2CodeResult,
+  type PluginV2ContactOpenResult,
+  type PluginV2ContactPreview,
   type PluginV2GithubResult,
   type PluginV2GithubStart,
   type PluginV2InstallResult,
@@ -49,11 +56,12 @@ import {
   type PluginV2NotifyDto,
   type PluginV2OpenChatDto,
   type PluginV2ResultMessage,
+  type PluginV2ThemeApplyResult,
   type PluginsV2OverviewDto
 } from '@infra/shared'
 import { PluginDistribution } from '../plugins/distribution'
 import { guardPluginFrames, isFromMainFrame, pluginSchemeHandled, servePluginScheme, verifyPluginFrame } from '../plugins/v2Scheme'
-import { uiLanguage } from '../tray'
+import { onTrayThemeReset, setTrayPluginThemeActive, uiLanguage } from '../tray'
 import { makeHostKeyVerifier, prepareConnection } from './connection'
 import { askRenderer } from './prompts'
 import type { TerminalBridge } from './terminal'
@@ -161,8 +169,73 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
 
   const find = (id: string): DiscoveredPluginV2 | undefined => scan.valid.find((d) => d.id === id)
   const overview = (): PluginsV2OverviewDto => dist.decorate(buildPluginsV2Overview(scan, state, app.getVersion(), Date.now()))
+
+  // ---------------------------------------------------------------- theme plugin cho trang app
+  // (docs/PLUGIN-V2.md, mục "Theme"). Renderer chọn theme; main quyết định file nào trang app được
+  // nạp, nên theme hết dùng được (tắt plugin, khoá vault, bản cập nhật đổi CSS) là file thôi phục vụ
+  // ngay, không chờ renderer.
+
+  /** Theme đang tô trang app. Chỉ giữ khi dùng được; renderer đặt lại khi nó dùng được trở lại. */
+  let activeTheme: { pluginId: string; themeId: string } | null = null
+  /** Plugin có theme dùng được lúc này (cùng điều kiện `pluginThemeProblem` mà renderer hiện ra). */
+  let themePlugins = new Set<string>()
+  const setActiveTheme = (next: { pluginId: string; themeId: string } | null): void => {
+    activeTheme = next
+    setTrayPluginThemeActive(next !== null)
+  }
+  const refreshThemes = (): void => {
+    const plugins = overview().plugins
+    themePlugins = new Set(plugins.filter((p) => p.themes.some((t) => pluginThemeProblem(plugins, themeRef(p.id, t.id)) === null)).map((p) => p.id))
+    if (activeTheme && pluginThemeProblem(plugins, themeRef(activeTheme.pluginId, activeTheme.themeId)) !== null) setActiveTheme(null)
+  }
+
+  /** Trang app (không phải frame plugin) được nạp file này của gói plugin không. */
+  const appMayLoad = (pluginId: string, path: string, resourceType: string): boolean => {
+    const d = find(pluginId)
+    if (!d) return false
+    const activeThemeId = activeTheme?.pluginId === pluginId ? activeTheme.themeId : null
+    return appMayLoadPluginFile({
+      resourceType,
+      path,
+      manifest: d.manifest,
+      themesUsable: themePlugins.has(pluginId),
+      activeThemeId,
+      activeThemeFiles: activeThemeId ? (d.themeFiles[activeThemeId] ?? []).map((f) => f.path) : []
+    })
+  }
+
+  let rescanTimer: ReturnType<typeof setTimeout> | null = null
+  /**
+   * File theme phải trùng đúng nội dung đã ghim (digest người dùng đã duyệt). Sửa trên đĩa sau lần
+   * quét → không phục vụ, và quét lại sớm để Plugin Center hiện "cần duyệt lại" thay vì chỉ thấy theme
+   * nạp lỗi.
+   */
+  const verifyBody = (pluginId: string, path: string, body: Buffer): boolean => {
+    const d = find(pluginId)
+    if (!d) return false
+    let pinned: string | undefined
+    for (const files of Object.values(d.themeFiles)) {
+      pinned = files.find((f) => f.path === path)?.sha256
+      if (pinned !== undefined) break
+    }
+    if (pinned === undefined) return true
+    if (createHash('sha256').update(body).digest('hex') === pinned) return true
+    console.warn(`[plugins-v2] ${pluginId}: theme file ${path} changed since the last scan, not served`)
+    if (!rescanTimer) {
+      rescanTimer = setTimeout(() => {
+        rescanTimer = null
+        rescan()
+        notifyChanged()
+      }, 200)
+    }
+    return false
+  }
+
   // Plugin hạn chế chưa có quyền chạy (chưa mở khoá, mã hết hạn / bị thu hồi…) không vào broker: không nhận lời gọi nào
-  const syncBroker = (): void => broker.setPlugins(brokerPluginsFrom({ valid: scan.valid.filter((d) => dist.isRunnable(d)), invalid: scan.invalid }, state))
+  const syncBroker = (): void => {
+    broker.setPlugins(brokerPluginsFrom({ valid: scan.valid.filter((d) => dist.isRunnable(d)), invalid: scan.invalid }, state))
+    refreshThemes()
+  }
   const notifyChanged = (): void => send(IPC.PLUGINS_V2_CHANGED, overview())
 
   const rescan = (): void => {
@@ -368,7 +441,8 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
       } catch {
         return null
       }
-    }
+    },
+    verifyBody
   )
   if (!pluginSchemeHandled()) console.error('[plugins-v2] infra-plugin scheme is not handled: plugin pages will not load')
 
@@ -413,7 +487,7 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
     if (enabled) {
       if (!isCompatibleWithApp(d.manifest, app.getVersion())) return result('incompatible')
       if (!dist.isRunnable(d)) return result('locked')
-      if (consentStatus(d.manifest, d.scriptDigests, state.plugins[id]?.consent ?? null).state !== 'ok') return result('needs-consent')
+      if (consentStatus(d.manifest, d.scriptDigests, state.plugins[id]?.consent ?? null, d.themeDigests).state !== 'ok') return result('needs-consent')
     }
     saveState(setPluginEnabled(state, id, enabled, d.manifest.name, Date.now()))
     syncBroker()
@@ -575,20 +649,70 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
   // Chỉ đúng trang nhập mã thiết bị của GitHub — renderer không đưa URL nào vào đây
   ipcMain.on(IPC.PLUGINS_V2_GITHUB_OPEN, () => void shell.openExternal('https://github.com/login/device'))
 
+  // Nút "Mua" / "Xin mã": renderer chỉ gửi id nguồn + id plugin (null = liên hệ chung của nguồn).
+  // URL do main dựng từ danh mục đã kiểm chữ ký, chỉ https / mailto (core: resolveContact).
+  ipcMain.handle(IPC.PLUGINS_V2_CONTACT_PREVIEW, async (_e, sourceId: unknown, pluginId: unknown): Promise<PluginV2ContactPreview> => {
+    if (!isSourceId(sourceId) || (pluginId !== null && !isPluginId(pluginId))) return { ok: false, error: 'not-found' }
+    return dist.contactPreview(sourceId, pluginId)
+  })
+
+  ipcMain.handle(IPC.PLUGINS_V2_OPEN_CONTACT, async (_e, sourceId: unknown, pluginId: unknown): Promise<PluginV2ContactOpenResult> => {
+    touchActivity()
+    if (!isSourceId(sourceId) || (pluginId !== null && !isPluginId(pluginId))) return { ok: false, error: 'not-found', detail: null }
+    return dist.openContact(sourceId, pluginId)
+  })
+
   ipcMain.on(IPC.PLUGINS_V2_FRAME_GONE, (event, pluginId: unknown) => {
     if (!isFromMainFrame(getWin(), event.senderFrame) || !isPluginId(pluginId)) return
     verified.delete(pluginId)
     broker.stopPlugin(pluginId)
   })
 
+  // Renderer chọn theme plugin (hoặc null = theme có sẵn). Main kiểm lại đủ điều kiện, nhớ theme đang
+  // dùng (rào ở session chỉ cho nạp file của nó) và trả URL file style kèm digest để đổi CSS là đổi URL.
+  ipcMain.handle(IPC.PLUGINS_V2_SET_THEME, (event, raw: unknown): PluginV2ThemeApplyResult => {
+    if (!fromApp(event)) return { ok: false, problem: 'missing' }
+    if (raw === null) {
+      setActiveTheme(null)
+      return { ok: true, theme: null }
+    }
+    const ref = parseThemeRef(raw)
+    const d = ref ? find(ref.pluginId) : undefined
+    const theme = ref ? d?.manifest.contributes.themes.find((t) => t.id === ref.themeId) : undefined
+    const problem = ref ? pluginThemeProblem(overview().plugins, themeRef(ref.pluginId, ref.themeId)) : 'missing'
+    if (!ref || !d || !theme || problem !== null) {
+      setActiveTheme(null)
+      return { ok: false, problem: problem ?? 'missing' }
+    }
+    themePlugins.add(d.id)
+    setActiveTheme({ pluginId: d.id, themeId: theme.id })
+    const style = theme.style.split('/').map(encodeURIComponent).join('/')
+    return {
+      ok: true,
+      theme: {
+        ref: themeRef(d.id, theme.id),
+        pluginId: d.id,
+        themeId: theme.id,
+        base: theme.base,
+        href: `infra-plugin://${d.id}/${style}?v=${(d.themeDigests[theme.id] ?? '').slice(0, 16)}`,
+        terminal: theme.terminal ? { ...theme.terminal } : null
+      }
+    }
+  })
+
+  // Khay "Dùng theme mặc định": thôi phục vụ file theme ngay, rồi khay báo renderer gỡ theme
+  onTrayThemeReset(() => setActiveTheme(null))
+
   return {
     attachWindow(win) {
-      guardPluginFrames(win)
+      guardPluginFrames(win, appMayLoad)
       // Trang app nạp lại / sập: mọi iframe plugin đã mất → dừng lệnh của chúng
       win.webContents.on('did-start-navigation', (details) => {
         if (details.isMainFrame && !details.isSameDocument) {
           verified.clear()
           broker.disposeAll()
+          // Trang mới tự chọn lại theme sau khi nạp danh sách plugin
+          setActiveTheme(null)
         }
       })
       win.webContents.on('render-process-gone', () => {
@@ -597,6 +721,7 @@ export function registerPluginsV2Ipc(getWin: () => BrowserWindow | null, termina
       })
     },
     dispose() {
+      if (rescanTimer) clearTimeout(rescanTimer)
       offTerminal()
       offVaultLocked()
       offVaultUnlocked()

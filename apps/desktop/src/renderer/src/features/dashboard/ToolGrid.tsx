@@ -83,7 +83,7 @@ function Tile({
       {pinned && <span className="ui-tool-pin text-warning absolute top-0.5 right-1 text-[9px] leading-none">📌</span>}
       {look?.art ? (
         <>
-          <img src={look.art} alt="" width={40} height={40} className="ui-neon-only ui-tool-art" draggable={false} />
+          <img src={look.art} alt="" width={40} height={40} data-tool-art={id} className="ui-neon-only ui-tool-art" draggable={false} />
           <span className="ui-classic-only text-2xl leading-none">{icon}</span>
         </>
       ) : (

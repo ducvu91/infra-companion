@@ -113,6 +113,7 @@ const api: InfraApi = {
     getLoginItem: () => ipcRenderer.invoke(IPC.APP_LOGIN_ITEM_GET),
     setLoginItem: (on) => ipcRenderer.invoke(IPC.APP_LOGIN_ITEM_SET, on),
     onUnlockRequested: (cb) => subscribe<void>(IPC.APP_UNLOCK_REQUESTED, cb),
+    onThemeResetRequested: (cb) => subscribe<void>(IPC.APP_THEME_RESET_REQUESTED, cb),
     onReloadRequested: (cb) => subscribe<void>(IPC.RELOAD_REQUESTED, cb),
     confirmReload: () => ipcRenderer.send(IPC.RELOAD_CONFIRMED),
     setTerminalFocus: (focused) => ipcRenderer.send(IPC.TERMINAL_FOCUS, focused)
@@ -638,6 +639,7 @@ const api: InfraApi = {
     onPickHost: (cb) => subscribe<PluginV2PickHostQuestion>(IPC.PLUGINS_V2_PICK_HOST, cb),
     onNotify: (cb) => subscribe<PluginV2NotifyDto>(IPC.PLUGINS_V2_NOTIFY, cb),
     onOpenChat: (cb) => subscribe<PluginV2OpenChatDto>(IPC.PLUGINS_V2_OPEN_CHAT, cb),
+    setTheme: (ref) => ipcRenderer.invoke(IPC.PLUGINS_V2_SET_THEME, ref),
     marketplace: () => ipcRenderer.invoke(IPC.PLUGINS_V2_MARKETPLACE),
     refreshSources: () => ipcRenderer.invoke(IPC.PLUGINS_V2_REFRESH_SOURCES),
     addCode: (text) => ipcRenderer.invoke(IPC.PLUGINS_V2_ADD_CODE, text),
@@ -648,7 +650,9 @@ const api: InfraApi = {
     githubWait: (sourceId) => ipcRenderer.invoke(IPC.PLUGINS_V2_GITHUB_WAIT, sourceId),
     githubCancel: (sourceId) => ipcRenderer.send(IPC.PLUGINS_V2_GITHUB_CANCEL, sourceId),
     githubSignOut: (sourceId) => ipcRenderer.invoke(IPC.PLUGINS_V2_GITHUB_SIGNOUT, sourceId),
-    githubOpen: () => ipcRenderer.send(IPC.PLUGINS_V2_GITHUB_OPEN)
+    githubOpen: () => ipcRenderer.send(IPC.PLUGINS_V2_GITHUB_OPEN),
+    contactPreview: (sourceId, pluginId) => ipcRenderer.invoke(IPC.PLUGINS_V2_CONTACT_PREVIEW, sourceId, pluginId),
+    openContact: (sourceId, pluginId) => ipcRenderer.invoke(IPC.PLUGINS_V2_OPEN_CONTACT, sourceId, pluginId)
   }
 }
 

@@ -111,4 +111,11 @@ describe('CSP', () => {
     expect(pluginResponseHeaders('p', 'image/png')['Content-Security-Policy']).toBeUndefined()
     expect(pluginResponseHeaders('p', 'image/png')['X-Content-Type-Options']).toBe('nosniff')
   })
+
+  test('chỉ font mới cho CORS (trình duyệt tải font ở chế độ CORS, thiếu là font bị chặn)', () => {
+    expect(pluginResponseHeaders('p', assetMime('theme/fonts/brush.woff2') ?? '')['Access-Control-Allow-Origin']).toBe('*')
+    for (const file of ['index.html', 'app.js', 'theme/ink.css', 'icon.svg', 'data.json', 'img.png']) {
+      expect(pluginResponseHeaders('p', assetMime(file) ?? '')['Access-Control-Allow-Origin']).toBeUndefined()
+    }
+  })
 })

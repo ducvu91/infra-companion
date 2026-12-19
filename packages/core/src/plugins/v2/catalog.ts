@@ -56,6 +56,18 @@ export interface CatalogPluginEntry {
   ck: string | null
   /** `restricted`: mã giấy phép → khoá nội dung đã bọc bằng khoá của giấy phép đó. */
   keys: Record<string, string>
+  /** Giá người phát hành ghi (chữ tự do, vd "199.000đ / năm"). null = không ghi giá. */
+  price: string | null
+  /** Trang mua riêng của plugin này (mẫu URL, xem `buildContactUrl`); thắng `contact` của nguồn. */
+  buyUrl: string | null
+}
+
+/** Nơi người mua liên hệ người phát hành để xin / mua mã kích hoạt (cấp nguồn). */
+export interface CatalogContact {
+  /** Mẫu URL `https:` / `mailto:`, có thể chứa {machine} {plugin} {name} {version}. */
+  url: string
+  /** Tên ngắn hiện trên nút (vd "Trang mua", "Email"). */
+  label: string | null
 }
 
 export interface CatalogV1 {
@@ -64,6 +76,7 @@ export interface CatalogV1 {
   sequence: number
   issuedAt: string
   github: CatalogGithubAccess | null
+  contact: CatalogContact | null
   revoked: string[]
   plugins: CatalogPluginEntry[]
   /** Entry bị bỏ và vì sao — để Marketplace báo, không im lặng mất plugin. */
@@ -75,6 +88,119 @@ export type CatalogResult = { ok: true; catalog: CatalogV1 } | { ok: false; erro
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const optText = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim().slice(0, max) : null)
+
+// ---------------------------------------------------------------------------------------------
+// Liên hệ / mua (docs/PLUGIN-V2.md, mục "Mua / xin mã"). App KHÔNG xử lý thanh toán: nó chỉ đưa
+// người mua tới đúng trang của người phát hành, kèm mã máy. Mở link bằng `shell.openExternal` nên
+// chỉ nhận đúng hai scheme an toàn — scheme khác (file:, smb:, scheme của app khác…) có thể chạy
+// chương trình trên máy người dùng.
+// ---------------------------------------------------------------------------------------------
+
+/** Mẫu URL trong danh mục (trước khi thay chỗ trống). */
+export const CONTACT_URL_MAX = 500
+/** URL cuối sau khi thay: tên plugin dài có dấu mã hoá ra gấp nhiều lần, nên trần rộng hơn mẫu. */
+export const CONTACT_FINAL_URL_MAX = 2000
+export const CONTACT_LABEL_MAX = 40
+export const PRICE_MAX = 40
+export const CONTACT_PLACEHOLDERS = ['machine', 'plugin', 'name', 'version'] as const
+export type ContactPlaceholder = (typeof CONTACT_PLACEHOLDERS)[number]
+
+const PLACEHOLDER_RE = /\{(machine|plugin|name|version)\}/g
+/**
+ * Ký tự điều khiển, khoảng trắng vô hình, ký tự đổi chiều chữ (bidi): làm chữ / URL hiện ra khác
+ * thứ thật sự có (vd đảo đuôi tên miền trên hộp xem trước). Gặp là bỏ cả trường.
+ */
+const UNSAFE_TEXT_RE = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/
+/** Trong URL thêm cả khoảng trắng thường: trình phân tích URL tự bỏ / mã hoá, nên mẫu phải viết sẵn %20. */
+const UNSAFE_URL_RE = /[\s\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/
+
+/** Chữ ngắn người phát hành ghi (giá, tên nút): sai thì null, không cắt bớt (cắt giá là đổi nghĩa giá). */
+export function cleanCatalogText(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null
+  const s = v.trim()
+  if (s === '' || s.length > max || UNSAFE_TEXT_RE.test(s)) return null
+  return s
+}
+
+/** URL đã thay xong → dạng chuẩn để mở, hoặc null nếu không được phép mở. */
+function finalContactUrl(text: string): string | null {
+  let u: URL
+  try {
+    u = new URL(text)
+  } catch {
+    return null
+  }
+  if (u.protocol === 'https:') {
+    // `https://example.com@evil.example/`: chữ trước @ là user, máy thật là phần sau
+    if (u.username || u.password || !u.hostname) return null
+  } else if (u.protocol === 'mailto:') {
+    if (!u.pathname.includes('@')) return null
+  } else return null
+  // href = dạng chuẩn (tên miền quốc tế → punycode): hộp xem trước hiện đúng thứ sẽ mở
+  return u.href.length <= CONTACT_FINAL_URL_MAX ? u.href : null
+}
+
+/**
+ * Mẫu URL liên hệ hợp lệ: `https:` (không user:pass) hoặc `mailto:` (có địa chỉ), ≤ 500 ký tự, không
+ * khoảng trắng / ký tự vô hình, chỉ các chỗ trống {machine} {plugin} {name} {version}. Ngoặc nhọn lẻ
+ * (gõ sai tên chỗ trống) → sai, để người phát hành biết ngay thay vì người mua nhận link hỏng.
+ */
+export function isValidContactUrl(template: unknown): template is string {
+  if (typeof template !== 'string' || template.length === 0 || template.length > CONTACT_URL_MAX) return false
+  if (UNSAFE_URL_RE.test(template)) return false
+  if (/[{}]/.test(template.replace(PLACEHOLDER_RE, ''))) return false
+  return finalContactUrl(template.replace(PLACEHOLDER_RE, 'x')) !== null
+}
+
+/**
+ * URL cuối từ mẫu: mỗi chỗ trống thay bằng giá trị đã `encodeURIComponent` (không chèn được `/`, `@`,
+ * `?`, `#` để đổi máy đích), thiếu giá trị thì để rỗng. Chỉ nhận đúng 4 giá trị này: mã kích hoạt,
+ * token… không bao giờ đi vào URL. null = mẫu sai hoặc URL cuối không được phép mở.
+ */
+export function buildContactUrl(template: string, values: Partial<Record<ContactPlaceholder, string | null>>): string | null {
+  if (!isValidContactUrl(template)) return null
+  const filled = template.replace(PLACEHOLDER_RE, (_m, key: ContactPlaceholder) => encodeURIComponent(values[key] ?? ''))
+  return finalContactUrl(filled)
+}
+
+function parseContact(raw: unknown): CatalogContact | null {
+  if (!isObj(raw) || !isValidContactUrl(raw.url)) return null
+  return { url: raw.url, label: cleanCatalogText(raw.label, CONTACT_LABEL_MAX) }
+}
+
+export type ContactError = 'not-found' | 'no-link' | 'invalid-url'
+
+export interface ResolvedContact {
+  url: string
+  scheme: 'https' | 'mailto'
+  /** `buy` khi plugin có giá (nút "Mua"), còn lại `contact` (nút "Xin mã"). */
+  kind: 'buy' | 'contact'
+  label: string | null
+  price: string | null
+}
+
+/**
+ * Link liên hệ cho một plugin (hoặc cho cả nguồn khi `pluginId` = null): `buyUrl` của plugin thắng
+ * `contact` của nguồn. Dựng từ danh mục ĐÃ KIỂM CHỮ KÝ — main không bao giờ nhận URL từ renderer.
+ * Ở cấp nguồn, {plugin} {name} {version} để rỗng.
+ */
+export function resolveContact(catalog: CatalogV1 | null, pluginId: string | null, machine: string | null): ({ ok: true } & ResolvedContact) | { ok: false; error: ContactError } {
+  if (!catalog) return { ok: false, error: 'not-found' }
+  const entry = pluginId === null ? null : (catalog.plugins.find((p) => p.id === pluginId) ?? null)
+  if (pluginId !== null && !entry) return { ok: false, error: 'not-found' }
+  const template = entry?.buyUrl ?? catalog.contact?.url ?? null
+  if (!template) return { ok: false, error: 'no-link' }
+  const url = buildContactUrl(template, { machine, plugin: entry?.id ?? null, name: entry?.name ?? null, version: entry?.version ?? null })
+  if (!url) return { ok: false, error: 'invalid-url' }
+  return {
+    ok: true,
+    url,
+    scheme: url.startsWith('mailto:') ? 'mailto' : 'https',
+    kind: entry?.price ? 'buy' : 'contact',
+    label: entry?.buyUrl ? null : (catalog.contact?.label ?? null),
+    price: entry?.price ?? null
+  }
+}
 
 function parseGithub(raw: unknown): CatalogGithubAccess | null | 'bad' {
   if (raw === undefined || raw === null) return null
@@ -153,7 +279,10 @@ function parseEntry(raw: unknown): { ok: true; entry: CatalogPluginEntry } | { o
       access,
       package: packageInfo,
       ck,
-      keys
+      keys,
+      // Tuỳ chọn, app cũ bỏ qua. Sai thì chỉ mất trường đó: plugin vẫn hiện và cài được
+      price: cleanCatalogText(raw.price, PRICE_MAX),
+      buyUrl: isValidContactUrl(raw.buyUrl) ? raw.buyUrl : null
     }
   }
 }
@@ -214,6 +343,8 @@ export function parseCatalog(text: string, expectedKey: string, minSequence = 0)
       sequence,
       issuedAt: typeof p.issuedAt === 'string' ? p.issuedAt.slice(0, 40) : '',
       github,
+      // Liên hệ sai chỉ mất nút liên hệ, không mất cả nguồn (khác `github`: sai thì cài không được)
+      contact: parseContact(p.contact),
       revoked,
       plugins,
       dropped

@@ -99,6 +99,8 @@ function toTemplate(item: TrayMenuItem): MenuItemConstructorOptions {
       return { label: item.label, click: () => getTunnelService().stopAll() }
     case 'unlock':
       return { label: item.label, click: () => requestUnlock() }
+    case 'theme-reset':
+      return { label: item.label, click: () => requestThemeReset() }
     case 'quit':
       return { label: item.label, click: () => deps?.quit() }
   }
@@ -111,8 +113,35 @@ function requestUnlock(): void {
   if (win && !win.isDestroyed()) win.webContents.send(IPC.APP_UNLOCK_REQUESTED)
 }
 
+/** Theme plugin đang tô giao diện app (plugins v2 báo). */
+let pluginThemeActive = false
+let themeResetHandler: (() => void) | null = null
+
+/** Plugin v2 báo theme plugin bật / tắt → khay hiện / ẩn "Dùng theme mặc định". */
+export function setTrayPluginThemeActive(active: boolean): void {
+  if (pluginThemeActive === active) return
+  pluginThemeActive = active
+  refresh()
+}
+
+/** Main ngừng phục vụ file theme ngay (không chờ renderer), rồi renderer gỡ theme. */
+export function onTrayThemeReset(handler: () => void): void {
+  themeResetHandler = handler
+}
+
+/**
+ * Lối thoát khỏi một theme hỏng: CSS của theme che được mọi thứ trong cửa sổ, kể cả Cài đặt và
+ * Command Palette, nhưng không chạm được menu khay của hệ điều hành.
+ */
+function requestThemeReset(): void {
+  themeResetHandler?.()
+  deps?.showWindow()
+  const win = deps?.getWindow()
+  if (win && !win.isDestroyed()) win.webContents.send(IPC.APP_THEME_RESET_REQUESTED)
+}
+
 function buildMenu(): Menu {
-  const model = trayMenuModel(rulesOrNull(), getTunnelService().states(), prefs.language, prefs.pinnedTunnelIds)
+  const model = trayMenuModel(rulesOrNull(), getTunnelService().states(), prefs.language, prefs.pinnedTunnelIds, pluginThemeActive)
   return Menu.buildFromTemplate(model.map(toTemplate))
 }
 

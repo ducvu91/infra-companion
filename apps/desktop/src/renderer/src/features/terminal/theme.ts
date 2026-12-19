@@ -1,4 +1,5 @@
 import type { ITheme } from '@xterm/xterm'
+import { mergeTerminalPalette, type PluginV2TerminalPalette } from '@infra/shared'
 import type { ThemeMode } from '../../stores/settings'
 
 /** Theme tối — tông đồng bộ với nền app (#0b0e14). */
@@ -67,8 +68,13 @@ export const neonTerminalTheme: ITheme = {
   selectionBackground: '#3b2d7a'
 }
 
-export function terminalTheme(mode: ThemeMode, transparent = false): ITheme {
-  const base = mode === 'light' ? lightTerminalTheme : mode === 'neon' ? neonTerminalTheme : darkTerminalTheme
+/**
+ * Bảng màu xterm. `palette`: của theme plugin đang dùng — khoá nào theme khai thì thay, thiếu thì lấy của
+ * theme gốc (`mode` là theme gốc đó).
+ */
+export function terminalTheme(mode: ThemeMode, transparent = false, palette: PluginV2TerminalPalette | null = null): ITheme {
+  const builtIn = mode === 'light' ? lightTerminalTheme : mode === 'neon' ? neonTerminalTheme : darkTerminalTheme
+  const base = mergeTerminalPalette(builtIn, palette)
   // Nền trong suốt khi có ảnh nền — cần allowTransparency=true ở Terminal
   return transparent ? { ...base, background: 'rgba(0,0,0,0)' } : base
 }

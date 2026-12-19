@@ -4522,3 +4522,28 @@ button.kh-tile:hover {
   background: var(--c-accent);
   color: #fff;
 }
+
+/* ---------------------------------------------------------------- theme plugin (docs/PLUGIN-V2.md, mục "Theme")
+   Hai lớp trang trí chỉ có khi một theme plugin đang tô giao diện (PluginThemeHost). Không bắt chuột,
+   không chọn chữ. Slot KHÔNG có kích thước mặc định: theme tự đặt kích thước, vị trí, ảnh.
+   - #theme-deco-back: sau mọi nội dung (z âm trong stacking context của .ui-app), trên ảnh nền (-10).
+   - #theme-deco-front: trên nội dung, dưới modal / toast (z 50) và màn khoá vault (z 100). */
+#theme-deco-back,
+#theme-deco-front {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+#theme-deco-back {
+  z-index: -5;
+}
+#theme-deco-front {
+  z-index: 45;
+}
+#theme-deco-back > *,
+#theme-deco-front > * {
+  position: absolute;
+  pointer-events: none;
+}

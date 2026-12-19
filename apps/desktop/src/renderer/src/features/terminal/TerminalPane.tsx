@@ -17,6 +17,7 @@ import { useAiExplainStore } from '../../stores/aiExplain'
 import { useDataStore } from '../../stores/data'
 import { useSettingsStore, type CommandAlias } from '../../stores/settings'
 import { useTermHighlightStore } from '../../stores/termHighlight'
+import { effectiveTheme, useEffectiveTheme, usePluginThemeStore, useTerminalPalette } from '../../stores/pluginTheme'
 import { fireTermTrigger, forgetTermTriggers } from '../../lib/termTrigger'
 import { useT } from '../../i18n'
 import { Button, Modal, TextInput } from '../../components/ui'
@@ -26,7 +27,8 @@ import { createPromptNav, type PromptNav } from './promptNav'
 
 /** Nền nháy trên dòng prompt vừa nhảy tới — dùng đúng màu vùng chọn của theme cho quen mắt. */
 function promptFlashColor(): string {
-  const color = useSettingsStore.getState().theme === 'light' ? lightTerminalTheme.selectionBackground : darkTerminalTheme.selectionBackground
+  const palette = usePluginThemeStore.getState().active?.terminal?.selectionBackground
+  const color = palette ?? (effectiveTheme() === 'light' ? lightTerminalTheme.selectionBackground : darkTerminalTheme.selectionBackground)
   return color ?? '#2d3f76'
 }
 
@@ -164,7 +166,8 @@ export function TerminalPane({ tabId, pane, paneActive, tabVisible, slot }: Term
   const findInputRef = useRef<HTMLInputElement>(null)
   const closePane = useTabsStore((s) => s.closePane)
   const reconnectPane = useTabsStore((s) => s.reconnectPane)
-  const themeMode = useSettingsStore((s) => s.theme)
+  const themeMode = useEffectiveTheme()
+  const terminalPalette = useTerminalPalette()
   const hasBackground = useSettingsStore((s) => s.backgroundImage !== null)
   const fontFamily = useSettingsStore((s) => s.termFontFamily)
   const fontSize = useSettingsStore((s) => s.termFontSize)
@@ -185,7 +188,7 @@ export function TerminalPane({ tabId, pane, paneActive, tabVisible, slot }: Term
 
     const s0 = useSettingsStore.getState()
     const term = new Terminal({
-      theme: terminalTheme(s0.theme, s0.backgroundImage !== null),
+      theme: terminalTheme(effectiveTheme(), s0.backgroundImage !== null, usePluginThemeStore.getState().active?.terminal ?? null),
       fontFamily: s0.termFontFamily,
       fontSize: s0.termFontSize,
       lineHeight: s0.termLineHeight,
@@ -317,7 +320,7 @@ export function TerminalPane({ tabId, pane, paneActive, tabVisible, slot }: Term
         const s = useTermHighlightStore.getState()
         return { enabled: s.enabled, compiled: s.compiled }
       },
-      getTheme: () => (useSettingsStore.getState().theme === 'light' ? 'light' : 'dark'),
+      getTheme: () => (effectiveTheme() === 'light' ? 'light' : 'dark'),
       onTrigger: (rule, lineText) =>
         fireTermTrigger({
           sessionId: pane.sessionId,
@@ -334,6 +337,10 @@ export function TerminalPane({ tabId, pane, paneActive, tabVisible, slot }: Term
     })
     const offHighlightTheme = useSettingsStore.subscribe((s, prev) => {
       if (s.theme !== prev.theme) highlighter.rescan()
+    })
+    // Theme plugin bật / tắt cũng đổi sáng ↔ tối
+    const offHighlightPluginTheme = usePluginThemeStore.subscribe((s, prev) => {
+      if (s.active?.base !== prev.active?.base) highlighter.rescan()
     })
     const promptNav = createPromptNav(term)
     promptNavRef.current = promptNav
@@ -558,6 +565,7 @@ export function TerminalPane({ tabId, pane, paneActive, tabVisible, slot }: Term
       oscDisposable.dispose()
       offHighlightRules()
       offHighlightTheme()
+      offHighlightPluginTheme()
       highlighter.dispose()
       promptNav.dispose()
       highlighterRef.current = null
@@ -772,11 +780,11 @@ export function TerminalPane({ tabId, pane, paneActive, tabVisible, slot }: Term
   useEffect(() => {
     const term = termRef.current
     if (!term) return
-    term.options.theme = terminalTheme(themeMode, hasBackground)
+    term.options.theme = terminalTheme(themeMode, hasBackground, terminalPalette)
     // WebGL cache glyph theo màu cũ — không xoá atlas thì đổi theme dính "khung đen"/màu cũ
     // (chính là lý do ngày trước phải bỏ WebGL; giờ xử lý đúng cách ở đây)
     webglRef.current?.clearTextureAtlas()
-  }, [themeMode, hasBackground])
+  }, [themeMode, hasBackground, terminalPalette])
 
   // Áp font/cỡ chữ/giãn dòng/con trỏ ngay khi đổi trong Settings; fit lại để PTY nhận cols/rows mới
   useEffect(() => {

@@ -419,7 +419,9 @@ export function buildMarketplace(input: MarketplaceInput): MarketplaceV2SourceDt
           lockReason: route.via === null ? route.reason : null,
           installedVersion: fromHere ? onDisk : null,
           conflict: onDisk !== null && !fromHere,
-          compatible: isCompatibleWithApp(e, input.appVersion)
+          compatible: isCompatibleWithApp(e, input.appVersion),
+          price: e.price,
+          hasContact: (e.buyUrl ?? catalog!.contact?.url ?? null) !== null
         }
       })
       return {
@@ -432,6 +434,7 @@ export function buildMarketplace(input: MarketplaceInput): MarketplaceV2SourceDt
         error: src.error,
         errorDetail: src.errorDetail,
         github: catalog?.github ? { repo: catalog.github.repo, login: signedIn ? (record?.login ?? null) : null, status: githubStatus(record, signedIn, input.now) } : null,
+        contact: catalog?.contact ? { label: catalog.contact.label } : null,
         licenses: input.licenses.filter((l) => l.source.key === src.key).map((l) => licenseDto(l, catalog, input.machine, input.now)),
         plugins,
         dropped: catalog?.dropped.length ?? 0

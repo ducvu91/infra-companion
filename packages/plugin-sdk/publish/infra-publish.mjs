@@ -6,15 +6,27 @@
  * test runners that import this file cannot strip that line and fail with a syntax error.
  *
  *   node infra-publish.mjs init --name "Your name" --dist-repo you/plugins-dist [--github-repo you/plugins --github-client-id Iv23...]
- *   node infra-publish.mjs pack <built-plugin-dir> [--access restricted|public]
+ *                                [--contact-url <url> [--contact-label <text>]]
+ *   node infra-publish.mjs pack <built-plugin-dir> [--access restricted|public] [--price "<text>"] [--buy-url <url>]
  *   node infra-publish.mjs license issue --name "Holder" --machine XXXX-XXXX-XXXX-XXXX [--plugins id1,id2] [--days 365]
  *   node infra-publish.mjs license revoke <license-id>
  *   node infra-publish.mjs license list
+ *   node infra-publish.mjs contact --url <url> [--label <text>]   where buyers ask for / buy a code (whole source)
+ *   node infra-publish.mjs contact --off    remove it;  contact   show it
+ *   node infra-publish.mjs price <plugin-id> "<text>" [--buy-url <url>]   price shown on a locked restricted plugin
+ *   node infra-publish.mjs price <plugin-id> --off    remove its price and buy URL;  price   list prices
  *   node infra-publish.mjs catalog          re-sign catalog.json (after editing publisher.json by hand)
  *   node infra-publish.mjs link             print the source link (IPS1.…) people paste into the app
  *   node infra-publish.mjs backup --dir <folder>   back the publisher folder up to <folder> after every change
  *   node infra-publish.mjs backup           take a backup now
  *   node infra-publish.mjs backup --off     stop the automatic backups
+ *
+ * Buy / Get a code: on a locked restricted plugin the app shows the price (if any) and a button that
+ * opens your page with the buyer's machine code already copied. Contact and buy URLs: https:// or
+ * mailto:, at most 500 characters, no spaces (write %20), no user:password. {machine} {plugin} {name}
+ * {version} are replaced (URL-encoded) when the buyer clicks, e.g.
+ * --url "https://example.com/buy?machine={machine}&plugin={plugin}". A plugin's --buy-url wins over the
+ * source contact. Prices are free text, at most 40 characters. Payment and sending the code stay yours.
  *
  * Secrets live OUTSIDE your repo, in the publisher folder (default ~/.infra-publisher, or
  * --keys-dir / INFRA_PUBLISHER_DIR): signing-key.pem, master.key, content-keys/. Back that folder up:
@@ -51,6 +63,69 @@ const REPO_RE = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/
 class PublishError extends Error {}
 const fail = (message) => {
   throw new PublishError(message)
+}
+
+// ---------------------------------------------------------------- contact / price (same rules as the app: catalog.ts)
+
+const CONTACT_URL_MAX = 500
+const CONTACT_FINAL_URL_MAX = 2000
+const CONTACT_LABEL_MAX = 40
+const PRICE_MAX = 40
+const PLACEHOLDER_RE = /\{(machine|plugin|name|version)\}/g
+// Control characters, invisible spaces and text-direction marks: they make a price or a URL look
+// different from what it is. The app drops such a field, so refuse it here first.
+const UNSAFE_TEXT_RE = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/
+const UNSAFE_URL_RE = /[\s\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/
+
+/** Short text shown in the app (a price, a button label). Returns it trimmed, or fails with the reason. */
+export function checkCatalogText(text, max, what) {
+  if (typeof text !== 'string' || !text.trim()) fail(`${what} needs a text`)
+  const s = text.trim()
+  if (s.length > max) fail(`${what} is longer than ${max} characters`)
+  if (UNSAFE_TEXT_RE.test(s)) fail(`${what} contains control or invisible characters`)
+  return s
+}
+
+function finalUrl(text, what) {
+  let u
+  try {
+    u = new URL(text)
+  } catch {
+    fail(`${what} is not a valid URL`)
+  }
+  if (u.protocol === 'https:') {
+    if (u.username || u.password) fail(`${what} must not contain a user name or password`)
+  } else if (u.protocol === 'mailto:') {
+    if (!u.pathname.includes('@')) fail(`${what}: mailto: needs an e-mail address`)
+  } else fail(`${what} must start with https:// or mailto: (the app opens nothing else)`)
+  if (u.href.length > CONTACT_FINAL_URL_MAX) fail(`${what} is too long once the placeholders are filled in`)
+  return u.href
+}
+
+/** A contact / buy URL template the app accepts. Returns it unchanged, or fails with the reason. */
+export function checkContactUrl(url, what = '--url') {
+  if (typeof url !== 'string' || !url) fail(`${what} needs a URL`)
+  if (url.length > CONTACT_URL_MAX) fail(`${what} is longer than ${CONTACT_URL_MAX} characters`)
+  if (UNSAFE_URL_RE.test(url)) fail(`${what} contains spaces or invisible characters (write a space as %20, and quote the URL)`)
+  if (/[{}]/.test(url.replace(PLACEHOLDER_RE, ''))) fail(`${what}: the only placeholders are {machine} {plugin} {name} {version}`)
+  finalUrl(url.replace(PLACEHOLDER_RE, 'x'), what)
+  return url
+}
+
+/** What a buyer's click opens: placeholders replaced URL-encoded, like the app does. */
+export function fillContactUrl(url, values = {}) {
+  checkContactUrl(url)
+  return finalUrl(
+    url.replace(PLACEHOLDER_RE, (_m, key) => encodeURIComponent(values[key] ?? '')),
+    'the URL'
+  )
+}
+
+function checkContact(contact) {
+  if (contact === null || contact === undefined) return null
+  const url = checkContactUrl(contact.url, 'contact URL')
+  const label = contact.label === undefined || contact.label === null ? null : checkCatalogText(contact.label, CONTACT_LABEL_MAX, 'contact label')
+  return { url, label }
 }
 
 // ---------------------------------------------------------------- encoding helpers
@@ -145,13 +220,15 @@ export function initPublisher(keysDir, opts) {
     if (!/^[A-Za-z0-9._-]{1,64}$/.test(opts.githubClientId ?? '')) fail('--github-client-id is required with --github-repo')
     github = { repo: opts.githubRepo, clientId: opts.githubClientId, keysTag: opts.keysTag || 'plugin-keys' }
   }
+  if (opts.contactLabel !== undefined && opts.contactUrl === undefined) fail('--contact-label needs --contact-url')
+  const contact = opts.contactUrl === undefined ? null : checkContact({ url: opts.contactUrl, label: opts.contactLabel })
 
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const key = publicKey.export({ format: 'jwk' }).x
   mkdirSync(join(keysDir, 'content-keys'), { recursive: true })
   writeSecret(join(keysDir, 'signing-key.pem'), privateKey.export({ type: 'pkcs8', format: 'pem' }))
   writeSecret(join(keysDir, 'master.key'), `${b64url(randomBytes(32))}\n`)
-  const state = { version: 1, name, key, catalogUrl, packageUrl, distRepo: opts.distRepo ?? null, github, sequence: 0, plugins: {}, licenses: [] }
+  const state = { version: 1, name, key, catalogUrl, packageUrl, distRepo: opts.distRepo ?? null, github, ...(contact ? { contact } : {}), sequence: 0, plugins: {}, licenses: [] }
   writeAtomic(join(keysDir, 'publisher.json'), `${JSON.stringify(state, null, 2)}\n`)
   return loadPublisher(keysDir)
 }
@@ -161,6 +238,44 @@ export function setGithub(pub, opts) {
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(opts.githubClientId ?? '')) fail('--github-client-id is required')
   pub.state.github = { repo: opts.githubRepo, clientId: opts.githubClientId, keysTag: opts.keysTag || 'plugin-keys' }
   saveState(pub)
+}
+
+/**
+ * Where buyers ask for / buy an activation code, for the whole source: `{ url, label? }`, or null to
+ * remove it. Only the label can change on its own (`url` left out keeps the current URL).
+ */
+export function setContact(pub, contact) {
+  if (contact === null) delete pub.state.contact
+  else {
+    const url = contact.url ?? pub.state.contact?.url
+    if (url === undefined) fail('contact needs --url')
+    pub.state.contact = checkContact({ url, label: contact.label === undefined ? (pub.state.contact?.label ?? null) : contact.label })
+  }
+  saveState(pub)
+  return pub.state.contact ?? null
+}
+
+/**
+ * Price (free text) and own buy URL of one restricted plugin. Each left `undefined` stays as it is;
+ * `off` removes both (the plugin then uses the source contact, button "Get a code").
+ */
+export function setPrice(pub, pluginId, opts) {
+  const p = pub.state.plugins[pluginId]
+  if (!p) fail(`${pluginId} has not been packed yet (see "price" for the list)`)
+  if (opts.off) {
+    delete p.price
+    delete p.buyUrl
+  } else {
+    if (opts.price === undefined && opts.buyUrl === undefined) fail('Give a price text, --buy-url <url>, or --off')
+    if (p.access !== 'restricted') fail(`${pluginId} is public: anyone with the source link installs it, so it has no price or buy page`)
+    // Check both before changing anything
+    const price = opts.price === undefined ? undefined : checkCatalogText(opts.price, PRICE_MAX, 'The price')
+    const buyUrl = opts.buyUrl === undefined ? undefined : checkContactUrl(opts.buyUrl, '--buy-url')
+    if (price !== undefined) p.price = price
+    if (buyUrl !== undefined) p.buyUrl = buyUrl
+  }
+  saveState(pub)
+  return { price: p.price ?? null, buyUrl: p.buyUrl ?? null }
 }
 
 export function sourceLink(pub) {
@@ -274,6 +389,12 @@ export function packPlugin(pub, pluginDir, opts = {}) {
   if (previous && previous.version === m.version && !opts.force) {
     fail(`${m.id} ${m.version} was packed already. Bump "version" in manifest.json (users only update to a newer version), or pass --force to replace it.`)
   }
+  // Price and buy URL carry over to new versions unless given again (checked before any file is written)
+  const price = opts.price === undefined ? (previous?.price ?? null) : checkCatalogText(opts.price, PRICE_MAX, '--price')
+  const buyUrl = opts.buyUrl === undefined ? (previous?.buyUrl ?? null) : checkContactUrl(opts.buyUrl, '--buy-url')
+  if (access === 'public' && (price !== null || buyUrl !== null)) {
+    fail(`${m.id} is public: it has no price or buy page. Drop --price / --buy-url${previous?.price || previous?.buyUrl ? `, or remove them first with "price ${m.id} --off"` : ''}.`)
+  }
 
   const header = { id: m.id, version: m.version, manifest: manifestText, files: [] }
   const manifestSha256 = sha256(Buffer.from(manifestText, 'utf8'))
@@ -320,7 +441,9 @@ export function packPlugin(pub, pluginDir, opts = {}) {
     tags: Array.isArray(m.tags) ? m.tags : [],
     permissions: Array.isArray(m.permissions) ? m.permissions : [],
     minAppVersion: typeof m.engines?.infra === 'string' ? m.engines.infra.replace(/^>=\s*/, '') : null,
-    package: { url, sha256: sha256(pkg), size: pkg.length, file }
+    package: { url, sha256: sha256(pkg), size: pkg.length, file },
+    ...(price !== null ? { price } : {}),
+    ...(buyUrl !== null ? { buyUrl } : {})
   }
   saveState(pub)
   return { id: m.id, version: m.version, file: join(outDir, file), ckFile, size: pkg.length }
@@ -349,6 +472,15 @@ export function nextSequence(previous, now = Date.now()) {
 /** Build + sign catalog.json from publisher.json (raises `sequence`: the app refuses an older catalog). */
 export function buildCatalog(pub, opts = {}, now = Date.now()) {
   const s = pub.state
+  // publisher.json may have been edited by hand: same checks as the app (which would drop the field),
+  // all of them before anything changes
+  const contact = checkContact(s.contact)
+  const extras = {}
+  for (const [id, p] of Object.entries(s.plugins)) {
+    extras[id] = {}
+    if (p.price !== undefined && p.price !== null) extras[id].price = checkCatalogText(p.price, PRICE_MAX, `${id}: price`)
+    if (p.buyUrl !== undefined && p.buyUrl !== null) extras[id].buyUrl = checkContactUrl(p.buyUrl, `${id}: buyUrl`)
+  }
   s.sequence = nextSequence(s.sequence, now)
   const plugins = Object.entries(s.plugins)
     .sort(([a], [b]) => (a < b ? -1 : 1))
@@ -364,7 +496,8 @@ export function buildCatalog(pub, opts = {}, now = Date.now()) {
         permissions: p.permissions,
         minAppVersion: p.minAppVersion,
         access: p.access,
-        package: { url: p.package.url, sha256: p.package.sha256, size: p.package.size }
+        package: { url: p.package.url, sha256: p.package.sha256, size: p.package.size },
+        ...extras[id]
       }
       const ck = readContentKey(pub, id, p.version)
       if (p.access === 'public') entry.ck = b64url(ck)
@@ -383,6 +516,8 @@ export function buildCatalog(pub, opts = {}, now = Date.now()) {
     sequence: s.sequence,
     issuedAt: new Date(now).toISOString(),
     github: s.github,
+    // Only when set: catalogs without a contact stay byte-for-byte what they were (official Marketplace)
+    ...(contact ? { contact } : {}),
     revoked: s.licenses.filter((l) => l.revoked).map((l) => l.lid),
     plugins
   })
@@ -567,6 +702,22 @@ function uploadHints(pub, files) {
   return lines
 }
 
+/** Example of what a buyer's click opens (made-up machine code). */
+const SAMPLE_MACHINE = 'ABCD-EFGH-JKMN-PQRS'
+
+function printContact(contact) {
+  console.log(`Contact page${contact.label ? ` ("${contact.label}")` : ''}: ${contact.url}`)
+  console.log(`  a buyer opens e.g. ${fillContactUrl(contact.url, { machine: SAMPLE_MACHINE })}`)
+  if (!contact.url.includes('{machine}')) console.log('  Tip: add {machine} to the URL so the buyer\'s machine code reaches you filled in (it is also on their clipboard).')
+}
+
+function printPrice(pub, id) {
+  const p = pub.state.plugins[id]
+  const url = p.buyUrl ?? pub.state.contact?.url ?? null
+  const where = url ? fillContactUrl(url, { machine: SAMPLE_MACHINE, plugin: id, name: p.name, version: p.version }) : 'no page (set one with "contact --url" or --buy-url): no button in the app'
+  console.log(`${id}: ${p.price ? `price "${p.price}", button "Buy"` : 'no price, button "Get a code"'} → ${where}`)
+}
+
 function printUpload(pub, files) {
   console.log('\nUpload (you run these — nothing is published until you do):\n')
   for (const line of uploadHints(pub, files)) console.log(`  ${line}`)
@@ -615,12 +766,15 @@ function main(argv) {
         packageUrl: args.packageUrl,
         githubRepo: args.githubRepo,
         githubClientId: args.githubClientId,
-        keysTag: args.keysTag
+        keysTag: args.keysTag,
+        contactUrl: args.contactUrl,
+        contactLabel: args.contactLabel
       })
       console.log(`Publisher folder: ${keysDir}`)
       console.log('BACK IT UP. It holds your signing key and master secret. To copy it after every change to a USB')
       console.log(`drive or a synced folder (outside any git repo): ${selfCommand(keysDir)} backup --dir <folder>\n`)
       console.log(`Catalog URL: ${pub.state.catalogUrl}`)
+      if (pub.state.contact) printContact(pub.state.contact)
       console.log(`Source link (safe to share — restricted plugins stay locked):\n\n${sourceLink(pub)}\n`)
       backupAfterWrite(pub)
       return
@@ -635,12 +789,45 @@ function main(argv) {
       return
     }
     case 'pack': {
-      if (!sub) fail('Usage: pack <built-plugin-dir> [--access restricted|public] [--out release]')
+      if (!sub) fail('Usage: pack <built-plugin-dir> [--access restricted|public] [--price "<text>"] [--buy-url <url>] [--out release]')
       const pub = loadPublisher(keysDir)
-      const packed = packPlugin(pub, sub, { access: args.access, out: args.out, force: args.force === true })
+      const packed = packPlugin(pub, sub, { access: args.access, out: args.out, force: args.force === true, price: args.price, buyUrl: args.buyUrl })
       const catalog = buildCatalog(pub, { out: args.out })
       console.log(`Packed ${packed.id} ${packed.version} (${Math.round(packed.size / 1024)} KiB) → ${rel(packed.file)}`)
+      const p = pub.state.plugins[packed.id]
+      if (p.price || p.buyUrl) printPrice(pub, packed.id)
       printUpload(pub, { packages: [packed], catalog })
+      backupAfterWrite(pub)
+      return
+    }
+    case 'contact': {
+      const pub = loadPublisher(keysDir)
+      if (args.off === true) setContact(pub, null)
+      else if (args.url !== undefined || args.label !== undefined) setContact(pub, { url: args.url, label: args.label })
+      else {
+        if (pub.state.contact) printContact(pub.state.contact)
+        else console.log(`No contact page yet. Buyers see no "Get a code" button until you set one: ${selfCommand(keysDir)} contact --url <url> [--label <text>]`)
+        return
+      }
+      const catalog = buildCatalog(pub, { out: args.out })
+      if (pub.state.contact) printContact(pub.state.contact)
+      else console.log('Contact page removed. Restricted plugins without their own --buy-url show no "Get a code" button.')
+      printUpload(pub, { packages: [], catalog })
+      backupAfterWrite(pub)
+      return
+    }
+    case 'price': {
+      const pub = loadPublisher(keysDir)
+      if (!sub) {
+        const rows = Object.entries(pub.state.plugins).filter(([, p]) => p.access === 'restricted')
+        for (const [id] of rows) printPrice(pub, id)
+        if (rows.length === 0) console.log('No restricted plugins packed yet.')
+        return
+      }
+      setPrice(pub, sub, { price: arg, buyUrl: args.buyUrl, off: args.off === true })
+      const catalog = buildCatalog(pub, { out: args.out })
+      printPrice(pub, sub)
+      printUpload(pub, { packages: [], catalog })
       backupAfterWrite(pub)
       return
     }

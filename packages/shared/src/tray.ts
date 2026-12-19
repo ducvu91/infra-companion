@@ -27,7 +27,8 @@ const STRINGS = {
     noticePin: 'Ghim lại (không tự ẩn)',
     noticeUnpin: 'Bỏ ghim',
     noticeClose: 'Đóng',
-    noticeOpen: 'Bấm để mở lại cửa sổ'
+    noticeOpen: 'Bấm để mở lại cửa sổ',
+    defaultTheme: 'Dùng theme mặc định'
   },
   en: {
     open: 'Open Infra Companion',
@@ -47,7 +48,8 @@ const STRINGS = {
     noticePin: 'Pin (keep it open)',
     noticeUnpin: 'Unpin',
     noticeClose: 'Close',
-    noticeOpen: 'Click to reopen the window'
+    noticeOpen: 'Click to reopen the window',
+    defaultTheme: 'Use the default theme'
   },
   ja: {
     open: 'Infra Companion を開く',
@@ -67,7 +69,8 @@ const STRINGS = {
     noticePin: 'ピン留め (自動で閉じない)',
     noticeUnpin: 'ピン留めを解除',
     noticeClose: '閉じる',
-    noticeOpen: 'クリックでウィンドウを再表示'
+    noticeOpen: 'クリックでウィンドウを再表示',
+    defaultTheme: 'デフォルトのテーマに戻す'
   }
 } as const
 
@@ -97,6 +100,11 @@ export function trayTooltip(rules: readonly TunnelRuleDto[] | null, states: read
 
 export type TrayMenuItem =
   | { kind: 'open'; label: string }
+  /**
+   * Theme plugin đang tô giao diện app: lối thoát mà CSS của theme không che được (khay là menu của
+   * hệ điều hành). Bấm = hiện cửa sổ + về theme có sẵn. Không cần vault mở.
+   */
+  | { kind: 'theme-reset'; label: string }
   | { kind: 'separator' }
   | { kind: 'tunnels-header'; label: string }
   /** Một rule: checkbox = đang chạy; bấm = bật/tắt. `detail` (lỗi) đưa vào nhãn để khay nói được vì sao đỏ. */
@@ -131,16 +139,22 @@ function tunnelItem(rule: TunnelRuleDto, st: TunnelStateDto | undefined): TrayMe
  *
  * Chưa ghim gì thì menu chính hiện các tunnel ĐANG CHẠY (thứ đáng tắt nhất) kèm một dòng gợi ý
  * ghim — cố ý KHÔNG để trống, vì khay trống trơn sau khi cập nhật trông như tính năng đã hỏng.
+ *
+ * `pluginThemeActive`: một theme plugin đang tô giao diện → thêm "Dùng theme mặc định" ngay dưới
+ * "Mở", kể cả khi vault khoá (theme hỏng che mất màn mở khoá cũng phải thoát được).
  */
 export function trayMenuModel(
   rules: readonly TunnelRuleDto[] | null,
   states: readonly TunnelStateDto[],
   lang: UiLanguage,
-  pinnedIds: readonly string[] = []
+  pinnedIds: readonly string[] = [],
+  pluginThemeActive = false
 ): TrayMenuItem[] {
   const s = trayStrings(lang)
   const byId = new Map(states.map((st) => [st.ruleId, st]))
-  const items: TrayMenuItem[] = [{ kind: 'open', label: s.open }, { kind: 'separator' }]
+  const items: TrayMenuItem[] = [{ kind: 'open', label: s.open }]
+  if (pluginThemeActive) items.push({ kind: 'theme-reset', label: s.defaultTheme })
+  items.push({ kind: 'separator' })
 
   if (rules === null) {
     items.push({ kind: 'unlock', label: s.unlock })

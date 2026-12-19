@@ -5,6 +5,25 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.15.0] — 2026-12-19
+
+### Added
+
+- **Themes from plugins.** A plugin can now bring themes that restyle the whole app: colors, fonts, textures, corner art and the terminal's colors. The layout and every feature stay the same.
+  - Pick one in **Settings → Appearance → Themes from plugins**, or click **Use this theme** on the plugin's card in Plugin Center. To go back, pick Dark, Light or Neon again.
+  - Before you allow a theme, **Allow plugin…** shows a red warning and the full text of its CSS. Theme CSS can change anything you see, including the buttons of the command approval dialog, so only allow themes from people you trust.
+  - If a theme makes the app hard to use, the tray icon has **Use the default theme**, and the Command Palette has **Theme: back to default**.
+  - A theme switches off by itself when its plugin is turned off, removed or locked, or when an update changes the theme's files. Settings says why, and the theme comes back once it is usable again (after an update, allow the plugin again first). If its CSS fails to load, you get a notification and the built-in theme.
+  - While a plugin theme is on, your own accent color and custom palette are kept but not applied.
+- **Buy or ask for a code from a locked plugin.** When a publisher adds a contact page to their source, a restricted plugin you have no code for shows its price and a **🛒 Buy** button (or **📩 Get a code** without a price). The button shows the exact link it will open, copies this computer's code for you, then opens the publisher's page or a new e-mail. **🔑 Enter code / add source** has the same button for each such source. Only `https` and `mailto` links are opened, and the link carries nothing but this computer's code and the plugin's id, name and version.
+
+### For plugin authors and publishers
+
+- **Themes:** `contributes.themes` in `manifest.json` (up to four, each with a CSS file, a preview image and an optional terminal palette), the `theme` permission and the `appearance` category. The SDK guide lists the hooks a theme can style: attributes on `<html>` for the current screen and open dialog, decoration layers behind and in front of the content, and the tool pictures. A theme loads only the files in its own folder, and the app re-checks them against what the user allowed.
+- **Publishing tool (`infra-publish.mjs`):** `contact --url <url> [--label <text>]` sets the contact page for a whole source (`{machine}`, `{plugin}`, `{name}` and `{version}` in the link are filled in when the buyer clicks). `price <plugin-id> "<text>" [--buy-url <url>]` sets a plugin's price and its own buy page, and `pack` takes `--price` and `--buy-url` too.
+
+---
+
 ## [0.14.0] — 2026-12-18
 
 ### Added

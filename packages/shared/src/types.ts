@@ -2520,6 +2520,11 @@ export interface InfraApi {
     /** User bấm "Vault đang khoá — bấm để mở khoá" trên menu khay. Trả về hàm unsubscribe. */
     onUnlockRequested(cb: () => void): () => void
     /**
+     * User bấm "Dùng theme mặc định" trên menu khay: lối thoát mà CSS của theme plugin không che
+     * được. Renderer bỏ theme plugin. Trả về hàm unsubscribe.
+     */
+    onThemeResetRequested(cb: () => void): () => void
+    /**
      * User vừa bấm Ctrl+R / F5. Phím đã bị chặn ở main; renderer hỏi lại rồi quyết định.
      *
      * Nạp lại đóng sạch mọi tab terminal đang mở — mất phiên SSH và lệnh đang chạy dở, không
@@ -3468,6 +3473,11 @@ export interface InfraApi {
     onPickHost(cb: (q: import('./pluginsV2').PluginV2PickHostQuestion) => void): () => void
     onNotify(cb: (n: import('./pluginsV2').PluginV2NotifyDto) => void): () => void
     onOpenChat(cb: (c: import('./pluginsV2').PluginV2OpenChatDto) => void): () => void
+    /**
+     * Đặt theme plugin đang dùng (`<pluginId>/<themeId>`, null = theme gốc). Main kiểm plugin còn bật,
+     * đã được cho quyền `theme`, chạy được trên máy này, rồi mới cho trang app nạp file của theme đó.
+     */
+    setTheme(ref: string | null): Promise<import('./pluginsV2').PluginV2ThemeApplyResult>
     /** Nguồn + danh mục đã lưu (không gọi mạng). */
     marketplace(): Promise<import('./pluginsV2').MarketplaceV2Dto>
     /** Tải lại danh mục của mọi nguồn. */
@@ -3485,5 +3495,9 @@ export interface InfraApi {
     githubSignOut(sourceId: string): Promise<import('./pluginsV2').MarketplaceV2Dto>
     /** Mở trang nhập mã thiết bị của GitHub trong trình duyệt. */
     githubOpen(): void
+    /** URL trang mua / xin mã sẽ mở (đã thay mã máy). `pluginId` null = liên hệ chung của nguồn. */
+    contactPreview(sourceId: string, pluginId: string | null): Promise<import('./pluginsV2').PluginV2ContactPreview>
+    /** Chép mã máy vào clipboard rồi mở trang mua / xin mã — main dựng URL, renderer không gửi URL. */
+    openContact(sourceId: string, pluginId: string | null): Promise<import('./pluginsV2').PluginV2ContactOpenResult>
   }
 }

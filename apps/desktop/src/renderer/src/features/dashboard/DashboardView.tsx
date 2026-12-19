@@ -474,7 +474,7 @@ export function DashboardView({ active }: { active: boolean }) {
                   title={t('ws.open')}
                   onClick={() => openWorkspace(ws.id)}
                 >
-                  {workspacesArt && <img src={workspacesArt} alt="" className="ui-neon-only ui-dash-art size-10 shrink-0" draggable={false} />}
+                  {workspacesArt && <img src={workspacesArt} alt="" data-tool-art="workspaces" className="ui-neon-only ui-dash-art size-10 shrink-0" draggable={false} />}
                   <span className="ui-classic-only border-edge bg-input text-muted flex size-9 shrink-0 items-center justify-center rounded">
                     <NavGlyph id="workspaces" size={18} />
                   </span>

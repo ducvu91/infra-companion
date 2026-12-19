@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { PLUGIN_V2_CATEGORIES, type PluginV2ActivityDto, type PluginV2ActivityKind, type PluginV2Category, type PluginV2Dto } from '@infra/shared'
+import {
+  PLUGIN_V2_CATEGORIES,
+  pluginThemeProblem,
+  themeDisplayName,
+  themeRef,
+  type PluginV2ActivityDto,
+  type PluginV2ActivityKind,
+  type PluginV2Category,
+  type PluginV2Dto
+} from '@infra/shared'
 import { useT, type I18nKey } from '../../i18n'
 import { usePluginStore } from '../../stores/plugins'
 import { pluginRunnable, pluginText, usePluginsV2Store } from '../../stores/pluginsV2'
@@ -8,10 +17,11 @@ import { useTabsStore } from '../../stores/tabs'
 import { Switch } from '../SettingsParts'
 import { Button, ConfirmModal } from '../ui'
 import { MarketTab, PluginRow } from './LegacyPlugins'
-import { CodeDialogHost, GithubDialogHost, MarketplaceV2Section, UpdatesV2Tab } from './MarketplaceV2'
+import { BuyDialogHost, CodeDialogHost, GithubDialogHost, MarketplaceV2Section, UpdatesV2Tab } from './MarketplaceV2'
 import { PERMISSION_META } from './PluginDialogs'
 import { PluginIcon } from './PluginIcon'
 import { PluginSdkTab } from './PluginSdkTab'
+import { themeProblemKey } from './PluginThemeHost'
 import { useAgo } from './useAgo'
 import { usePluginMarketStore } from '../../stores/pluginMarket'
 
@@ -23,7 +33,8 @@ const CATEGORY_KEY: Record<PluginV2Category, I18nKey> = {
   tools: 'pv2.cat.tools',
   utilities: 'pv2.cat.utilities',
   system: 'pv2.cat.system',
-  other: 'pv2.cat.other'
+  other: 'pv2.cat.other',
+  appearance: 'pv2.cat.appearance'
 }
 
 const ACTIVITY_META: Record<PluginV2ActivityKind, { glyph: string; key: I18nKey }> = {
@@ -125,6 +136,8 @@ export function PluginCenter() {
       <RemoveConfirmHost />
       <CodeDialogHost />
       <GithubDialogHost />
+      {/* Sau hộp 🔑: mở từ trong hộp đó thì nằm đè lên nó */}
+      <BuyDialogHost />
     </div>
   )
 }
@@ -237,6 +250,7 @@ function PluginCard({ plugin: p }: { plugin: PluginV2Dto }) {
   const [menu, setMenu] = useState(false)
   const runnable = pluginRunnable(p)
   const store = usePluginsV2Store.getState
+  const pluginTheme = useSettingsStore((s) => s.pluginTheme)
 
   return (
     <div className="ui-card border-edge bg-panel relative flex flex-col gap-2 rounded-xl border p-3">
@@ -341,6 +355,34 @@ function PluginCard({ plugin: p }: { plugin: PluginV2Dto }) {
         <button type="button" onClick={() => void store().openConsent(p.id)} className="border-warning/40 bg-warning/10 text-warning rounded-md border px-2 py-1 text-left text-[11px]">
           ⚠ {t('pv2.card.reviewChanged')}
         </button>
+      )}
+
+      {p.themes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {p.themes.map((th) => {
+            const ref = themeRef(p.id, th.id)
+            const name = themeDisplayName(th, lang)
+            if (pluginTheme === ref) {
+              return (
+                <span key={th.id} className="bg-accent/15 text-accent rounded px-2 py-0.5 text-[11px]">
+                  ✓ {t('pv2.card.themeInUse', { name })}
+                </span>
+              )
+            }
+            const problem = pluginThemeProblem([p], ref)
+            return (
+              <Button
+                key={th.id}
+                className="!px-2 !py-0.5 !text-[11px]"
+                disabled={problem !== null}
+                title={problem ? t(themeProblemKey(problem)) : name}
+                onClick={() => useSettingsStore.getState().setPluginTheme(ref)}
+              >
+                🎨 {p.themes.length > 1 ? t('pv2.card.useThemeNamed', { name }) : t('pv2.card.useTheme')}
+              </Button>
+            )
+          })}
+        </div>
       )}
 
       <div className="border-edge mt-auto flex items-center gap-2 border-t pt-2">

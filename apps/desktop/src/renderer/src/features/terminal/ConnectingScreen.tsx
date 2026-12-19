@@ -75,7 +75,7 @@ export function ConnectingScreen({
         ))}
       </svg>
 
-      <img src={artServer} alt="" draggable={false} className="ui-neon-only ui-connect-art pointer-events-none w-64 max-w-[60%] select-none" />
+      <img src={artServer} alt="" data-tool-art="connect-server" draggable={false} className="ui-neon-only ui-connect-art pointer-events-none w-64 max-w-[60%] select-none" />
       <span className="ui-classic-only ui-connect-art border-accent/40 bg-accent/10 text-accent mb-1 flex size-16 items-center justify-center rounded-full border">
         <NavGlyph id="hosts" size={30} />
       </span>
@@ -118,7 +118,7 @@ export function ConnectingScreen({
         <ConnectAction id="cancel" label={t('common.cancel')} title={t('terminal.connectCancelTip')} on={false} onClick={onCancel} />
       </div>
 
-      <img src={artMascot} alt="" draggable={false} className="ui-neon-only ui-connect-mascot pointer-events-none absolute right-0 bottom-0 w-56 select-none" />
+      <img src={artMascot} alt="" data-tool-art="connect-mascot" draggable={false} className="ui-neon-only ui-connect-mascot pointer-events-none absolute right-0 bottom-0 w-56 select-none" />
     </div>
   )
 }

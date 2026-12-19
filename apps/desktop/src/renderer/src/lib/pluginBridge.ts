@@ -250,7 +250,8 @@ export function startPluginBridge(): () => void {
       broadcast('theme.changed', snapshot)
     }, 50)
   })
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] })
+  // Theme plugin của app bật / tắt: màu `--c-*` đổi theo CSS của nó, plugin nhận bộ màu mới như mọi lần đổi theme
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-theme-plugin', 'style', 'class'] })
 
   let lastLang = useSettingsStore.getState().language
   const offLang = useSettingsStore.subscribe((s) => {

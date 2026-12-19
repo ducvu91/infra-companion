@@ -36,6 +36,15 @@ export const SCRIPT_EXTENSIONS = ['.sh', '.awk'] as const
 
 export const ICON_EXTENSIONS = ['.svg', '.png', '.webp'] as const
 
+/** Ảnh xem trước của một theme plugin (`contributes.themes[].preview`). */
+export const THEME_PREVIEW_EXTENSIONS = ['.png', '.webp', '.jpg', '.jpeg', '.svg'] as const
+
+/**
+ * File cửa sổ app (trang chính, KHÔNG phải iframe plugin) được nạp cho theme đang dùng: CSS, font,
+ * ảnh. Không có `.js`/`.html`: theme không chạy script trong trang app.
+ */
+export const THEME_ASSET_EXTENSIONS = ['.css', '.woff2', '.svg', '.png', '.webp', '.jpg', '.jpeg'] as const
+
 function extOf(path: string): string {
   const slash = path.lastIndexOf('/')
   const dot = path.lastIndexOf('.')
@@ -72,6 +81,26 @@ export function isServedAsset(path: string): boolean {
   return assetMime(path) !== null
 }
 
+/** Đuôi file (chữ thường, kèm dấu chấm), '' nếu không có. */
+export function assetExtension(path: string): string {
+  return extOf(path)
+}
+
+/**
+ * `pathname` của URL `infra-plugin://<id>/…` → đường dẫn tương đối trong gói (đã giải mã và chuẩn
+ * hoá), `index.html` khi rỗng. null = không an toàn. Dùng chung cho phục vụ file và rào ở session.
+ */
+export function pluginAssetPathOf(pathname: string): string | null {
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(pathname)
+  } catch {
+    return null
+  }
+  const stripped = decoded.replace(/^\/+/, '')
+  return normalizeAssetPath(stripped === '' ? 'index.html' : stripped)
+}
+
 /**
  * URL `infra-plugin://<id>/<pathname>` → file trên đĩa. Trả null nếu id sai, đường dẫn không an
  * toàn, file không được phục vụ, hoặc kết quả thoát khỏi thư mục plugin (phòng thủ thêm sau regex).
@@ -82,14 +111,7 @@ export function resolvePluginAsset(
   pathname: string
 ): { file: string; mime: string; path: string } | null {
   if (!PLUGIN_ID_RE.test(pluginId) || pluginId.length > 64) return null
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(pathname)
-  } catch {
-    return null
-  }
-  const stripped = decoded.replace(/^\/+/, '')
-  const rel = normalizeAssetPath(stripped === '' ? 'index.html' : stripped)
+  const rel = pluginAssetPathOf(pathname)
   if (!rel) return null
   const mime = assetMime(rel)
   if (!mime) return null
@@ -125,7 +147,12 @@ export function pluginDocumentCsp(pluginId: string): string {
   ].join('; ')
 }
 
-/** Header kèm mọi file plugin. CSP chỉ gắn cho HTML (file khác không cần, và CSP không áp lên chúng). */
+/**
+ * Header kèm mọi file plugin. CSP chỉ gắn cho HTML (file khác không cần, và CSP không áp lên chúng).
+ * Font có `Access-Control-Allow-Origin: *`: trình duyệt tải font ở chế độ CORS, và người dùng font
+ * (trang app với theme, iframe sandbox origin rỗng) luôn khác origin với `infra-plugin://<id>`. Chỉ
+ * font, để không file nào khác đọc được qua CORS; frame nào lấy được file nào là việc của rào ở main.
+ */
 export function pluginResponseHeaders(pluginId: string, mime: string): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': mime,
@@ -133,5 +160,6 @@ export function pluginResponseHeaders(pluginId: string, mime: string): Record<st
     'Cache-Control': 'no-store'
   }
   if (mime.startsWith('text/html')) headers['Content-Security-Policy'] = pluginDocumentCsp(pluginId)
+  if (mime.startsWith('font/')) headers['Access-Control-Allow-Origin'] = '*'
   return headers
 }

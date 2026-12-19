@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useT, type I18nKey } from '../i18n'
+import { usePluginThemeStore } from '../stores/pluginTheme'
 import { CUSTOM_PALETTE_VARS, useSettingsStore, type PaletteVar } from '../stores/settings'
 import { useToastsStore } from '../stores/toasts'
 import { Button } from './ui'
@@ -34,6 +35,7 @@ export function CustomPaletteSection() {
   const exportThemeJson = useSettingsStore((s) => s.exportThemeJson)
   const importThemeJson = useSettingsStore((s) => s.importThemeJson)
   const push = useToastsStore((s) => s.push)
+  const pluginThemeActive = usePluginThemeStore((s) => s.active !== null)
   const [ioOpen, setIoOpen] = useState(false)
   const [ioText, setIoText] = useState('')
 
@@ -54,6 +56,7 @@ export function CustomPaletteSection() {
       </summary>
       <div className="px-4 pb-4">
         <p className="text-subtle mb-2 text-[10px] leading-relaxed">{t('settings.customPaletteHint')}</p>
+        {pluginThemeActive && <p className="text-warning mb-2 text-[11px] leading-relaxed">{t('theme.plugin.paletteNote')}</p>}
 
         <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
           {CUSTOM_PALETTE_VARS.map((v) => {

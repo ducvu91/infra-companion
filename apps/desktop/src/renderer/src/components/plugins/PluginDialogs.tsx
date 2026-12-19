@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react'
-import { PROMPT_ANSWER_TIMEOUT_MS, type HostDto, type PluginV2Permission } from '@infra/shared'
+import { PROMPT_ANSWER_TIMEOUT_MS, type HostDto, type PluginV2Permission, type PluginV2ThemeBase } from '@infra/shared'
 import { useT, type I18nKey } from '../../i18n'
 import { useDataStore } from '../../stores/data'
 import { usePluginsV2Store } from '../../stores/pluginsV2'
@@ -12,11 +12,19 @@ export const PERMISSION_META: Record<PluginV2Permission, { icon: string; label: 
   'hosts.exec': { icon: '🖥️', label: 'pv2.perm.hostsExec', desc: 'pv2.permDesc.hostsExec' },
   ai: { icon: '✨', label: 'pv2.perm.ai', desc: 'pv2.permDesc.ai' },
   'terminal.read': { icon: '👁️', label: 'pv2.perm.terminalRead', desc: 'pv2.permDesc.terminalRead' },
-  'terminal.insert': { icon: '⌨️', label: 'pv2.perm.terminalInsert', desc: 'pv2.permDesc.terminalInsert' }
+  'terminal.insert': { icon: '⌨️', label: 'pv2.perm.terminalInsert', desc: 'pv2.permDesc.terminalInsert' },
+  theme: { icon: '🎨', label: 'pv2.perm.theme', desc: 'pv2.permDesc.theme' }
+}
+
+const THEME_BASE_KEY: Record<PluginV2ThemeBase, I18nKey> = {
+  dark: 'settings.themeDark',
+  light: 'settings.themeLight',
+  neon: 'settings.themeNeon'
 }
 
 /**
- * Hộp "Cho phép plugin…": quyền + NỘI DUNG từng script, đọc được trước khi bấm. Bấm "Cho phép" gửi
+ * Hộp "Cho phép plugin…": quyền + NỘI DUNG từng script và TOÀN BỘ CSS của từng theme, đọc được trước
+ * khi bấm. Bấm "Cho phép" gửi
  * kèm dấu (`token`) của đúng thứ đang hiện; gói trên đĩa đổi trong lúc hộp mở thì main từ chối và
  * hộp hiện lại bản mới.
  */
@@ -27,7 +35,9 @@ export function PluginConsentDialog() {
   if (!request) return null
   const close = (): void => usePluginsV2Store.getState().closeConsent()
   // Lần đầu thì mọi thứ đều "mới" — nhãn Mới / Đã đổi chỉ có nghĩa khi duyệt lại một bản cập nhật
-  const isUpdate = !request.firstTime && (request.newPermissions.length > 0 || request.scripts.some((s) => s.added || s.changed))
+  const isUpdate =
+    !request.firstTime &&
+    (request.newPermissions.length > 0 || request.scripts.some((s) => s.added || s.changed) || request.themes.some((th) => th.added || th.changed))
   const fresh = new Set(request.newPermissions)
 
   return (
@@ -92,6 +102,40 @@ export function PluginConsentDialog() {
                     <span className="text-subtle w-full text-[11px]">{script.description}</span>
                   </div>
                   <pre className="bg-input text-content max-h-56 overflow-auto px-3 py-2 font-mono text-[11px] leading-relaxed whitespace-pre">{script.source}</pre>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {request.themes.length > 0 && (
+          <section>
+            <h3 className="text-muted mb-1 text-xs font-semibold tracking-wide uppercase">{t('pv2.consent.themes', { n: request.themes.length })}</h3>
+            {/* CSS tự do: theme đổi được mọi thứ người dùng nhìn thấy, kể cả hộp duyệt lệnh. Nói thẳng trước khi cho phép. */}
+            <div data-consent-theme-warning className="border-danger/50 bg-danger/10 text-danger mb-2 rounded-md border px-3 py-2 text-xs">
+              <div className="font-semibold">{t('pv2.consent.themeWarningTitle')}</div>
+              <div className="mt-0.5">{t('pv2.consent.themeWarning')}</div>
+            </div>
+            <div className="space-y-2">
+              {request.themes.map((theme) => (
+                <div key={theme.id} className="border-edge rounded-md border">
+                  <div className="border-edge bg-panel flex flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs">
+                    <span className="font-medium">{theme.name}</span>
+                    <span className="text-subtle">{t('pv2.consent.themeBase', { base: t(THEME_BASE_KEY[theme.base]) })}</span>
+                    {isUpdate && theme.added && <span className="bg-warning/20 text-warning rounded px-1.5 text-[10px]">{t('pv2.consent.new')}</span>}
+                    {isUpdate && theme.changed && <span className="bg-warning/20 text-warning rounded px-1.5 text-[10px]">{t('pv2.consent.changed')}</span>}
+                  </div>
+                  {theme.css.map((file) => (
+                    <div key={file.path} className="border-edge border-b last:border-b-0">
+                      <div className="text-subtle px-3 pt-1.5 font-mono text-[11px]">{file.path}</div>
+                      <pre className="bg-input text-content max-h-56 overflow-auto px-3 py-2 font-mono text-[11px] leading-relaxed whitespace-pre">{file.source}</pre>
+                    </div>
+                  ))}
+                  {theme.assets.length > 0 && (
+                    <div className="text-subtle px-3 py-1.5 text-[11px]">
+                      {t('pv2.consent.themeAssets', { n: theme.assets.length })} <span className="font-mono">{theme.assets.join(', ')}</span>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

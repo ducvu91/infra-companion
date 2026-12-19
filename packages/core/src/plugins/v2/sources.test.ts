@@ -50,12 +50,14 @@ function entry(over: Partial<CatalogPluginEntry> = {}): CatalogPluginEntry {
     package: { url: 'https://example.com/p.ipkg', sha256: 'a'.repeat(64), size: 1000 },
     ck: null,
     keys: {},
+    price: null,
+    buyUrl: null,
     ...over
   }
 }
 
 function catalog(plugins: CatalogPluginEntry[], over: Partial<CatalogV1> = {}): CatalogV1 {
-  return { name: 'Example Publisher', key: KEY, sequence: 4, issuedAt: '', github: null, revoked: [], plugins, dropped: [], ...over }
+  return { name: 'Example Publisher', key: KEY, sequence: 4, issuedAt: '', github: null, contact: null, revoked: [], plugins, dropped: [], ...over }
 }
 
 function lic(over: Partial<LicenseV1> = {}): LicenseV1 {
@@ -277,6 +279,26 @@ describe('buildMarketplace', () => {
       githubSignedIn: { [SRC]: false }
     })
     expect(m[1]!.github).toEqual({ repo: 'example/plugins', login: null, status: 'signed-out' })
+  })
+
+  test('giá + nút liên hệ: buyUrl của plugin hoặc contact của nguồn; URL không đi vào DTO', () => {
+    const contact = { url: 'https://example.com/buy?m={machine}', label: 'Trang mua' }
+    const plugins = [entry({ price: '199.000đ / năm' }), entry({ id: 'solo', buyUrl: 'mailto:user@example.com' }), entry({ id: 'hello', access: 'public', ck: 'x' })]
+    const withContact = run({ catalogs: { [SRC]: catalog(plugins, { contact }) } })[1]!
+    expect(withContact.contact).toEqual({ label: 'Trang mua' })
+    expect(withContact.plugins.map((p) => [p.id, p.price, p.hasContact])).toEqual([
+      ['log-tool', '199.000đ / năm', true],
+      ['solo', null, true],
+      ['hello', null, true]
+    ])
+    expect(JSON.stringify(withContact)).not.toContain('example.com/buy')
+    const without = run({ catalogs: { [SRC]: catalog(plugins) } })[1]!
+    expect(without.contact).toBeNull()
+    expect(without.plugins.map((p) => [p.id, p.hasContact])).toEqual([
+      ['log-tool', false],
+      ['solo', true],
+      ['hello', false]
+    ])
   })
 
   test('availableUpdate: chỉ khi danh mục của đúng nguồn có bản mới hơn', () => {

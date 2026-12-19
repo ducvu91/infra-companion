@@ -47,6 +47,8 @@ export function NeonPromo() {
   const t = useT()
   const theme = useSettingsStore((s) => s.theme)
   const setTheme = useSettingsStore((s) => s.setTheme)
+  // Người dùng đã chọn một theme plugin: đừng mời đổi sang Neon (bấm thử là bỏ theme của họ)
+  const pluginThemeOn = useSettingsStore((s) => s.pluginTheme !== null)
   const [state, setState] = useState<PromoState>(readPromo)
   const [open, setOpen] = useState(false)
   /** Theme trước khi bấm Dùng thử — khác null nghĩa là hộp đang ở bước "Giữ / Quay lại". */
@@ -79,7 +81,7 @@ export function NeonPromo() {
   }, [open])
 
   const deciding = open && prev !== null
-  if (!deciding && (theme === 'neon' || state === 'tried' || state === 'dismissed')) return null
+  if (!deciding && (theme === 'neon' || pluginThemeOn || state === 'tried' || state === 'dismissed')) return null
 
   const toggle = (): void => {
     if (open) return close()
@@ -124,7 +126,7 @@ export function NeonPromo() {
           className="ui-neon-promo-pop bg-elevated absolute top-8 right-1 z-50 w-80 overflow-hidden rounded-xl border shadow-2xl"
         >
           <div className="relative">
-            <img src={artFeaturesBanner} alt="" draggable={false} className="block h-[90px] w-full object-cover" />
+            <img src={artFeaturesBanner} alt="" data-tool-art="features-banner" draggable={false} className="block h-[90px] w-full object-cover" />
             <div className="from-elevated absolute inset-x-0 bottom-0 h-8 bg-linear-to-t to-transparent" />
             <span className="absolute top-2 left-2 rounded-full bg-[#22d3ee] px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#062a33] uppercase">
               {t('neonPromo.badge')}

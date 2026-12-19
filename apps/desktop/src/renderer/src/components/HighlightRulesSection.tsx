@@ -14,7 +14,7 @@ import {
   type PatternProblem
 } from '@infra/shared'
 import { useT, type I18nKey } from '../i18n'
-import { useSettingsStore } from '../stores/settings'
+import { useEffectiveTheme } from '../stores/pluginTheme'
 import { newRuleId, useTermHighlightStore } from '../stores/termHighlight'
 import { MonGlyph } from './MonitorGlyphs'
 import { RadioDot, SettingsCard, Switch, choiceCls } from './SettingsParts'
@@ -69,7 +69,7 @@ const SAMPLE_LOG = [
 
 export function HighlightRulesSection() {
   const t = useT()
-  const theme = useSettingsStore((s) => (s.theme === 'light' ? 'light' : 'dark'))
+  const theme = useEffectiveTheme() === 'light' ? 'light' : 'dark'
   const enabled = useTermHighlightStore((s) => s.enabled)
   const rules = useTermHighlightStore((s) => s.rules)
   const compiled = useTermHighlightStore((s) => s.compiled)

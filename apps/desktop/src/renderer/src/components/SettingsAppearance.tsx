@@ -1,6 +1,11 @@
+import { useMemo } from 'react'
+import { parseThemeRef, pluginThemeProblem, themeDisplayName, usablePluginThemes, type PluginV2Dto, type PluginV2ThemeDto } from '@infra/shared'
 import { useT } from '../i18n'
+import { usePluginThemeStore } from '../stores/pluginTheme'
+import { usePluginsV2Store } from '../stores/pluginsV2'
 import { useSettingsStore, type Language, type LayoutTheme, type StartupPage, type ThemeMode } from '../stores/settings'
 import { CustomPaletteSection } from './CustomPaletteSection'
+import { resetToBuiltInTheme, themeProblemKey } from './plugins/PluginThemeHost'
 import { LayoutPreview } from './LayoutPreview'
 import { MonGlyph } from './MonitorGlyphs'
 import { RadioDot, SettingsCard, choiceCls } from './SettingsParts'
@@ -36,10 +41,90 @@ function ThemeThumb({ mode }: { readonly mode: ThemeMode }) {
   )
 }
 
+/** Mặc định đặt NGOÀI selector: `?? []` trong selector là mảng mới mỗi lần → zustand lặp vô hạn. */
+const NO_PLUGINS: readonly PluginV2Dto[] = []
+
+/** Ảnh xem trước của theme plugin (file trong gói), không có thì vẽ theo theme gốc. */
+function PluginThemeThumb({ plugin, theme, usable }: { readonly plugin: PluginV2Dto; readonly theme: PluginV2ThemeDto; readonly usable: boolean }) {
+  // Main chỉ phục vụ ảnh xem trước khi theme dùng được; chưa dùng được thì vẽ theo theme gốc
+  if (!theme.preview || !usable) return <ThemeThumb mode={theme.base} />
+  const src = `infra-plugin://${plugin.id}/${theme.preview.split('/').map(encodeURIComponent).join('/')}`
+  return <img src={src} alt="" draggable={false} className="border-edge-strong h-12 w-full rounded-lg border object-cover" />
+}
+
+/**
+ * Theme do plugin góp (docs/PLUGIN-V2.md, mục "Theme"): một thẻ cho mỗi theme dùng được, cộng theme
+ * đang chọn mà chưa dùng được (kèm lý do, và lối về theme có sẵn).
+ */
+function PluginThemeChoices() {
+  const t = useT()
+  const lang = useSettingsStore((s) => s.language)
+  const selected = useSettingsStore((s) => s.pluginTheme)
+  const plugins = usePluginsV2Store((s) => s.overview?.plugins) ?? NO_PLUGINS
+  const problem = usePluginThemeStore((s) => s.problem)
+  const usable = useMemo(() => usablePluginThemes(plugins), [plugins])
+
+  const parsed = selected ? parseThemeRef(selected) : null
+  const selPlugin = parsed ? plugins.find((p) => p.id === parsed.pluginId) : undefined
+  const selTheme = selPlugin?.themes.find((th) => th.id === parsed?.themeId)
+  // Theme đang chọn không nằm trong danh sách dùng được: vẫn hiện thẻ của nó để người dùng biết vì sao
+  const selectedReason = selected ? (problem ?? pluginThemeProblem(plugins, selected)) : null
+  const extra = selected && selPlugin && selTheme && !usable.some((u) => u.ref === selected) ? [{ plugin: selPlugin, theme: selTheme, ref: selected }] : []
+  const cards = [...usable, ...extra]
+  if (cards.length === 0 && !selected) return null
+
+  return (
+    <div className="mt-3">
+      <div className="text-muted mb-1.5 text-[11px] font-semibold tracking-wide uppercase">{t('theme.plugin.heading')}</div>
+      {selected && selectedReason && (
+        <div className="border-warning/40 bg-warning/10 text-content mb-2 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px]">
+          <span className="min-w-0 flex-1">
+            {t('theme.plugin.unusable', { name: selTheme ? themeDisplayName(selTheme, lang) : selected, reason: t(themeProblemKey(selectedReason)) })}
+          </span>
+          <button type="button" onClick={resetToBuiltInTheme} className="text-accent shrink-0 hover:underline">
+            {t('theme.plugin.useBuiltIn')}
+          </button>
+        </div>
+      )}
+      {cards.length > 0 && (
+        <div className="grid grid-cols-3 gap-2">
+          {cards.map(({ plugin, theme, ref }) => {
+            const on = selected === ref
+            const ok = usable.some((u) => u.ref === ref)
+            const source = plugin.origin?.sourceName ? t('theme.plugin.source', { source: plugin.origin.sourceName }) : t('theme.plugin.sourceLocal')
+            return (
+              <button
+                key={ref}
+                type="button"
+                data-plugin-theme-card={ref}
+                onClick={() => useSettingsStore.getState().setPluginTheme(ref)}
+                aria-pressed={on}
+                title={`${plugin.name} · ${source}`}
+                className={`flex flex-col gap-1.5 rounded-xl border p-2 text-left transition-colors ${choiceCls(on)} ${ok ? '' : 'opacity-70'}`}
+              >
+                <PluginThemeThumb plugin={plugin} theme={theme} usable={ok} />
+                <span className="flex items-center justify-between gap-1 px-0.5">
+                  <span className="text-content truncate text-xs font-medium">{themeDisplayName(theme, lang)}</span>
+                  <RadioDot on={on} />
+                </span>
+                <span className="text-subtle truncate px-0.5 text-[10px]">
+                  🧩 {plugin.name} · {source}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function SettingsAppearance() {
   const t = useT()
   const { theme, layout, language, accentColor, startupPage, setTheme, setLayout, setLanguage, setAccentColor, setStartupPage } =
     useSettingsStore()
+  const pluginTheme = useSettingsStore((s) => s.pluginTheme)
+  const pluginThemeActive = usePluginThemeStore((s) => s.active !== null)
 
   const layoutOptions: Array<{ value: LayoutTheme; label: string; desc: string }> = [
     { value: 'infra', label: t('settings.layoutInfra'), desc: t('settings.layoutInfraDesc') },
@@ -103,7 +188,8 @@ export function SettingsAppearance() {
         <SettingsCard glyph="palette" title={t('settings.theme')} sub={t('settings.themeSub')}>
           <div className="grid grid-cols-3 gap-2">
             {themeOptions.map((opt) => {
-              const on = theme === opt.value
+              // Đang chọn theme plugin thì không ô có sẵn nào sáng; bấm một ô là thôi dùng theme plugin
+              const on = pluginTheme === null && theme === opt.value
               return (
                 <button
                   key={opt.value}
@@ -121,6 +207,7 @@ export function SettingsAppearance() {
               )
             })}
           </div>
+          <PluginThemeChoices />
         </SettingsCard>
 
         <SettingsCard glyph="globe" title={t('settings.language')} sub={t('settings.languageSub')}>
@@ -203,6 +290,8 @@ export function SettingsAppearance() {
               {accentColor ?? t('settings.accentDefault')}
             </span>
           </div>
+          {/* Màu nhấn là style inline trên <html>, thắng cả CSS của theme plugin → tạm gỡ khi theme plugin tô giao diện */}
+          {pluginThemeActive && <p className="text-warning mt-2 text-[11px] leading-relaxed">{t('theme.plugin.accentNote')}</p>}
           <div className="mt-3 flex flex-wrap gap-1.5">
             {ACCENT_PRESETS.map((hex) => {
               const on = accentNow === hex

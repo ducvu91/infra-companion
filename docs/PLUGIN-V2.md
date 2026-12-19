@@ -13,7 +13,8 @@
 - Plugin v1 (worker_thread, Node đầy đủ) **vẫn chạy**, gắn nhãn "Không cô lập". Marketplace chỉ nhận v2.
 
 Không làm ở v2: lệnh ghi lên server (ngoài đường duyệt từng lệnh như MCP), truy cập mạng tuỳ ý,
-chèn giao diện vào chỗ khác ngoài tab của plugin.
+chèn giao diện vào chỗ khác ngoài tab của plugin. Ngoại lệ duy nhất là **theme** (CSS cho chính giao
+diện app, người dùng tự chọn dùng): xem mục "Theme cho giao diện app".
 
 ## Kiến trúc
 
@@ -183,7 +184,7 @@ Hệ quả của các rào trên, đã ghi vào [`packages/plugin-sdk/README.md`
 |---|---|
 | `apiVersion` | Bắt buộc là `2`. Thiếu thì là plugin v1. |
 | `id` | kebab-case, ≤ 64 ký tự, trùng tên thư mục. |
-| `category` | `monitoring` / `tools` / `utilities` / `system` / `other` (chip lọc trên Plugin Center). Mặc định `other`. Registry gặp danh mục lạ (của app mới hơn) thì coi là `other` thay vì bỏ entry. |
+| `category` | `monitoring` / `tools` / `utilities` / `system` / `appearance` / `other` (chip lọc trên Plugin Center). Mặc định `other`. Registry gặp danh mục lạ (của app mới hơn) thì coi là `other` thay vì bỏ entry. |
 | `tags` | Tuỳ chọn, ≤ 5 nhãn, mỗi nhãn 1–24 ký tự, không `<` `>`. Trùng (không phân biệt hoa thường) thì bỏ. |
 | `icon` | File `.svg/.png/.webp` trong gói, hoặc một emoji. |
 | `engines.infra` | `>=X.Y.Z` hoặc `X.Y.Z`. App cũ hơn thì **không nạp** (khác v1: v1 chỉ hiển thị). |
@@ -191,6 +192,7 @@ Hệ quả của các rào trên, đã ghi vào [`packages/plugin-sdk/README.md`
 | `contributes.tabs` | ≤ 8 tab. `titles` tuỳ chọn cho `vi` / `en` / `ja`. |
 | `contributes.commands` | Id phải bắt đầu bằng `<id plugin>.`. Cần có tab hoặc `background` để nhận lệnh. |
 | `contributes.scripts` | Cần quyền `hosts.exec`. `interpreter` là `sh` hoặc `awk`. `description` hiện lúc cài. |
+| `contributes.themes` | 1–4 theme, cần quyền `theme` (và ngược lại: có quyền `theme` thì phải có theme). Plugin chỉ có theme, không tab, không trang nền là hợp lệ. Xem mục "Theme cho giao diện app". |
 
 ## Quyền
 
@@ -201,9 +203,11 @@ Hệ quả của các rào trên, đã ghi vào [`packages/plugin-sdk/README.md`
 | `ai` | Gọi AI người dùng đã cấu hình (che dữ liệu ở main như mọi chỗ khác); mở chat AI kèm ngữ cảnh | Lúc cài, có ghi chú tốn tiền |
 | `terminal.read` | Đọc output terminal | Lúc cài, cảnh báo đỏ: output có thể chứa bí mật |
 | `terminal.insert` | Chèn chữ vào dòng lệnh **không kèm Enter**: người dùng tự đọc rồi mới bấm | Lúc cài |
+| `theme` | Góp theme cho chính giao diện app. CSS chỉ áp khi người dùng **chọn** theme đó | Lúc cài, cảnh báo đỏ + toàn bộ CSS hiện nguyên văn |
 
-- **Cài là đồng ý toàn bộ quyền đã khai** (như extension trình duyệt). Bản cập nhật thêm quyền
-  hoặc **đổi nội dung script** thì plugin tạm tắt tới khi người dùng duyệt lại (`consentStatus`).
+- **Cài là đồng ý toàn bộ quyền đã khai** (như extension trình duyệt). Bản cập nhật thêm quyền,
+  **đổi nội dung script** hoặc **đổi file của theme** thì plugin tạm tắt tới khi người dùng duyệt lại
+  (`consentStatus`).
 - **Host**: plugin chỉ thấy host người dùng đã chọn cho nó, không bao giờ thấy địa chỉ, user hay key.
 - **Lệnh tự do** (`hosts.exec`) đi qua `classifyMcpCommand`: `auto` chạy luôn, `approval` hiện hộp
   duyệt nêu tên plugin, `blocked` từ chối (`decideHostExec`).
@@ -266,6 +270,112 @@ Không có trang nền thì app mở (hoặc đưa lên trước) tab đầu ti�
 lệnh gửi lúc frame chưa qua kiểm được giữ lại (8 lệnh gần nhất mỗi plugin) và chỉ giao cho đúng
 frame đích.
 
+## Theme cho giao diện app
+
+Plugin có quyền `theme` góp tối đa 4 theme cho **chính giao diện app** (không phải chỉ tab của nó).
+Theme chỉ áp khi người dùng **chọn** nó (Cài đặt → Giao diện, hoặc nút "Dùng theme này" trên thẻ
+plugin); cài plugin không đổi giao diện.
+
+```json
+{
+  "permissions": ["theme"],
+  "category": "appearance",
+  "contributes": {
+    "themes": [
+      {
+        "id": "paper",
+        "name": "Paper",
+        "names": { "vi": "Giấy", "ja": "和紙" },
+        "base": "light",
+        "style": "theme/paper.css",
+        "preview": "theme/preview.png",
+        "terminal": { "background": "#f7f0e1", "foreground": "#2b2622", "red": "#b8322a" }
+      }
+    ]
+  }
+}
+```
+
+| Trường | Ghi chú |
+|---|---|
+| `id` | kebab-case, ≤ 40 ký tự, không trùng trong plugin. Cài đặt lưu `"<id plugin>/<id theme>"`. |
+| `name` / `names` | ≤ 40 ký tự; `names` tuỳ chọn cho `vi` / `en` / `ja`. |
+| `base` | `dark` / `light` / `neon`: theme có sẵn làm nền. App đặt `data-theme` theo giá trị này, nên mọi màn mà CSS của theme không phủ vẫn đúng một bộ màu có sẵn. |
+| `style` | File `.css` trong gói, ≤ 512 KiB. |
+| `preview` | Tuỳ chọn, `.png/.webp/.jpg/.svg`, hiện trên thẻ theme trong Cài đặt. |
+| `terminal` | Tuỳ chọn, palette xterm. Khoá: `background`, `foreground`, `cursor`, `cursorAccent`, `selectionBackground`, 8 màu thường và 8 màu `bright*`. Chỉ hex `#rgb` / `#rrggbb` / `#rrggbbaa`. Khoá nào thiếu thì lấy từ theme gốc (`mergeTerminalPalette`). |
+
+**Phạm vi file của một theme** (`isThemeAssetAllowed`): chính file style, ảnh preview, và mọi file
+`.css` / `.woff2` / `.svg` / `.png` / `.webp` / `.jpg` nằm trong **thư mục của file style** (kể cả thư
+mục con). Tối đa 64 file, 16 MiB. Nên để theme trong thư mục riêng (`theme/`): đặt style ở gốc gói thì
+phạm vi là cả gói. `url()` tương đối trong CSS phân giải theo thư mục của file style.
+
+### Vì sao CSS tự do, và thứ chặn nằm ở đâu
+
+Một bộ lọc CSS (chỉ cho đổi biến màu, cấm `position`, cấm selector nào đó) vừa không đủ chặt vừa làm
+theme gần như vô dụng: theme cần đổi font, nền, khoảng cách, thêm hoạ tiết. Nên CSS của theme **không
+bị lọc**: mọi selector, mọi thuộc tính. Hệ quả cần nói thẳng: một theme độc có thể làm người dùng hiểu
+sai thứ họ thấy, kể cả đảo vị trí hay giấu nút trong hộp duyệt lệnh. CSS không chạy được mã, không đọc
+được dữ liệu, và (nhờ CSP) không gửi được gì ra mạng; phần còn lại là người dùng chọn theme của người
+họ tin. Các lớp dưới đây không hạn chế theme, chúng giới hạn **theme lấy được gì** và **thoát ra thế nào**:
+
+1. **CSP của trang app**: chỉ thêm `infra-plugin:` vào `style-src` và `font-src` (`img-src` đã có từ
+   trước cho icon). `url(https://…)`, `@import` ra mạng, font từ web đều bị chặn, request không đi ra.
+2. **Rào ở session** (`guardPluginFrames` + `appMayLoadPluginFile`): trang app chỉ nạp được file trong
+   phạm vi của theme **đang dùng**, loại stylesheet / font / ảnh, và chỉ khi plugin đang bật, hợp phiên
+   bản, đồng ý còn hiệu lực, có quyền `theme`, đã mở khoá (plugin hạn chế). Ngoại lệ: icon plugin (Plugin
+   Center hiện cả khi plugin tắt) và ảnh preview của theme dùng được. Script, fetch, media của trang app
+   tới gói plugin thì không bao giờ; trang app không điều hướng được sang `infra-plugin:`. Frame plugin
+   khác vẫn chỉ tải được file của chính nó (CSP của trang plugin chặn trước, rào session là lớp hai).
+3. **Hộp đồng ý** có cảnh báo đỏ và hiện **nguyên văn mọi file CSS** của theme, cùng danh sách font /
+   ảnh đi kèm.
+4. **Ghim digest** như script (`themeDigest`, lưu trong `consent.themes`): đổi một byte, thêm hay bớt một
+   file trong phạm vi là theme tắt, plugin chờ duyệt lại (`consentChanges.changedThemes` /
+   `addedThemes`). Lúc phục vụ, main còn so sha256 của từng file với bản đã ghim: file trên đĩa bị sửa
+   sau lần quét thì trả 404, quét lại và hỏi người dùng.
+5. **Lối thoát**: mục khay "Dùng theme mặc định" (có cả khi app khoá), lệnh Command Palette "Theme: về
+   mặc định", và CSS nạp lỗi thì tự về theme gốc kèm toast.
+
+### Áp theme
+
+- Renderer gọi `plugins-v2:set-theme` với `"<plugin>/<theme>"`; main kiểm (`pluginThemeProblem`) rồi
+  mở rào session cho đúng file của theme đó và trả `href`
+  (`infra-plugin://<id>/<style>?v=<16 ký tự đầu digest>`). Chỉ một theme mở rào tại một lúc; trang
+  nạp lại thì main đóng rào tới khi renderer xin lại.
+- `<link data-infra-plugin-theme>` thêm vào cuối `<head>`; nạp xong mới đổi `data-theme`, gắn
+  `data-theme-plugin`, gỡ màu nhấn và bảng màu tự chọn của người dùng (style inline trên `<html>` thắng
+  mọi stylesheet). Cài đặt ghi rõ là màu nhấn đang bị theme thay.
+- Theme không dùng được nữa (plugin tắt, gỡ, chờ duyệt, app khoá…) thì về theme gốc, gỡ hết thuộc tính,
+  `<link>` và lớp trang trí, báo lý do bằng toast và trong Cài đặt; dùng được lại thì tự áp lại. Lý do
+  nằm ở `PluginV2ThemeProblem`.
+- Terminal dùng palette của theme; tab plugin nhận `data-theme` gốc qua sự kiện `theme.changed` như cũ.
+
+### Móc cho CSS của theme
+
+Đặt trên `<html>`, có cả khi không dùng theme (trừ `data-theme-plugin`):
+
+| Thuộc tính | Giá trị |
+|---|---|
+| `data-theme` | `dark` / `light` / `neon` (theme gốc của theme đang dùng) |
+| `data-theme-plugin` | `<id plugin>/<id theme>` khi theme plugin đang tô. Nên viết `:root[data-theme-plugin="<plugin>/<theme>"]` để CSS không lọt sang theme khác của cùng plugin |
+| `data-view` | Màn đang hiện: `home`, `terminal`, `sftp`, `vnc`, `plugin:<id>`, `tool:<loại tab>` (ví dụ `tool:plugins`, `tool:features`) |
+| `data-modal` | Hộp đang mở (ví dụ `settings`, `snippets`); không có hộp thì không có thuộc tính |
+| `data-layout`, `data-bg` | Bố cục đang chọn; `on` khi người dùng đặt ảnh nền |
+
+Lớp trang trí, chỉ có khi theme plugin đang tô, `aria-hidden`, không bắt chuột, `position: fixed`
+phủ cả cửa sổ: `#theme-deco-back` (dưới nội dung, trên ảnh nền) gồm `.theme-deco-paper`,
+`.theme-deco-tl/.tr/.bl/.br`, `.theme-deco-side`; `#theme-deco-front` (trên nội dung, dưới hộp thoại
+và toast) gồm `.theme-deco-front-tl/.tr/.bl/.br`. Các slot rỗng, `position: absolute`: theme tự đặt
+kích thước, vị trí, `background-image`.
+
+Ảnh minh hoạ công cụ: mọi `<img>` có `data-tool-art="<id>"` (id công cụ trong lưới, cộng `features`,
+`features-banner`, `setup`, `sftp-connect`, `connect-server`, `connect-mascot`), thay được bằng
+`content: url(...)`. Biến màu `--c-*`, `--term-bg`, `--tone-*` và lớp `ui-*`: danh sách đầy đủ ở README
+của SDK (mục "Themes").
+
+Chưa làm: cửa sổ tách rời và overlay nhân vật 3D vẫn dùng theme gốc; app mở lên hiện theme gốc một
+nhịp rồi mới áp theme plugin (CSS chỉ được phục vụ sau khi main quét xong gói).
+
 ## Phân phối
 
 Không cần máy chủ: mọi thứ là file tĩnh đã ký (GitHub Releases, GitHub Pages hay bất kỳ chỗ nào có
@@ -281,7 +391,7 @@ HTTPS), app tự kiểm. Code ở core: `distCodec.ts`, `license.ts`, `catalog.t
   chỉ đổi URL.
 - Danh mục: `{ format: 'infra-plugin-catalog', payload, signature }`, chữ ký ed25519 trên
   `infra-plugin-catalog-v1\n` + payload. Payload: `version`, `name`, `key`, `sequence`, `issuedAt`,
-  `github` (tuỳ chọn), `revoked` (mã đã thu hồi), `plugins`.
+  `github` (tuỳ chọn), `contact` (tuỳ chọn, mục "Mua / xin mã"), `revoked` (mã đã thu hồi), `plugins`.
 - Chữ ký sai, khoá khác, hay `sequence` nhỏ hơn bản app đã thấy (tráo bằng bản cũ) thì bỏ **cả** danh
   mục và giữ bản cũ. Entry hỏng hay có định dạng mới hơn thì chỉ bỏ entry đó (một entry hỏng không được
   làm mất cả nguồn).
@@ -346,6 +456,41 @@ HTTPS), app tự kiểm. Code ở core: `distCodec.ts`, `license.ts`, `catalog.t
   401 bị coi là mất quyền, và 8 giờ sau đăng nhập mọi plugin cài qua GitHub mất khoá.
 - Token cất trong vault theo từng nguồn.
 
+### Mua / xin mã (tuỳ chọn, từ v0.15.0)
+
+Người lạ thấy plugin hạn chế bị khoá mà không biết liên hệ ai. App **không** xử lý thanh toán; nó
+chỉ đưa người mua tới đúng trang của người phát hành, kèm mã máy đã chép sẵn. Quy trình vẫn thủ công:
+người mua gửi mã máy qua trang đó → người phát hành chạy `license issue` → gửi mã `IPL1.…` qua kênh
+riêng.
+
+- Danh mục (đều tuỳ chọn, app cũ bỏ qua):
+  - cấp nguồn `contact: { url, label? }`;
+  - cấp entry `price` (chữ tự do ≤ 40 ký tự, vd `"199.000đ / năm"`) và `buyUrl` (trang mua riêng của
+    plugin đó, thắng `contact`).
+- URL (`contact.url`, `buyUrl`): chỉ `https:` (không user:pass) hoặc `mailto:` (có địa chỉ), ≤ 500 ký
+  tự, không khoảng trắng / ký tự vô hình / ký tự đổi chiều chữ. Chỉ có 4 chỗ trống `{machine}`
+  `{plugin}` `{name}` `{version}`, ngoặc nhọn lẻ (gõ sai tên) là sai. Lúc bấm, mỗi chỗ trống thay bằng
+  giá trị đã `encodeURIComponent` (không chèn được `/ @ ? #` để đổi máy đích); ở cấp nguồn (hộp 🔑),
+  `{plugin}` `{name}` `{version}` để rỗng. URL cuối ≤ 2000 ký tự (tên plugin có dấu mã hoá ra dài gấp
+  nhiều lần mẫu), dạng chuẩn của `URL.href` (tên miền quốc tế → punycode). `label`, `price`: bỏ nếu quá
+  dài hay có ký tự điều khiển / vô hình / đổi chiều chữ (làm chữ hiện khác thứ thật có).
+- Giá trị sai chỉ bỏ **trường đó**: plugin vẫn hiện và cài được, nguồn vẫn dùng được, chỉ mất nút.
+- Lý do chỉ `https` / `mailto`: main mở bằng `shell.openExternal`, mà scheme khác (`file:`, `smb:`,
+  scheme của app khác…) có thể chạy chương trình trên máy người dùng.
+- Core (hàm thuần, có test): `isValidContactUrl`, `buildContactUrl`, `resolveContact` (`catalog.ts`).
+  `buildMarketplace` chỉ đưa ra renderer `price`, `hasContact` (mỗi plugin) và `contact: { label }`
+  (mỗi nguồn), **không** có URL.
+- Main: `plugins-v2:contact-preview` / `plugins-v2:open-contact` chỉ nhận `sourceId` + `pluginId`
+  (hoặc `null` = cả nguồn), không bao giờ nhận URL từ renderer. URL dựng từ danh mục **đã kiểm chữ
+  ký** main đang giữ; lúc mở dựng lại lần nữa (danh mục có thể vừa đổi sau lúc xem trước). Main chép
+  mã máy vào clipboard rồi **đọc lại** để chắc (`copied`), rồi `shell.openExternal`. Lỗi trả mã nói
+  được nguyên nhân: `not-found`, `no-link`, `invalid-url`, `open-failed` (kèm câu lỗi của hệ thống).
+- Marketplace: plugin hạn chế đang khoá (trừ lý do `vault-locked` / `pending-catalog`) hiện chip giá
+  (nếu có) và nút **🛒 Mua** (có giá) / **📩 Xin mã** (không giá) khi có link. Bấm → hộp 3 bước (mở trang;
+  mã máy đã chép; dán mã nhận được vào 🔑) + đúng URL sẽ mở → **Mở trang**. Hộp 🔑 có thêm một nút liên
+  hệ cho mỗi nguồn có `contact`.
+- Không bao giờ có mã kích hoạt trong URL: hàm dựng URL chỉ nhận đúng 4 giá trị trên.
+
 ### Giới hạn
 
 - Không có máy chủ thì không có khoá tuyệt đối: người **đã được cấp** quyền và biết lập trình vẫn lấy
@@ -360,9 +505,21 @@ HTTPS), app tự kiểm. Code ở core: `distCodec.ts`, `license.ts`, `catalog.t
 (`link`). Khoá ký và khoá gốc nằm **ngoài repo** (`~/.infra-publisher`, đổi bằng
 `INFRA_PUBLISHER_DIR`). Công cụ chỉ in lệnh `gh release` để người phát hành tự chạy.
 
+**Mua / xin mã.** `init --contact-url <url> [--contact-label <chữ>]`, `contact --url <url>
+[--label <chữ>]` / `contact --off` / `contact` (xem), `pack … --price "<chữ>" [--buy-url <url>]`,
+`price <id> "<chữ>" [--buy-url <url>]` / `price <id> --off` (bỏ cả giá lẫn trang mua) / `price` (liệt
+kê). Kiểm **giống app** (`checkContactUrl`, `checkCatalogText`, kiểm cả lúc `catalog` ký lại sau khi
+sửa tay `publisher.json`): thứ app sẽ bỏ thì công cụ từ chối ngay, không ký gì. Giá / trang mua giữ qua
+các lần `pack` sau; plugin công khai không có giá. Lệnh làm đổi danh mục ký lại như `pack`, in lệnh tải
+lên và in ví dụ URL người mua sẽ mở (mã máy mẫu). Chưa đặt gì thì danh mục y như trước (không có khoá
+`contact` / `price` / `buyUrl`), nên Marketplace chính thức (`build-official-catalog.mjs`) không đổi.
+Test: `distribution.test.ts` chạy chính công cụ (hàm và CLI) rồi để `parseCatalog` / `resolveContact`
+của app đọc, so URL cuối của hai bên từng ký tự.
+
 **Sao lưu tự động.** Mỗi lệnh ghi vào thư mục người phát hành (`init`, `pack`, `catalog`,
-`license issue`, `license revoke`, `github`) đều thêm thứ mất là không lấy lại được (khoá nội dung
-mới, giấy phép mới), nên phải sao lưu sau **mỗi** lệnh chứ không phải một lần.
+`license issue`, `license revoke`, `github`, `contact`, `price`) đều thêm thứ mất là không lấy lại
+được (khoá nội dung mới, giấy phép mới) hay làm đổi danh mục, nên phải sao lưu sau **mỗi** lệnh chứ
+không phải một lần.
 
 - `backup --dir <thư mục>` ghi thư mục sao lưu vào `publisher.json` (`backupDir`) và chép bản đầu
   tiên. Từ đó mỗi lệnh ghi chép cả thư mục sang `<thư mục>/infra-publisher-<giờ UTC>/` (file 0600,
@@ -488,6 +645,17 @@ cần Marketplace và SDK có trước.
    - renderer: Marketplace v2 trong Plugin Center (nguồn, mã kích hoạt, cài, đăng nhập GitHub), tab
      Cập nhật, thẻ plugin hiện nguồn + trạng thái quyền + nút cập nhật;
    - công cụ `packages/plugin-sdk/publish/infra-publish.mjs`.
+6. ✅ **Theme cho giao diện app** (harness, chưa thử trong app thật):
+   - core: quyền `theme`, danh mục `appearance`, `contributes.themes` (`manifest.ts`), phạm vi file +
+     digest + rào trang app (`theme.ts`), consent / DTO / hộp đồng ý tính cả theme; shared:
+     `pluginTheme.ts` (`parseThemeRef`, `mergeTerminalPalette`, `pluginThemeProblem`, `appViewOf`);
+     test `theme.test.ts`, `tray.test.ts`;
+   - main: `plugins-v2:set-theme`, rào session cho trang app, so sha256 lúc phục vụ, mục khay;
+   - renderer: `PluginThemeHost` (link, thuộc tính, lớp trang trí, lối thoát), Cài đặt → Giao diện,
+     nút trên thẻ plugin, hộp đồng ý, palette terminal, `data-tool-art`;
+   - harness đã kiểm: hộp đồng ý, áp / gỡ khi tắt plugin / tự áp lại, file ngoài phạm vi và file chưa ghim
+     bị chặn, frame plugin khác không nạp được file theme, CSP chặn `url(https://…)`, CSS đổi trên đĩa
+     → 404 + chờ duyệt lại, reset từ khay, CSS nạp lỗi.
 
 ## Để sau v2
 

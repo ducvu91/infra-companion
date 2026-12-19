@@ -1,7 +1,7 @@
 import { readFile, realpath } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import { protocol, session, type BrowserWindow, type WebFrameMain } from 'electron'
-import { pluginResponseHeaders, resolvePluginAsset } from '@infra/core'
+import { pluginAssetPathOf, pluginResponseHeaders, resolvePluginAsset } from '@infra/core'
 import type { PluginV2FrameCheck } from '@infra/shared'
 
 /**
@@ -33,11 +33,15 @@ const LEAK_PROBE = `(() => {
 /**
  * Phải gọi TRƯỚC `app.whenReady()`, và Electron chỉ cho gọi một lần cho cả app.
  * `standard`: có origin `infra-plugin://<id>` và URL tương đối chạy đúng. `secure`: là secure
- * context. KHÔNG `bypassCSP` (sẽ bỏ qua CSP của chính trang plugin), KHÔNG `corsEnabled` /
- * `supportFetchAPI` (plugin không có mạng, kể cả tới scheme của mình).
+ * context. KHÔNG `bypassCSP` (sẽ bỏ qua CSP của chính trang plugin), KHÔNG `supportFetchAPI`.
+ * `corsEnabled`: trình duyệt LUÔN tải web font ở chế độ CORS. Thiếu nó thì font của theme (trang app
+ * là `file://` / `http://localhost`) và font riêng trong tab plugin (iframe sandbox có origin rỗng)
+ * đều bị chặn, im lặng rơi về font hệ thống. Chỉ file font mang `Access-Control-Allow-Origin`
+ * (`pluginResponseHeaders`); file nào được phục vụ cho frame nào vẫn do rào ở `guardPluginFrames`
+ * quyết, và `fetch` tới scheme này vẫn bị CSP chặn ở cả trang app lẫn trang plugin.
  */
 export function registerPluginSchemePrivileges(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: PLUGIN_SCHEME, privileges: { standard: true, secure: true } }])
+  protocol.registerSchemesAsPrivileged([{ scheme: PLUGIN_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }])
 }
 
 function pluginIdOfUrl(url: string): string | null {
@@ -67,11 +71,15 @@ const notFound = (): Response => new Response(null, { status: 404 })
  *
  * `encryptedFile(id, path)`: plugin hạn chế (gói mã hoá) — trả nội dung đã giải mã, `null` = không
  * phục vụ (chưa mở khoá / không có file), `undefined` = plugin là thư mục thường, đọc đĩa như cũ.
+ *
+ * `verifyBody(id, path, body)`: kiểm cuối trước khi trả — file theme phải trùng đúng nội dung đã ghim
+ * lúc người dùng đồng ý (file sửa trên đĩa sau lần quét thì không phục vụ). false = 404.
  */
 export function servePluginScheme(
   pluginsDir: string,
   isServable: (pluginId: string) => boolean,
-  encryptedFile: (pluginId: string, path: string) => Buffer | null | undefined = () => undefined
+  encryptedFile: (pluginId: string, path: string) => Buffer | null | undefined = () => undefined,
+  verifyBody: (pluginId: string, path: string, body: Buffer) => boolean = () => true
 ): void {
   protocol.handle(PLUGIN_SCHEME, async (request) => {
     if (request.method !== 'GET') return new Response(null, { status: 405 })
@@ -87,13 +95,15 @@ export function servePluginScheme(
     if (!asset) return notFound()
     const decrypted = encryptedFile(pluginId, asset.path)
     if (decrypted !== undefined) {
-      return decrypted === null ? notFound() : new Response(Uint8Array.from(decrypted), { status: 200, headers: pluginResponseHeaders(pluginId, asset.mime) })
+      if (decrypted === null || !verifyBody(pluginId, asset.path, decrypted)) return notFound()
+      return new Response(Uint8Array.from(decrypted), { status: 200, headers: pluginResponseHeaders(pluginId, asset.mime) })
     }
     try {
       const base = await realpath(resolve(pluginsDir, pluginId))
       const real = await realpath(asset.file)
       if (!real.startsWith(base + sep)) return notFound()
       const body = await readFile(real)
+      if (!verifyBody(pluginId, asset.path, body)) return notFound()
       return new Response(body, { status: 200, headers: pluginResponseHeaders(pluginId, asset.mime) })
     } catch {
       return notFound()
@@ -107,17 +117,38 @@ export function servePluginScheme(
  *
  * ⚠️ `webRequest.onBeforeRequest` chỉ giữ MỘT listener mỗi session: tính năng nào khác đăng ký
  * thêm sẽ thay mất listener này mà không báo. Cần thêm thì gộp vào đây.
+ *
+ * `appMayLoad(id, path, resourceType)`: trang app (không phải frame plugin) nạp file trong gói plugin
+ * — icon, ảnh xem trước theme, file của theme đang dùng (`appMayLoadPluginFile` ở core). Khung plugin
+ * (`subFrame`) vẫn do trang app đặt như cũ; trang app tự điều hướng vào scheme plugin thì không.
  */
-export function guardPluginFrames(win: BrowserWindow): void {
-
+export function guardPluginFrames(
+  win: BrowserWindow,
+  appMayLoad: (pluginId: string, path: string, resourceType: string) => boolean = () => false
+): void {
   // Plugin không có mạng: CSP `connect-src 'none'` là lớp một, đây là lớp hai cho mọi kiểu request
   // (ảnh, script, CSS…) từ frame plugin ra ngoài scheme của nó.
   // Kể cả tới gói của plugin KHÁC: frame plugin chỉ tải được file trong đúng gói của nó.
   win.webContents.session.webRequest.onBeforeRequest((details, callback) => {
     const fromId = pluginIdOfUrl(frameUrl(details.frame))
-    if (fromId !== null && pluginIdOfUrl(details.url) !== fromId) {
-      callback({ cancel: true })
+    const targetId = pluginIdOfUrl(details.url)
+    if (fromId !== null) {
+      callback(targetId !== fromId ? { cancel: true } : {})
       return
+    }
+    // Trang app (và mọi cửa sổ khác cùng session) tới gói plugin: chỉ đúng những file được phép.
+    // Theme là CSS tự do, nên chỗ chặn nằm ở đây chứ không ở nội dung CSS.
+    if (targetId !== null && details.resourceType !== 'subFrame') {
+      let path: string | null = null
+      try {
+        path = pluginAssetPathOf(new URL(details.url).pathname)
+      } catch {
+        path = null
+      }
+      if (details.resourceType === 'mainFrame' || path === null || !appMayLoad(targetId, path, details.resourceType)) {
+        callback({ cancel: true })
+        return
+      }
     }
     callback({})
   })

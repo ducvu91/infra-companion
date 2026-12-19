@@ -1,12 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { MarketplaceV2PluginDto, MarketplaceV2SourceDto, PluginV2CodeResult, PluginV2Dto } from '@infra/shared'
+import type { MarketplaceV2PluginDto, MarketplaceV2SourceDto, PluginV2CodeResult, PluginV2ContactPreview, PluginV2Dto } from '@infra/shared'
 import { useT, type I18nKey } from '../../i18n'
-import { usePluginMarketStore } from '../../stores/pluginMarket'
+import { usePluginMarketStore, type BuyTarget } from '../../stores/pluginMarket'
 import { usePluginsV2Store } from '../../stores/pluginsV2'
 import { useSettingsStore } from '../../stores/settings'
 import { Button, ConfirmModal, Modal } from '../ui'
 import { PERMISSION_META } from './PluginDialogs'
 import { useAgo } from './useAgo'
+
+/** Mặc định ở module (không tạo mảng mới trong selector zustand: lặp render vô hạn). */
+const NO_SOURCES: MarketplaceV2SourceDto[] = []
 
 /**
  * Marketplace v2: các nguồn plugin (Marketplace chính thức + nguồn riêng thêm bằng link / mã kích
@@ -192,12 +195,24 @@ function MarketCard({ plugin: p, source: s }: { plugin: MarketplaceV2PluginDto; 
   else if (p.via === null) {
     const canCode = p.lockReason !== 'vault-locked' && p.lockReason !== 'pending-catalog'
     action = (
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex w-full flex-col gap-1.5 py-0.5">
         <span className="text-warning text-[11px]">🔒 {t(lockKey as I18nKey)}</span>
         {canCode && (
-          <Button className="!px-2 !py-0.5 !text-[11px]" onClick={() => usePluginMarketStore.getState().setCodeOpen(true)}>
-            {t('pv2.code.submitShort')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {p.price && (
+              <span className="bg-accent/15 text-content max-w-full truncate rounded px-1.5 py-0.5 text-[11px] font-medium" title={t('pv2.buy.priceHint')}>
+                🏷 {p.price}
+              </span>
+            )}
+            {p.hasContact && (
+              <Button variant="primary" className="!px-2.5 !py-0.5 !text-[11px]" onClick={() => usePluginMarketStore.getState().openBuy(s.id, p.id)}>
+                {p.price ? `🛒 ${t('pv2.buy.buy')}` : `📩 ${t('pv2.buy.ask')}`}
+              </Button>
+            )}
+            <Button className="!px-2 !py-0.5 !text-[11px]" onClick={() => usePluginMarketStore.getState().setCodeOpen(true)}>
+              {t('pv2.code.submitShort')}
+            </Button>
+          </div>
         )}
       </div>
     )
@@ -261,6 +276,9 @@ export function CodeDialogHost() {
 function CodeDialog({ onClose }: { onClose: () => void }) {
   const t = useT()
   const machineCode = usePluginMarketStore((s) => s.market?.machineCode ?? null)
+  // Selector trả đúng mảng đang có trong store (hoặc undefined); mặc định đặt ở ngoài
+  const sources = usePluginMarketStore((s) => s.market?.sources) ?? NO_SOURCES
+  const contacts = sources.filter((s) => s.contact !== null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
@@ -316,6 +334,22 @@ function CodeDialog({ onClose }: { onClose: () => void }) {
           <p className="text-subtle mt-1.5 text-[11px] leading-relaxed">{t('pv2.code.machineHint')}</p>
         </section>
 
+        {contacts.length > 0 && (
+          <section className="space-y-1.5">
+            <div className="text-content text-[11px] font-medium">{t('pv2.code.contactTitle')}</div>
+            <ul className="space-y-1">
+              {contacts.map((s) => (
+                <li key={s.id} className="flex items-center gap-2 text-[11px]">
+                  <span className="text-muted min-w-0 flex-1 truncate">{s.name}</span>
+                  <Button className="!px-2 !py-0.5 !text-[11px]" onClick={() => usePluginMarketStore.getState().openBuy(s.id, null)}>
+                    📩 {s.contact?.label ?? t('pv2.buy.contact')}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -346,6 +380,126 @@ function CodeDialog({ onClose }: { onClose: () => void }) {
             </Button>
           </div>
         </form>
+      </div>
+    </Modal>
+  )
+}
+
+// ── Hộp "Mua" / "Xin mã" ────────────────────────────────────────────────────
+
+export function BuyDialogHost() {
+  const target = usePluginMarketStore((s) => s.buy)
+  if (!target) return null
+  return <BuyDialog key={`${target.sourceId}:${target.pluginId ?? ''}`} target={target} onClose={() => usePluginMarketStore.getState().closeBuy()} />
+}
+
+/** Nơi link dẫn tới, để câu hướng dẫn nói rõ: tên máy của trang, hoặc địa chỉ email. */
+function whereOf(url: string): string {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'mailto:' ? decodeURIComponent(u.pathname) : u.hostname
+  } catch {
+    return url
+  }
+}
+
+/**
+ * Ba bước mua / xin mã + đúng link sẽ mở. Link do main dựng (xem trước), và main dựng LẠI lúc bấm
+ * "Mở trang" từ danh mục đã kiểm chữ ký — trang này không gửi URL nào đi.
+ */
+function BuyDialog({ target, onClose }: { target: BuyTarget; onClose: () => void }) {
+  const t = useT()
+  const source = usePluginMarketStore((s) => s.market?.sources.find((x) => x.id === target.sourceId) ?? null)
+  const plugin = target.pluginId === null ? null : (source?.plugins.find((p) => p.id === target.pluginId) ?? null)
+  const [preview, setPreview] = useState<PluginV2ContactPreview | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ tone: 'ok' | 'warning' | 'error'; text: string } | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    window.infra.pluginsV2
+      .contactPreview(target.sourceId, target.pluginId)
+      .then((p) => alive && setPreview(p))
+      .catch(() => alive && setPreview({ ok: false, error: 'not-found' }))
+    return () => {
+      alive = false
+    }
+  }, [target.sourceId, target.pluginId])
+
+  const ready = preview?.ok === true ? preview : null
+  const isBuy = ready ? ready.kind === 'buy' : plugin?.price != null
+  const name = plugin?.name ?? source?.name ?? ''
+  const title = target.pluginId === null ? t('pv2.buy.titleSource', { name }) : isBuy ? t('pv2.buy.titleBuy', { name }) : t('pv2.buy.titleAsk', { name })
+  const price = ready?.price ?? plugin?.price ?? null
+
+  const open = async (): Promise<void> => {
+    if (busy || !ready) return
+    setBusy(true)
+    setResult(null)
+    try {
+      const r = await window.infra.pluginsV2.openContact(target.sourceId, target.pluginId)
+      if (r.ok) setResult(r.copied ? { tone: 'ok', text: t('pv2.buy.opened') } : { tone: 'warning', text: t('pv2.buy.openedNoCopy') })
+      else setResult({ tone: 'error', text: t(`pv2.buy.err.${r.error}` as I18nKey, { detail: r.detail ?? '' }) })
+    } catch {
+      setResult({ tone: 'error', text: t('pv2.buy.err.open-failed', { detail: '' }) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const resultCls =
+    result?.tone === 'ok' ? 'border-success/40 bg-success/10' : result?.tone === 'warning' ? 'border-warning/40 bg-warning/10' : 'border-danger/40 bg-danger/10'
+
+  return (
+    <Modal title={title} onClose={onClose} width="w-[min(520px,92vw)]">
+      <div className="space-y-3 text-xs" data-buy-dialog>
+        {price && (
+          <div className="flex items-center gap-2">
+            <span className="bg-accent/15 text-content rounded px-2 py-0.5 text-[12px] font-medium" title={t('pv2.buy.priceHint')}>
+              🏷 {t('pv2.buy.price', { price })}
+            </span>
+            {source && <span className="text-subtle truncate text-[11px]">{source.name}</span>}
+          </div>
+        )}
+        {preview && !preview.ok ? (
+          <Note tone="danger">{t(`pv2.buy.err.${preview.error}` as I18nKey, { detail: '' })}</Note>
+        ) : (
+          <>
+            <ol className="text-content list-decimal space-y-1.5 pl-5 text-[12px] leading-relaxed">
+              <li>{ready ? t(ready.scheme === 'mailto' ? 'pv2.buy.step1Mail' : 'pv2.buy.step1', { where: ready.label ? `${ready.label} · ${whereOf(ready.url)}` : whereOf(ready.url) }) : t('pv2.buy.loading')}</li>
+              <li>
+                {ready && !ready.machineCode ? (
+                  <span className="text-warning">{t('pv2.buy.step2NoMachine')}</span>
+                ) : (
+                  t('pv2.buy.step2', { code: ready?.machineCode ?? '…' })
+                )}
+              </li>
+              <li>{t('pv2.buy.step3')}</li>
+            </ol>
+            <section className="border-edge bg-input rounded-md border p-2.5">
+              <div className="text-subtle mb-1 text-[11px]">{t('pv2.buy.url')}</div>
+              <code className="text-content block font-mono text-[11px] break-all select-all" data-buy-url>
+                {ready ? ready.url : t('pv2.buy.loading')}
+              </code>
+            </section>
+          </>
+        )}
+        <p className="text-subtle text-[11px] leading-relaxed">{t('pv2.buy.note')}</p>
+        {result && <div className={`text-content rounded-md border px-3 py-2 text-[11px] ${resultCls}`}>{result.text}</div>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button onClick={onClose}>{t('common.close')}</Button>
+          <Button
+            onClick={() => {
+              onClose()
+              usePluginMarketStore.getState().setCodeOpen(true)
+            }}
+          >
+            🔑 {t('pv2.code.submitShort')}
+          </Button>
+          <Button variant="primary" disabled={!ready || busy} onClick={() => void open()}>
+            {busy ? '…' : `${t('pv2.buy.open')} ↗`}
+          </Button>
+        </div>
       </div>
     </Modal>
   )

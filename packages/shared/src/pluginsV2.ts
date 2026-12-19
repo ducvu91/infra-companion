@@ -4,11 +4,30 @@
  * hiện nội dung lúc người dùng duyệt.
  */
 
-export type PluginV2Category = 'monitoring' | 'tools' | 'utilities' | 'system' | 'other'
-export const PLUGIN_V2_CATEGORIES: readonly PluginV2Category[] = ['monitoring', 'tools', 'utilities', 'system', 'other']
+export type PluginV2Category = 'monitoring' | 'tools' | 'utilities' | 'system' | 'other' | 'appearance'
+export const PLUGIN_V2_CATEGORIES: readonly PluginV2Category[] = ['monitoring', 'tools', 'utilities', 'system', 'other', 'appearance']
 
-export type PluginV2Permission = 'hosts.exec' | 'ai' | 'terminal.read' | 'terminal.insert'
+export type PluginV2Permission = 'hosts.exec' | 'ai' | 'terminal.read' | 'terminal.insert' | 'theme'
 export type PluginV2Lang = 'vi' | 'en' | 'ja'
+
+/** Theme gốc nằm dưới một theme plugin: mọi chỗ chỉ phân biệt sáng / tối vẫn đúng. */
+export type PluginV2ThemeBase = 'dark' | 'light' | 'neon'
+
+/** Bảng màu xterm của theme plugin: mỗi khoá tuỳ chọn, thiếu thì lấy của theme gốc. */
+export type PluginV2TerminalPalette = Partial<Record<import('./pluginTheme').TerminalPaletteKey, string>>
+
+/** Một theme plugin góp cho giao diện app (`contributes.themes`). */
+export interface PluginV2ThemeDto {
+  id: string
+  name: string
+  names: Partial<Record<PluginV2Lang, string>>
+  base: PluginV2ThemeBase
+  /** File CSS trong gói, vd `theme/ink.css`. */
+  style: string
+  /** Ảnh xem trước trong gói; null = không có. */
+  preview: string | null
+  terminal: PluginV2TerminalPalette | null
+}
 
 export interface PluginV2IconDto {
   kind: 'file' | 'emoji'
@@ -38,6 +57,9 @@ export interface PluginV2ConsentChangesDto {
   addedPermissions: PluginV2Permission[]
   changedScripts: string[]
   addedScripts: string[]
+  /** Theme đổi file (CSS, font, ảnh) / theme mới so với lần đồng ý trước. */
+  changedThemes: string[]
+  addedThemes: string[]
 }
 
 export interface PluginV2Dto {
@@ -55,6 +77,8 @@ export interface PluginV2Dto {
   hasBackground: boolean
   /** Trang nền trong gói (iframe ẩn sống suốt lúc plugin bật), vd `background.html`. */
   background: string | null
+  /** Theme góp cho giao diện app (cần quyền `theme`). */
+  themes: PluginV2ThemeDto[]
   scriptCount: number
   enabled: boolean
   favorite: boolean
@@ -157,12 +181,55 @@ export interface PluginV2ConsentRequestDto {
   /** Quyền chưa có trong lần đồng ý trước (lần đầu thì là tất cả). */
   newPermissions: PluginV2Permission[]
   scripts: PluginV2ConsentScriptDto[]
+  /** Theme của plugin: người dùng đọc được toàn bộ CSS trước khi cho phép. */
+  themes: PluginV2ConsentThemeDto[]
   /**
-   * Dấu của đúng thứ đang hiện cho người dùng (version + quyền + digest script). Gửi lại khi bấm
-   * "Cho phép": main so với gói trên đĩa lúc đó, khác (gói vừa đổi) thì không cấp.
+   * Dấu của đúng thứ đang hiện cho người dùng (version + quyền + digest script + digest theme). Gửi
+   * lại khi bấm "Cho phép": main so với gói trên đĩa lúc đó, khác (gói vừa đổi) thì không cấp.
    */
   token: string
 }
+
+export interface PluginV2ConsentThemeDto {
+  id: string
+  name: string
+  base: PluginV2ThemeBase
+  style: string
+  /** Mọi file CSS cửa sổ app được nạp cho theme này, kèm nội dung. */
+  css: { path: string; source: string }[]
+  /** File còn lại (font, ảnh) theme được nạp, chỉ tên. */
+  assets: string[]
+  added: boolean
+  changed: boolean
+}
+
+/**
+ * Vì sao theme plugin đã chọn chưa áp được. Theme gốc được dùng thay, và app tự áp lại khi lý do hết
+ * (bật plugin lại, mở khoá vault…). `css-failed`: CSS không nạp được (thiếu file, bị chặn).
+ */
+export type PluginV2ThemeProblem =
+  | 'missing'
+  | 'disabled'
+  | 'incompatible'
+  | 'needs-consent'
+  | 'no-permission'
+  | 'locked'
+  | 'vault-locked'
+  | 'css-failed'
+
+/** Theme main đã nhận làm theme đang dùng: renderer nạp `href` rồi gắn thuộc tính lên `<html>`. */
+export interface PluginV2ActiveThemeDto {
+  /** `<pluginId>/<themeId>` */
+  ref: string
+  pluginId: string
+  themeId: string
+  base: PluginV2ThemeBase
+  /** `infra-plugin://<id>/<style>?v=<digest>`: đổi file là đổi URL. */
+  href: string
+  terminal: PluginV2TerminalPalette | null
+}
+
+export type PluginV2ThemeApplyResult = { ok: true; theme: PluginV2ActiveThemeDto | null } | { ok: false; problem: PluginV2ThemeProblem }
 
 /** `locked`: plugin hạn chế chưa có quyền chạy trên máy này (xem `origin.status`). */
 export type PluginV2ActionError = 'not-found' | 'stale' | 'incompatible' | 'needs-consent' | 'io' | 'locked'
@@ -252,6 +319,10 @@ export interface MarketplaceV2PluginDto {
   /** Đã có plugin cùng id nhưng không phải từ nguồn này (chép tay / nguồn khác) → không đè. */
   conflict: boolean
   compatible: boolean
+  /** Giá người phát hành ghi trong danh mục (chữ tự do); null = không ghi. */
+  price: string | null
+  /** Có trang mua / liên hệ (của plugin hoặc của nguồn) để hiện nút "Mua" / "Xin mã". */
+  hasContact: boolean
 }
 
 export type MarketplaceV2LicenseStatus = 'ok' | 'machine' | 'expired' | 'revoked'
@@ -281,6 +352,8 @@ export interface MarketplaceV2SourceDto {
   errorDetail: string | null
   /** Nguồn cho phép đăng nhập GitHub. `login` chỉ hiện trên máy này. */
   github: { repo: string; login: string | null; status: 'signed-out' | 'ok' | 'lost' | 'stale' } | null
+  /** Người phát hành ghi trang liên hệ (xin / mua mã). URL không có ở đây: main dựng lúc xem trước / mở. */
+  contact: { label: string | null } | null
   licenses: MarketplaceV2LicenseDto[]
   plugins: MarketplaceV2PluginDto[]
   /** Số entry trong danh mục mà app này bỏ qua (định dạng mới hơn / hỏng). */
@@ -331,3 +404,17 @@ export type PluginV2GithubStart =
 export type PluginV2GithubResult =
   | { ok: true; login: string | null; marketplace: MarketplaceV2Dto }
   | { ok: false; error: 'denied' | 'expired' | 'canceled' | 'no-access' | 'network' | 'vault-locked'; detail: string | null; marketplace: MarketplaceV2Dto }
+
+/**
+ * Nút "Mua" / "Xin mã": main dựng URL từ danh mục đã kiểm chữ ký (renderer chỉ gửi id nguồn + id
+ * plugin, không bao giờ gửi URL). `open-failed` = hệ điều hành không mở được link.
+ */
+export type PluginV2ContactError = 'not-found' | 'no-link' | 'invalid-url' | 'open-failed'
+
+/** Xem trước: đúng URL sẽ mở (đã thay mã máy), để người dùng thấy trước khi bấm. */
+export type PluginV2ContactPreview =
+  | { ok: true; url: string; scheme: 'https' | 'mailto'; kind: 'buy' | 'contact'; label: string | null; price: string | null; machineCode: string | null }
+  | { ok: false; error: PluginV2ContactError }
+
+/** `copied`: mã máy đã vào clipboard (main đọc lại để chắc). */
+export type PluginV2ContactOpenResult = { ok: true; url: string; copied: boolean } | { ok: false; error: PluginV2ContactError; detail: string | null }

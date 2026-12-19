@@ -1,5 +1,6 @@
+import { TERMINAL_PALETTE_KEYS, THEME_COLOR_RE, type TerminalPaletteKey } from '@infra/shared'
 import { semverGt } from '../registry'
-import { ICON_EXTENSIONS, SCRIPT_EXTENSIONS, normalizeAssetPath } from './assets'
+import { ICON_EXTENSIONS, SCRIPT_EXTENSIONS, THEME_PREVIEW_EXTENSIONS, normalizeAssetPath } from './assets'
 
 /**
  * Manifest của plugin v2 (gói web chạy trong iframe sandbox). Thuần, không throw: trả danh sách
@@ -9,17 +10,25 @@ import { ICON_EXTENSIONS, SCRIPT_EXTENSIONS, normalizeAssetPath } from './assets
  * biết tức là nó cần thứ app chưa có; nạp nó lên với ít quyền hơn sẽ thành "xanh nhưng không chạy".
  */
 
-/** Danh mục trên Plugin Center (chip lọc): Giám sát, Công cụ, Tiện ích, Hệ thống, Khác. */
-export type PluginCategory = 'monitoring' | 'tools' | 'utilities' | 'system' | 'other'
-export type PluginPermission = 'hosts.exec' | 'ai' | 'terminal.read' | 'terminal.insert'
+/**
+ * Danh mục trên Plugin Center (chip lọc): Giám sát, Công cụ, Tiện ích, Hệ thống, Khác, Giao diện.
+ * Thêm mới thì nối vào CUỐI: app cũ gặp danh mục lạ trong danh mục nguồn thì coi là `other`.
+ */
+export type PluginCategory = 'monitoring' | 'tools' | 'utilities' | 'system' | 'other' | 'appearance'
+export type PluginPermission = 'hosts.exec' | 'ai' | 'terminal.read' | 'terminal.insert' | 'theme'
 export type ScriptInterpreter = 'sh' | 'awk'
 export type PluginLang = 'vi' | 'en' | 'ja'
 export type LocalizedTitles = Partial<Record<PluginLang, string>>
+export type ThemeBase = 'dark' | 'light' | 'neon'
+export type TerminalPalette = Partial<Record<TerminalPaletteKey, string>>
 
-export const PLUGIN_CATEGORIES: readonly PluginCategory[] = ['monitoring', 'tools', 'utilities', 'system', 'other']
+export const PLUGIN_CATEGORIES: readonly PluginCategory[] = ['monitoring', 'tools', 'utilities', 'system', 'other', 'appearance']
 export const PLUGIN_TAGS_MAX = 5
 export const PLUGIN_TAG_MAX_LENGTH = 24
-export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = ['hosts.exec', 'ai', 'terminal.read', 'terminal.insert']
+export const PLUGIN_PERMISSIONS: readonly PluginPermission[] = ['hosts.exec', 'ai', 'terminal.read', 'terminal.insert', 'theme']
+export const THEME_BASES: readonly ThemeBase[] = ['dark', 'light', 'neon']
+/** Số theme tối đa một plugin góp. */
+export const PLUGIN_THEMES_MAX = 4
 const LANGS: readonly PluginLang[] = ['vi', 'en', 'ja']
 
 export interface PluginIcon {
@@ -48,6 +57,23 @@ export interface PluginScriptV2 {
   description: string
 }
 
+/**
+ * Theme cho chính giao diện app (`contributes.themes`). CSS tự do (mọi selector, mọi thuộc tính):
+ * thứ chặn nằm ở chỗ khác (CSP không mạng, chỉ phục vụ file của theme đang dùng, hộp đồng ý hiện
+ * toàn bộ CSS, ghim digest, lối thoát ở khay). Xem docs/PLUGIN-V2.md, mục "Theme".
+ */
+export interface PluginThemeV2 {
+  id: string
+  name: string
+  names: LocalizedTitles
+  /** Theme có sẵn nằm dưới: `data-theme` trên `<html>` lấy giá trị này. */
+  base: ThemeBase
+  /** File `.css` trong gói. Thư mục chứa nó là phạm vi file cửa sổ app được nạp cho theme. */
+  style: string
+  preview: string | null
+  terminal: TerminalPalette | null
+}
+
 export interface PluginManifestV2 {
   apiVersion: 2
   id: string
@@ -67,6 +93,7 @@ export interface PluginManifestV2 {
     tabs: PluginTabV2[]
     commands: PluginCommandV2[]
     scripts: PluginScriptV2[]
+    themes: PluginThemeV2[]
   }
 }
 
@@ -84,6 +111,8 @@ const MAX_TABS = 8
 const MAX_COMMANDS = 32
 const MAX_SCRIPTS = 32
 const TITLE_MAX = 60
+const THEME_ID_MAX = 40
+const THEME_NAME_MAX = 40
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -132,7 +161,7 @@ export function parsePluginTags(raw: unknown, where: string, errors: string[]): 
   return out
 }
 
-function parseTitles(raw: unknown, where: string, errors: string[]): LocalizedTitles {
+function parseTitles(raw: unknown, where: string, errors: string[], max = TITLE_MAX): LocalizedTitles {
   if (raw === undefined) return {}
   if (!isObject(raw)) {
     errors.push(`${where} phải là object { vi, en, ja }`)
@@ -144,8 +173,8 @@ function parseTitles(raw: unknown, where: string, errors: string[]): LocalizedTi
       errors.push(`${where}: ngôn ngữ "${lang}" không hỗ trợ (chỉ vi, en, ja)`)
       continue
     }
-    const t = text(value, TITLE_MAX)
-    if (!t) errors.push(`${where}.${lang} phải là chuỗi không rỗng, tối đa ${TITLE_MAX} ký tự`)
+    const t = text(value, max)
+    if (!t) errors.push(`${where}.${lang} phải là chuỗi không rỗng, tối đa ${max} ký tự`)
     else out[lang as PluginLang] = t
   }
   return out
@@ -233,6 +262,7 @@ export function validateManifestV2(raw: unknown, dirName: string): ManifestV2Res
   const tabs: PluginTabV2[] = []
   const commands: PluginCommandV2[] = []
   const scripts: PluginScriptV2[] = []
+  const themes: PluginThemeV2[] = []
   const contributes = raw.contributes
   if (contributes !== undefined && !isObject(contributes)) {
     errors.push('contributes phải là object')
@@ -240,11 +270,19 @@ export function validateManifestV2(raw: unknown, dirName: string): ManifestV2Res
     parseTabs(contributes.tabs, tabs, errors)
     parseCommands(contributes.commands, typeof id === 'string' ? id : '', commands, errors)
     parseScripts(contributes.scripts, scripts, errors)
+    parseThemes(contributes.themes, themes, errors)
   }
 
-  if (tabs.length === 0 && !background) errors.push('plugin cần ít nhất một tab (contributes.tabs) hoặc trang nền (background)')
+  // Plugin chỉ có theme (không tab, không trang nền) là hợp lệ: nó không chạy JS nào cả
+  const hasThemesDeclared = isObject(contributes) && contributes.themes !== undefined
+  if (tabs.length === 0 && !background && !hasThemesDeclared) {
+    errors.push('plugin cần ít nhất một tab (contributes.tabs), trang nền (background) hoặc theme (contributes.themes)')
+  }
   if (commands.length > 0 && tabs.length === 0 && !background) errors.push('lệnh cần tab hoặc trang nền để nhận')
   if (scripts.length > 0 && !permissions.includes('hosts.exec')) errors.push('contributes.scripts cần quyền "hosts.exec"')
+  // Cùng kiểu với script / hosts.exec: khai thứ này thì phải khai quyền kia, và ngược lại
+  if (hasThemesDeclared && !permissions.includes('theme')) errors.push('contributes.themes cần quyền "theme"')
+  if (permissions.includes('theme') && !hasThemesDeclared) errors.push('quyền "theme" cần ít nhất một theme trong contributes.themes')
 
   if (errors.length > 0) return { ok: false, errors }
   return {
@@ -262,9 +300,68 @@ export function validateManifestV2(raw: unknown, dirName: string): ManifestV2Res
       minAppVersion,
       permissions,
       background,
-      contributes: { tabs, commands, scripts }
+      contributes: { tabs, commands, scripts, themes }
     }
   }
+}
+
+function parseThemes(raw: unknown, out: PluginThemeV2[], errors: string[]): void {
+  if (raw === undefined) return
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > PLUGIN_THEMES_MAX) {
+    errors.push(`contributes.themes phải là mảng 1–${PLUGIN_THEMES_MAX} theme`)
+    return
+  }
+  const seen = new Set<string>()
+  raw.forEach((t, i) => {
+    const where = `contributes.themes[${i}]`
+    if (!isObject(t)) {
+      errors.push(`${where} phải là object`)
+      return
+    }
+    const before = errors.length
+    const tid = t.id
+    if (typeof tid !== 'string' || !SHORT_ID_RE.test(tid) || tid.length > THEME_ID_MAX) errors.push(`${where}.id phải là kebab-case, tối đa ${THEME_ID_MAX} ký tự`)
+    else if (seen.has(tid)) errors.push(`${where}.id trùng: "${tid}"`)
+    const name = text(t.name, THEME_NAME_MAX)
+    if (!name) errors.push(`${where}.name phải là chuỗi không rỗng, tối đa ${THEME_NAME_MAX} ký tự`)
+    const names = parseTitles(t.names, `${where}.names`, errors, THEME_NAME_MAX)
+    const base = t.base
+    if (!(THEME_BASES as readonly unknown[]).includes(base)) errors.push(`${where}.base phải là "dark", "light" hoặc "neon"`)
+    const style = normalizeAssetPath(t.style, ['.css'])
+    if (!style) errors.push(`${where}.style phải là file .css trong gói`)
+    let preview: string | null = null
+    if (t.preview !== undefined) {
+      preview = normalizeAssetPath(t.preview, THEME_PREVIEW_EXTENSIONS)
+      if (!preview) errors.push(`${where}.preview phải là ảnh .png/.webp/.jpg/.svg trong gói`)
+    }
+    const terminal = parseTerminalPalette(t.terminal, `${where}.terminal`, errors)
+    if (errors.length === before) {
+      seen.add(tid as string)
+      out.push({ id: tid as string, name: name!, names, base: base as ThemeBase, style: style!, preview, terminal })
+    }
+  })
+}
+
+/** Bảng màu xterm: mọi khoá tuỳ chọn; khoá lạ là lỗi (thường là gõ sai tên, im lặng thì màu không đổi mà không ai biết vì sao). */
+function parseTerminalPalette(raw: unknown, where: string, errors: string[]): TerminalPalette | null {
+  if (raw === undefined) return null
+  if (!isObject(raw)) {
+    errors.push(`${where} phải là object màu`)
+    return null
+  }
+  const out: TerminalPalette = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(TERMINAL_PALETTE_KEYS as readonly string[]).includes(key)) {
+      errors.push(`${where}: khoá "${key}" không có (dùng: ${TERMINAL_PALETTE_KEYS.join(', ')})`)
+      continue
+    }
+    if (typeof value !== 'string' || !THEME_COLOR_RE.test(value)) {
+      errors.push(`${where}.${key} phải là màu hex #rgb, #rrggbb hoặc #rrggbbaa`)
+      continue
+    }
+    out[key as TerminalPaletteKey] = value
+  }
+  return out
 }
 
 function parseTabs(raw: unknown, out: PluginTabV2[], errors: string[]): void {

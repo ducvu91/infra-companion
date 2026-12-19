@@ -66,46 +66,77 @@ export interface PluginConsent {
   scripts: Record<string, string>
   /** Host người dùng đã chọn cho plugin (qua hộp chọn host của app). */
   hosts: string[]
+  /**
+   * id theme → digest mọi file của theme lúc đồng ý (`themeDigest`). Không có = plugin không có
+   * theme lúc đồng ý (bản đồng ý từ trước khi app có theme plugin cũng vậy).
+   */
+  themes?: Record<string, string>
 }
 
 export type ConsentStatus =
   | { state: 'ok' }
   | { state: 'never' }
-  | { state: 'changed'; addedPermissions: PluginPermission[]; changedScripts: string[]; addedScripts: string[] }
+  | {
+      state: 'changed'
+      addedPermissions: PluginPermission[]
+      changedScripts: string[]
+      addedScripts: string[]
+      changedThemes: string[]
+      addedThemes: string[]
+    }
+
+/** So một bảng id → digest hiện tại với bảng đã đồng ý: id mới, id đổi digest. */
+function diffDigests(current: Record<string, string>, agreed: Record<string, string>): { changed: string[]; added: string[] } {
+  const changed: string[] = []
+  const added: string[] = []
+  for (const [id, digest] of Object.entries(current)) {
+    const was = agreed[id]
+    if (was === undefined) added.push(id)
+    else if (was !== digest) changed.push(id)
+  }
+  return { changed: changed.sort(), added: added.sort() }
+}
 
 /**
- * Bản đồng ý còn phủ manifest hiện tại không. Quyền mới hoặc script mới/đổi nội dung → phải duyệt
- * lại. Bớt quyền hay bớt script thì không cần hỏi (plugin làm được ít hơn trước).
+ * Bản đồng ý còn phủ manifest hiện tại không. Quyền mới, script mới/đổi nội dung hay theme mới/đổi
+ * file → phải duyệt lại. Bớt quyền, bớt script hay bớt theme thì không cần hỏi (plugin làm được ít
+ * hơn trước).
  */
 export function consentStatus(
   manifest: Pick<PluginManifestV2, 'permissions'>,
   scriptDigests: Record<string, string>,
-  consent: PluginConsent | null
+  consent: PluginConsent | null,
+  themeDigests: Record<string, string> = {}
 ): ConsentStatus {
   if (!consent) return { state: 'never' }
   const addedPermissions = manifest.permissions.filter((p) => !consent.permissions.includes(p))
-  const changedScripts: string[] = []
-  const addedScripts: string[] = []
-  for (const [id, digest] of Object.entries(scriptDigests)) {
-    const agreed = consent.scripts[id]
-    if (agreed === undefined) addedScripts.push(id)
-    else if (agreed !== digest) changedScripts.push(id)
+  const scripts = diffDigests(scriptDigests, consent.scripts)
+  const themes = diffDigests(themeDigests, consent.themes ?? {})
+  const changes = addedPermissions.length + scripts.changed.length + scripts.added.length + themes.changed.length + themes.added.length
+  if (changes === 0) return { state: 'ok' }
+  return {
+    state: 'changed',
+    addedPermissions,
+    changedScripts: scripts.changed,
+    addedScripts: scripts.added,
+    changedThemes: themes.changed,
+    addedThemes: themes.added
   }
-  if (addedPermissions.length === 0 && changedScripts.length === 0 && addedScripts.length === 0) return { state: 'ok' }
-  return { state: 'changed', addedPermissions, changedScripts: changedScripts.sort(), addedScripts: addedScripts.sort() }
 }
 
 /** Bản đồng ý mới khi người dùng bấm "Cho phép" — giữ lại các host đã chọn từ trước. */
 export function grantConsent(
   manifest: Pick<PluginManifestV2, 'version' | 'permissions'>,
   scriptDigests: Record<string, string>,
-  previous: PluginConsent | null
+  previous: PluginConsent | null,
+  themeDigests: Record<string, string> = {}
 ): PluginConsent {
   return {
     version: manifest.version,
     permissions: [...manifest.permissions],
     scripts: { ...scriptDigests },
-    hosts: manifest.permissions.includes('hosts.exec') ? [...(previous?.hosts ?? [])] : []
+    hosts: manifest.permissions.includes('hosts.exec') ? [...(previous?.hosts ?? [])] : [],
+    ...(Object.keys(themeDigests).length > 0 ? { themes: { ...themeDigests } } : {})
   }
 }
 

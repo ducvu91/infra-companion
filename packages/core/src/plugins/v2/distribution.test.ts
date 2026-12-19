@@ -1,9 +1,10 @@
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { catalogHasUpdate, contentKeyFromCatalog, parseCatalog, type CatalogV1 } from './catalog'
+import { buildContactUrl, catalogHasUpdate, contentKeyFromCatalog, isValidContactUrl, parseCatalog, resolveContact, type CatalogV1 } from './catalog'
 import { decryptPackageFile, extractPackage, PACKAGE_FILE_NAME, parsePackageHeader, verifyPackage } from './container'
 import { discoverPluginsV2 } from './discover'
 import { b64urlDecode, crockford32, groupCode, keyFingerprint, normalizeGroupedCode, unwrapContentKey } from './distCodec'
@@ -21,7 +22,15 @@ const EXAMPLE = join(SDK_DIR, 'examples', 'access-log-analyzer')
 
 interface Publisher {
   keysDir: string
-  state: { key: string; catalogUrl: string; sequence: number; licenses: Array<{ lid: string }>; backupDir?: string }
+  state: {
+    key: string
+    catalogUrl: string
+    sequence: number
+    licenses: Array<{ lid: string }>
+    backupDir?: string
+    contact?: { url: string; label: string | null }
+    plugins: Record<string, { price?: string; buyUrl?: string }>
+  }
 }
 interface Tool {
   initPublisher(dir: string, opts: Record<string, unknown>): Publisher
@@ -37,6 +46,11 @@ interface Tool {
   backupTarget(state: Publisher['state'], env?: Record<string, string | undefined>): { dir: string; from: string } | null
   snapshotPublisher(keysDir: string, backupDir: string, now?: number): { path: string; pruned: string[] }
   gitWorkTreeOf(dir: string): string | null
+  checkContactUrl(url: unknown, what?: string): string
+  checkCatalogText(text: unknown, max: number, what: string): string
+  fillContactUrl(url: string, values?: Record<string, string | null | undefined>): string
+  setContact(pub: Publisher, contact: { url?: string; label?: string | null } | null): { url: string; label: string | null } | null
+  setPrice(pub: Publisher, pluginId: string, opts: { price?: string; buyUrl?: string; off?: boolean }): { price: string | null; buyUrl: string | null }
 }
 
 const NOW = Date.UTC(2026, 11, 18)
@@ -52,8 +66,8 @@ let catalogText: string
 let license: LicenseV1
 let licenseCode: string
 
-function catalogOf(text = catalogText, min = 0): CatalogV1 {
-  const r = parseCatalog(text, pub.state.key, min)
+function catalogOf(text = catalogText, min = 0, key = pub.state.key): CatalogV1 {
+  const r = parseCatalog(text, key, min)
   if (!r.ok) throw new Error(`catalog: ${r.error} ${r.detail ?? ''}`)
   return r.catalog
 }
@@ -331,6 +345,137 @@ describe('gói mã hoá', () => {
     writeFileSync(copy, src)
     const mod = (await import(pathToFileURL(copy).href)) as Partial<Tool>
     expect(typeof mod.initPublisher).toBe('function')
+  })
+})
+
+describe('mua / xin mã: contact + price', () => {
+  const TOOL = join(SDK_DIR, 'publish', 'infra-publish.mjs')
+  const CONTACT = 'https://example.com/buy?m={machine}&p={plugin}&n={name}&v={version}'
+
+  /** Chạy chính công cụ như người phát hành gõ (Node trên CI; Electron chạy như Node khi test chạy bằng Electron). */
+  function cli(args: string[], env: Record<string, string> = {}): { status: number | null; out: string; err: string } {
+    const r = spawnSync(process.execPath, [TOOL, ...args], { cwd: work, encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...env } })
+    return { status: r.status, out: r.stdout, err: r.stderr }
+  }
+
+  test('init --contact-url + pack --price → app đọc được, URL cuối của công cụ trùng từng ký tự với app', () => {
+    const p = tool.initPublisher(join(work, 'keys-shop'), { name: 'Shop', distRepo: 'example/shop', contactUrl: CONTACT, contactLabel: 'Trang mua' })
+    tool.packPlugin(p, EXAMPLE, { out: join(work, 'out-shop'), price: ' 199.000đ / năm ' })
+    const c = catalogOf(readFileSync(tool.buildCatalog(p, { out: join(work, 'out-shop') }, NOW), 'utf8'), 0, p.state.key)
+    expect(c.contact).toEqual({ url: CONTACT, label: 'Trang mua' })
+    const entry = c.plugins[0]!
+    expect(entry).toMatchObject({ access: 'restricted', price: '199.000đ / năm', buyUrl: null })
+    const r = resolveContact(c, entry.id, MACHINE)
+    expect(r).toMatchObject({ ok: true, kind: 'buy', price: '199.000đ / năm', label: 'Trang mua' })
+    const values = { machine: MACHINE, plugin: entry.id, name: entry.name, version: entry.version }
+    expect(r.ok && r.url).toBe(tool.fillContactUrl(CONTACT, values))
+    expect(buildContactUrl(CONTACT, values)).toBe(tool.fillContactUrl(CONTACT, values))
+  })
+
+  test('giá + trang mua giữ qua lần đóng gói sau; price --off bỏ cả hai; nguồn không contact thì không có nút', () => {
+    const p = tool.initPublisher(join(work, 'keys-price'), { name: 'Price', distRepo: 'example/price' })
+    const out = join(work, 'out-price')
+    tool.packPlugin(p, EXAMPLE, { out, price: '10 USD', buyUrl: 'mailto:user@example.com?subject={name}%20{version}' })
+    tool.packPlugin(p, EXAMPLE, { out, force: true })
+    let c = catalogOf(readFileSync(tool.buildCatalog(p, { out }, NOW), 'utf8'), 0, p.state.key)
+    expect(c.contact).toBeNull()
+    expect(c.plugins[0]).toMatchObject({ price: '10 USD', buyUrl: 'mailto:user@example.com?subject={name}%20{version}' })
+    expect(resolveContact(c, c.plugins[0]!.id, MACHINE)).toMatchObject({ ok: true, scheme: 'mailto', url: 'mailto:user@example.com?subject=Access%20Log%20Analyzer%202.0.0' })
+
+    expect(tool.setPrice(p, c.plugins[0]!.id, { off: true })).toEqual({ price: null, buyUrl: null })
+    const text = readFileSync(tool.buildCatalog(p, { out }, NOW + 1000), 'utf8')
+    c = catalogOf(text, 0, p.state.key)
+    expect(c.plugins[0]).toMatchObject({ price: null, buyUrl: null })
+    expect(resolveContact(c, c.plugins[0]!.id, MACHINE)).toEqual({ ok: false, error: 'no-link' })
+    // Không đặt gì thì danh mục y như trước khi có tính năng này: app cũ, Marketplace chính thức không đổi
+    const payload = (JSON.parse(text) as { payload: string }).payload
+    expect(payload).not.toMatch(/"contact"|"price"|"buyUrl"/)
+  })
+
+  test('setContact / setPrice: đổi nhãn giữ URL, gỡ contact, plugin công khai không có giá', () => {
+    const p = tool.initPublisher(join(work, 'keys-edit'), { name: 'Edit', distRepo: 'example/edit', contactUrl: 'https://example.com/a' })
+    expect(tool.setContact(p, { label: 'Email' })).toEqual({ url: 'https://example.com/a', label: 'Email' })
+    expect(tool.setContact(p, { url: 'mailto:user@example.com' })).toEqual({ url: 'mailto:user@example.com', label: 'Email' })
+    expect(tool.loadPublisher(p.keysDir).state.contact).toEqual({ url: 'mailto:user@example.com', label: 'Email' })
+    expect(tool.setContact(p, null)).toBeNull()
+    expect(tool.loadPublisher(p.keysDir).state.contact).toBeUndefined()
+
+    const packedPublic = tool.packPlugin(p, EXAMPLE, { out: join(work, 'out-edit'), access: 'public' })
+    expect(() => tool.setPrice(p, packedPublic.id, { price: '5 USD' })).toThrow(/public/)
+    expect(() => tool.packPlugin(p, EXAMPLE, { out: join(work, 'out-edit'), access: 'public', force: true, price: '5 USD' })).toThrow(/public/)
+    expect(() => tool.setPrice(p, 'not-packed', { price: '5 USD' })).toThrow(/not been packed/)
+  })
+
+  test('công cụ kiểm giống app: thứ app bỏ thì công cụ từ chối ngay, thứ app nhận thì công cụ nhận', () => {
+    const good = [
+      'https://example.com/buy',
+      'https://example.com/buy?m={machine}&p={plugin}',
+      'https://example.com/{plugin}/{version}',
+      'mailto:user@example.com?subject=Code%20{name}&body={machine}'
+    ]
+    const bad = [
+      'http://example.com/buy',
+      'http://127.0.0.1:8080/buy',
+      'file:///C:/Windows/System32/calc.exe',
+      'javascript:alert(1)',
+      'ms-settings:privacy',
+      'https://user:pw@example.com/',
+      'https://example.com@203.0.113.10/',
+      'mailto:?subject=x',
+      'https://example.com/?m={machin}',
+      'https://example.com/?m={machine',
+      'https://example.com/buy now',
+      'https://example.com/\u202ebuy',
+      `https://example.com/${'a'.repeat(500)}`,
+      ''
+    ]
+    for (const url of good) {
+      expect(isValidContactUrl(url), url).toBe(true)
+      expect(tool.checkContactUrl(url)).toBe(url)
+    }
+    for (const url of bad) {
+      expect(isValidContactUrl(url), url).toBe(false)
+      expect(() => tool.checkContactUrl(url), url).toThrow()
+    }
+    expect(tool.checkCatalogText(' 199.000đ / năm ', 40, 'price')).toBe('199.000đ / năm')
+    for (const text of ['x'.repeat(41), 'giá\u202e', ' ', 'a\nb']) expect(() => tool.checkCatalogText(text, 40, 'price'), JSON.stringify(text)).toThrow()
+  })
+
+  test('CLI: contact / price ký lại danh mục, in lệnh tải lên, sao lưu sau mỗi lệnh; lỗi thì không đổi gì', () => {
+    const keysDir = join(work, 'keys-cli')
+    const out = join(work, 'out-cli')
+    const backupDir = join(work, 'backup-cli')
+    mkdirSync(backupDir)
+    const env = { INFRA_PUBLISHER_BACKUP: backupDir }
+    const p = tool.initPublisher(keysDir, { name: 'Cli Shop', distRepo: 'example/cli-shop' })
+    const packedCli = tool.packPlugin(p, EXAMPLE, { out })
+
+    const r1 = cli(['--keys-dir', keysDir, 'contact', '--url', CONTACT, '--label', 'Trang mua', '--out', out], env)
+    expect(r1.status, r1.err).toBe(0)
+    expect(r1.out).toContain('gh release upload catalog')
+    expect(r1.out).toMatch(/Backup: .*infra-publisher-/)
+    let c = catalogOf(readFileSync(join(out, 'catalog.json'), 'utf8'), 0, p.state.key)
+    expect(c.contact).toEqual({ url: CONTACT, label: 'Trang mua' })
+    const seq1 = c.sequence
+
+    const r2 = cli(['--keys-dir', keysDir, 'price', packedCli.id, '49 USD / year', '--out', out], env)
+    expect(r2.status, r2.err).toBe(0)
+    expect(r2.out).toContain('button "Buy"')
+    c = catalogOf(readFileSync(join(out, 'catalog.json'), 'utf8'), seq1 + 1, p.state.key)
+    expect(c.plugins[0]!.price).toBe('49 USD / year')
+    expect(readdirSync(backupDir).filter((n) => n.startsWith('infra-publisher-')).length).toBe(2)
+
+    // Sai: báo lý do, mã thoát 1, không ký danh mục mới, không sao lưu
+    const before = readFileSync(join(out, 'catalog.json'), 'utf8')
+    const r3 = cli(['--keys-dir', keysDir, 'contact', '--url', 'http://example.com/buy', '--out', out], env)
+    expect(r3.status).toBe(1)
+    expect(r3.err).toMatch(/https:\/\/ or mailto:/)
+    expect(readFileSync(join(out, 'catalog.json'), 'utf8')).toBe(before)
+    expect(readdirSync(backupDir).filter((n) => n.startsWith('infra-publisher-')).length).toBe(2)
+
+    const r4 = cli(['--keys-dir', keysDir, 'contact', '--off', '--out', out], env)
+    expect(r4.status, r4.err).toBe(0)
+    expect(catalogOf(readFileSync(join(out, 'catalog.json'), 'utf8'), 0, p.state.key).contact).toBeNull()
   })
 })
 

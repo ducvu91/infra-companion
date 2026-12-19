@@ -1,8 +1,11 @@
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
+import { THEME_ASSET_EXTENSIONS, assetExtension, normalizeAssetPath } from './assets'
 import { PACKAGE_FILE_NAME, PACKAGE_HEADER_MAX_BYTES, PACKAGE_MAGIC, parsePackageHeader, type PackageHeader } from './container'
-import { manifestApiVersion, validateManifestV2, type PluginManifestV2 } from './manifest'
+import { manifestApiVersion, validateManifestV2, type PluginManifestV2, type PluginThemeV2 } from './manifest'
 import { SCRIPT_MAX_BYTES, scriptDigest } from './script'
+import { THEME_SCOPE_MAX_BYTES, THEME_SCOPE_MAX_FILES, THEME_STYLE_MAX_BYTES, themeDigest, themeScopeDir, themeScopeFiles, type ThemeFileEntry } from './theme'
 
 /**
  * Quét thư mục plugins tìm plugin v2 (manifest có `apiVersion`). Plugin v1 (không có `apiVersion`)
@@ -20,6 +23,13 @@ export interface DiscoveredPluginV2 {
   manifest: PluginManifestV2
   /** id script → sha256 nội dung lúc quét. */
   scriptDigests: Record<string, string>
+  /**
+   * id theme → mọi file trang app được nạp cho theme đó (CSS, font, ảnh) kèm sha256 lúc quét. Main
+   * so lại sha256 lúc phục vụ: trang app chỉ bao giờ nhận đúng byte đã ghim.
+   */
+  themeFiles: Record<string, ThemeFileEntry[]>
+  /** id theme → `themeDigest(themeFiles[id])`, so với bản đồng ý như digest script. */
+  themeDigests: Record<string, string>
   /** Lần sửa manifest.json (ms) — trang Plugins hiện "Cập nhật: … trước" khi không có lịch sử cài. */
   modifiedAt: number
   /**
@@ -76,6 +86,87 @@ export function pluginFilePath(dir: string, rel: string): string | null {
   const base = resolve(dir)
   const full = resolve(base, ...rel.split('/'))
   return full.startsWith(base + sep) ? full : null
+}
+
+/**
+ * File CSS / font / ảnh trong thư mục `sub` của plugin (đệ quy, đường dẫn tương đối kiểu
+ * `theme/a.css`). Chỉ lấy tên hợp lệ theo `normalizeAssetPath` (không file ẩn, tối đa 4 cấp), bỏ
+ * symlink trỏ ra ngoài thư mục plugin — đúng tập scheme `infra-plugin:` chịu phục vụ. Ngừng khi đã
+ * quá `limit` file (người gọi báo lỗi quá trần, không ghim thiếu).
+ */
+function listPlainFiles(dir: string, sub: string, limit: number): string[] {
+  const out: string[] = []
+  let base: string
+  try {
+    base = realpathSync(dir)
+  } catch {
+    return out
+  }
+  const walk = (rel: string): void => {
+    let entries: string[]
+    try {
+      entries = readdirSync(join(dir, ...rel.split('/').filter(Boolean)))
+    } catch {
+      return
+    }
+    for (const name of entries.sort()) {
+      if (out.length > limit) return
+      const path = `${rel}${name}`
+      if (normalizeAssetPath(path) !== path) continue
+      const full = join(dir, ...path.split('/'))
+      let st
+      try {
+        st = statSync(full)
+        if (!realpathSync(full).startsWith(base + sep)) continue
+      } catch {
+        continue
+      }
+      if (st.isDirectory()) walk(`${path}/`)
+      else if (st.isFile() && (THEME_ASSET_EXTENSIONS as readonly string[]).includes(assetExtension(path))) out.push(path)
+    }
+  }
+  walk(sub)
+  return out
+}
+
+type ThemeScan = { ok: true; files: ThemeFileEntry[] } | { ok: false; error: string }
+
+/**
+ * Mọi file thuộc một theme kèm sha256. Gói mã hoá: lấy từ header (sha256 của byte đã giải mã, kiểm
+ * lúc cài). Thư mục thường: đọc từng file. Quá trần → lỗi, plugin không nạp (tốt hơn là ghim thiếu).
+ */
+function scanTheme(dir: string, theme: PluginThemeV2, header: PackageHeader | null): ThemeScan {
+  const scope = themeScopeDir(theme.style)
+  const listed = header ? header.files.map((f) => f.path) : [...listPlainFiles(dir, scope, THEME_SCOPE_MAX_FILES), ...(theme.preview ? [theme.preview] : [])]
+  const paths = themeScopeFiles(theme, listed)
+  if (paths.length > THEME_SCOPE_MAX_FILES) return { ok: false, error: `theme "${theme.id}" có quá ${THEME_SCOPE_MAX_FILES} file trong thư mục "${scope || '.'}"` }
+  const files: ThemeFileEntry[] = []
+  let total = 0
+  for (const path of paths) {
+    let entry: ThemeFileEntry
+    if (header) {
+      const f = header.files.find((x) => x.path === path)!
+      entry = { path, size: f.size, sha256: f.sha256 }
+    } else {
+      const full = pluginFilePath(dir, path)
+      let data: Buffer
+      try {
+        if (!full) throw new Error('path')
+        data = readFileSync(full)
+      } catch {
+        if (path === theme.preview) continue // báo thiếu ở bước kiểm file cần có
+        return { ok: false, error: `không đọc được "${path}" của theme "${theme.id}"` }
+      }
+      entry = { path, size: data.length, sha256: createHash('sha256').update(data).digest('hex') }
+    }
+    if (assetExtension(path) === '.css' && entry.size > THEME_STYLE_MAX_BYTES) {
+      return { ok: false, error: `CSS "${path}" lớn quá ${THEME_STYLE_MAX_BYTES / 1024} KiB` }
+    }
+    total += entry.size
+    if (total > THEME_SCOPE_MAX_BYTES) return { ok: false, error: `theme "${theme.id}" lớn quá ${THEME_SCOPE_MAX_BYTES / 1024 / 1024} MiB` }
+    files.push(entry)
+  }
+  return { ok: true, files }
 }
 
 export function discoverPluginsV2(pluginsDir: string): DiscoverV2Result {
@@ -151,7 +242,8 @@ export function discoverPluginsV2(pluginsDir: string): DiscoverV2Result {
       ...m.contributes.tabs.map((t) => t.entry),
       ...m.contributes.tabs.flatMap((t) => (t.icon?.kind === 'file' ? [t.icon.value] : [])),
       ...(m.background ? [m.background] : []),
-      ...(m.icon?.kind === 'file' ? [m.icon.value] : [])
+      ...(m.icon?.kind === 'file' ? [m.icon.value] : []),
+      ...m.contributes.themes.flatMap((t) => [t.style, ...(t.preview ? [t.preview] : [])])
     ]
     for (const rel of needed) {
       if (!inPackage(rel)) errors.push(`thiếu file "${rel}" trong gói`)
@@ -181,11 +273,24 @@ export function discoverPluginsV2(pluginsDir: string): DiscoverV2Result {
       else if (f.size > SCRIPT_MAX_BYTES) errors.push(`script "${s.file}" lớn quá ${SCRIPT_MAX_BYTES / 1024} KiB`)
       else scriptDigests[s.id] = f.sha256
     }
+    const themeFiles: Record<string, ThemeFileEntry[]> = {}
+    const themeDigests: Record<string, string> = {}
+    if (errors.length === 0) {
+      for (const t of m.contributes.themes) {
+        const scanned = scanTheme(dir, t, header)
+        if (!scanned.ok) {
+          errors.push(scanned.error)
+          continue
+        }
+        themeFiles[t.id] = scanned.files
+        themeDigests[t.id] = themeDigest(scanned.files)
+      }
+    }
     if (errors.length > 0) {
       invalid.push({ id: name, dir, errors })
       continue
     }
-    valid.push({ id: m.id, dir, manifest: m, scriptDigests, modifiedAt, encrypted: header !== null })
+    valid.push({ id: m.id, dir, manifest: m, scriptDigests, themeFiles, themeDigests, modifiedAt, encrypted: header !== null })
   }
   return { valid, invalid }
 }

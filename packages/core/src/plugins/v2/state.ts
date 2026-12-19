@@ -64,7 +64,20 @@ function parseConsent(raw: unknown): PluginConsent | null {
     if (ID_RE.test(id) && typeof digest === 'string' && SHA_RE.test(digest)) scripts[id] = digest
   }
   const hosts = [...new Set(raw.hosts.filter((h): h is string => typeof h === 'string' && HOST_ID_RE.test(h)))]
-  return { version: str(raw.version, 64), permissions: [...new Set(permissions)], scripts, hosts }
+  // Bản đồng ý từ trước khi app có theme plugin không có trường này: để trống, không phải lỗi
+  const themes: Record<string, string> = {}
+  if (isObject(raw.themes)) {
+    for (const [id, digest] of Object.entries(raw.themes)) {
+      if (ID_RE.test(id) && id.length <= 40 && typeof digest === 'string' && SHA_RE.test(digest)) themes[id] = digest
+    }
+  }
+  return {
+    version: str(raw.version, 64),
+    permissions: [...new Set(permissions)],
+    scripts,
+    hosts,
+    ...(Object.keys(themes).length > 0 ? { themes } : {})
+  }
 }
 
 /** Đọc file trạng thái. null/rỗng/hỏng → trạng thái trống. */

@@ -107,7 +107,7 @@ function FeatureCard({
       <span className="ui-feature-icon flex size-10 shrink-0 items-center justify-center">
         {visual ?? (look?.art ? (
           <>
-            <img src={look.art} alt="" width={40} height={40} className="ui-neon-only size-10" draggable={false} />
+            <img src={look.art} alt="" width={40} height={40} data-tool-art={id} className="ui-neon-only size-10" draggable={false} />
             <span className="ui-classic-only text-xl leading-none">{icon}</span>
           </>
         ) : (
@@ -248,10 +248,10 @@ export function FeaturesTabView({ active }: { active: boolean }) {
           {/* ════ Đầu trang ════ */}
           <header className="ui-features-head relative flex flex-wrap items-center gap-x-8 gap-y-3 py-5">
             {/* Ảnh trang trí (Neon, cửa sổ đủ rộng): nằm dưới chữ, không nhận chuột */}
-            <img src={artFeaturesBanner} alt="" className="ui-neon-only ui-features-banner pointer-events-none absolute right-0 bottom-0 hidden h-full @6xl:block" draggable={false} />
+            <img src={artFeaturesBanner} alt="" data-tool-art="features-banner" className="ui-neon-only ui-features-banner pointer-events-none absolute right-0 bottom-0 hidden h-full @6xl:block" draggable={false} />
             <div className="relative flex min-w-0 items-center gap-4">
               <span className="ui-features-logo border-edge bg-panel flex size-12 shrink-0 items-center justify-center rounded-xl border">
-                <img src={artFeatures} alt="" width={32} height={32} className="ui-neon-only size-8" draggable={false} />
+                <img src={artFeatures} alt="" width={32} height={32} data-tool-art="features" className="ui-neon-only size-8" draggable={false} />
                 <span className="ui-classic-only text-content text-xl leading-none">⊞</span>
               </span>
               <div className="min-w-0">
