@@ -32,7 +32,7 @@ from this SDK. The app checks every call against the permissions the user grante
 
 ## Quick start
 
-1. In the app, open **Plugin Center** (🧩 in the tool menu or the command palette), go to **Install from
+1. In the app, open the **Market** (the **Market** button on the tab bar, the shop icon in the left column, or the command palette), go to **Install from
    folder** and click **Open plugins folder**.
 2. Copy [`template/my-plugin`](template/my-plugin) into that folder. The folder name must equal the
    `id` in `manifest.json`.
@@ -422,6 +422,24 @@ more specific (the neon theme, the background image); repeat an attribute to bea
 custom accent colour and custom palette are not applied (inline styles would beat your CSS); Settings
 tells them so.
 
+### Keep it smooth
+
+The app stays open all day, so a theme is drawn thousands of times. Measure with and without your
+theme (scrolling, opening dialogs, switching tabs) before you publish. The usual culprits:
+
+- **SVG with filters as a background or `border-image`.** `feTurbulence`, `feDisplacementMap` and
+  friends are worked out again every time the browser paints a new piece of the screen, on the
+  GPU. A paper texture and a brush frame drawn this way made scrolling about 15 times slower in one
+  measured theme. Draw the SVG once into a WebP or PNG and ship that instead: it is decoded once and
+  only copied after that. Plain SVG without filters (shapes, gradients) is fine.
+- **`backdrop-filter`, `filter: blur()` and big blurred shadows** on things that cover large areas
+  or move.
+- **Animations** that run all the time.
+
+A raster texture that tiles (`background-repeat`) costs almost nothing. For a frame that stretches
+with the element, use `border-image: url(frame.webp) <slice> fill / <width>`: the corners keep their
+shape at any size.
+
 ### Hooks
 
 These are stable names you can target. Anything else (Tailwind utility classes, DOM structure) can
@@ -563,7 +581,7 @@ node infra-publish.mjs backup --dir /path/to/backup-folder
 # each release: pack a BUILT plugin folder and re-sign the catalog
 node infra-publish.mjs pack dist/my-plugin --access public
 
-# the link people paste into Plugin Center → Marketplace → "Enter code / add source"
+# the link people paste into Market → Browse → "Enter code / add source"
 node infra-publish.mjs link
 ```
 
@@ -603,14 +621,16 @@ licence, a new catalog. So back it up after **every** such command, not once.
 
 `--access restricted` makes a plugin installable only by people you choose:
 
-- **Activation codes.** The user opens *Enter code* in Plugin Center and sends you the machine code
+- **Activation codes.** The user opens *Enter code* in the Market and sends you the machine code
   shown there (the **Buy** / **Get a code** button below does that for people who do not know you). You run
-  `node infra-publish.mjs license issue --name "Holder" --machine XXXX-XXXX-XXXX-XXXX [--plugins id1,id2] [--days 365]`,
-  upload the new catalog, **then** send the printed `IPL1.…` code. A code works on that machine only.
+  `node infra-publish.mjs license issue --name "Holder" --machine XXXX-XXXX-XXXX-XXXX --plugins id1,id2 [--days 365]`,
+  upload the new catalog, **then** send the printed `IPL1.…` code. A code works on that machine only,
+  and only for the plugins you list. `--plugins` is required (since 0.15.2): write `--plugins "*"` to
+  cover every plugin of your source, including the ones you publish later.
   `license revoke <id>` + uploading the catalog locks the plugin again the next time the app reads
   the catalog; `license list` shows what you issued.
 - **GitHub sign-in (optional).** Pass `--github-repo you/private-repo --github-client-id <id>` to
-  `init` (or later to `github`). Anyone who can read that repository can sign in from Plugin Center
+  `init` (or later to `github`). Anyone who can read that repository can sign in from the Market
   and install. The client id comes from a GitHub App with *Device flow* enabled and read-only
   *Contents* permission, installed on that repository. The content keys go to a release of the
   private repository (the tool prints the command).
@@ -621,7 +641,7 @@ you **did** give access to from extracting it on their own machine: without a se
 
 ### Selling, or letting strangers ask for a code
 
-People who find your restricted plugin in the Marketplace see it locked. Give them a way to reach
+People who find your restricted plugin in the Market see it locked. Give them a way to reach
 you, and the locked card shows a **Buy** button (when the plugin has a price) or **Get a code**. The
 button opens a dialog with three steps and the exact link, then opens your page with their machine
 code already on the clipboard. Payment and sending the code stay yours: you still run
@@ -658,7 +678,7 @@ node infra-publish.mjs price                      # list prices and the link eac
 ## Debugging
 
 - A package with a broken manifest shows up under **Installed → Invalid packages**, with the reasons.
-- Plugin Center shows a recent-activity log: installs, updates, approvals.
+- The Market shows a recent-activity log: installs, updates, approvals.
 - For the console and breakpoints, run the app from source (`pnpm dev` in the repository) and press
   F12: your iframes appear in the Console's frame selector.
 

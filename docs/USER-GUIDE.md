@@ -1353,18 +1353,23 @@ Type to reach any action (keyboard-first): SSH/SFTP/Split to any host, open a lo
 
 ---
 
-## 16B. Plugins (extend the app) — `⋯` → 🧩 Plugins
+## 16B. Plugins (extend the app) — the **Market** button
 
 **What it is**: add tools to the app without touching its core. There are two kinds of plugin:
 - **Sandboxed plugins** (since v0.13.0): a small web page that runs in its own process, cut off from the app, your files, the network and other plugins. It can open its own tabs, add Command Palette commands, run commands on the hosts you pick for it and use your AI, always through the app and within the permissions you approved. This is the kind to write and install from now on.
 - **Older plugins (v1)**: JavaScript that runs in Node with full access to your computer, marked **Not isolated**. They still work; see §16B-F.
 
-### A. Plugin Center
+### A. Market
 
-`⋯` → **🧩 Plugins** (or *Plugins* in the Command Palette) opens the **Plugin Center** as a tab:
+The **Market** (called *Plugin Center* before v0.15.2) opens as a tab from:
+- the **Market** button on the right of the tab bar (Infra layout);
+- the shop icon above ⚙ in the left column (Navigator and Workbench layouts);
+- `⋯` → **🛍️ Market**, or *Market* in the Command Palette.
+
+The button and the shop icon open the **Browse** page directly. The Market has these pages:
 - **Overview**: counts, plugins by category, recent activity (installed, updated, enabled, disabled, allowed, removed), and a card for each plugin with its permissions, a ⭐ to keep it on top, a **⋯** menu (open its folder, remove) and an on/off switch. Filter by state or category, search, and switch between grid and list.
 - **Installed**: every plugin on this computer, including one whose manifest has errors (the errors are listed, so a plugin author can see why it did not load).
-- **Marketplace**: the free plugins of the official **Infra Companion** source (since v0.14.0: Hello World, Output Highlighter, Access Log Analyzer), plugins from the sources you have added (§16B-C), and the older v1 list at the bottom. If you still have a v1 copy of one of the free plugins, remove it before installing the new one.
+- **Browse** (called *Marketplace* before v0.15.2): the free plugins of the official **Infra Companion** source (since v0.14.0: Hello World, Output Highlighter, Access Log Analyzer), the sources it suggests (marked **Suggested**, since v0.15.2), plugins from the sources you have added (§16B-C), and the older v1 list at the bottom. If you still have a v1 copy of one of the free plugins, remove it before installing the new one.
 - **Updates**: newer versions from your sources, one click each.
 - **SDK & development**: five steps to write a plugin (folder layout, `manifest.json`, the API, testing, publishing), with code to copy and buttons that open and rescan the plugins folder.
 - **Install from folder**: the steps for a plugin you have as a folder (§16B-E).
@@ -1387,8 +1392,10 @@ A plugin that needs attention says so on its card: *permissions changed* after a
 
 A **source** is a signed list of plugins that a publisher puts online. The app checks the signature against the key in the source link, refuses a tampered list or an older one served in its place, and checks each package before installing it. There is no account and no server of ours in between.
 1. Get a **source link** (it starts with `IPS1.`) from the publisher.
-2. **Marketplace → 🔑 Enter code / add source** → paste it. The source appears as a card with its plugins.
+2. **Market → Browse → 🔑 Enter code / add source** → paste it. The source appears as a card with its plugins.
 3. Click **Install** on a plugin, read **Allow plugin…**, then **Allow**.
+
+**Suggested sources** (since v0.15.2). The official source can suggest other publishers' sources, and the app adds them to **Browse** by itself with a **Suggested** badge, so you can see their plugins, prices and **Buy** / **Get a code** buttons without asking for a link first. They are signed and checked like any other source, and nothing is installed until you click **Install**. **Hide source** removes a suggested source and the app does not add it back; adding it yourself later with its link or a code makes it an ordinary source again.
 
 **Reload catalogs** checks all sources now; the app also checks them in the background every six hours. **Remove source** deletes the source with its activation codes and GitHub sign-in from this computer. Plugins installed from it stay, but restricted ones stop working.
 
@@ -1411,17 +1418,17 @@ Codes, sign-in tokens and decryption keys are kept in the encrypted vault, so a 
 
 ### E. Installing from a folder, and writing plugins
 
-For plugin authors, or a plugin you received as a folder: **Install from folder** in the Plugin Center lists the steps (open the plugins folder, copy the folder that holds `manifest.json`, **Rescan**, then enable it and allow its permissions). A plugin installed this way is marked **Unsigned**, so only do this with plugins you trust.
+For plugin authors, or a plugin you received as a folder: **Install from folder** in the Market lists the steps (open the plugins folder, copy the folder that holds `manifest.json`, **Rescan**, then enable it and allow its permissions). A plugin installed this way is marked **Unsigned**, so only do this with plugins you trust.
 
 Writing a sandboxed plugin, packing it, signing a catalog and issuing activation codes are covered in the SDK guide: [packages/plugin-sdk/README.md](../packages/plugin-sdk/README.md), with a starter template and three sample plugins next to it.
 
 ### F. Older plugins (v1)
 
-> **Trust model**: a v1 plugin is JS that runs with the app's trust. Each plugin runs in a shared Node `worker_thread` — **fault-isolated**, so a crashing plugin can't take down the app — and **only reaches the app through the `api`** object; a plugin **cannot** read the vault or secrets. The sandbox does not defend against deliberately malicious code → only install plugins you trust. The Plugin Center marks them **Not isolated**.
+> **Trust model**: a v1 plugin is JS that runs with the app's trust. Each plugin runs in a shared Node `worker_thread` — **fault-isolated**, so a crashing plugin can't take down the app — and **only reaches the app through the `api`** object; a plugin **cannot** read the vault or secrets. The sandbox does not defend against deliberately malicious code → only install plugins you trust. The Market marks them **Not isolated**.
 
 #### Marketplace (v1)
 
-The bottom of the **Marketplace** tab lists v1 plugins from a public registry (a static JSON on GitHub Pages — no account, no server) and installs or updates them with one click. Safety measures: every catalog entry is **signed with ed25519** and verified against a public key **embedded in the app** (unsigned or tampered entries are dropped before they're even shown — a compromised registry/CDN can't forge them), every file has a **SHA-256 checksum verified before anything is written**, file names are strictly validated, and the plugin's `manifest.json` must pass the same validation as a locally installed plugin. Installed plugins land in the same `<userData>/plugins/` folder and behave exactly like manually copied ones (the trust model above still applies — the current catalog contains only the maintainer's sample plugins).
+The bottom of the **Browse** page lists v1 plugins from a public registry (a static JSON on GitHub Pages — no account, no server) and installs or updates them with one click. Safety measures: every catalog entry is **signed with ed25519** and verified against a public key **embedded in the app** (unsigned or tampered entries are dropped before they're even shown — a compromised registry/CDN can't forge them), every file has a **SHA-256 checksum verified before anything is written**, file names are strictly validated, and the plugin's `manifest.json` must pass the same validation as a locally installed plugin. Installed plugins land in the same `<userData>/plugins/` folder and behave exactly like manually copied ones (the trust model above still applies — the current catalog contains only the maintainer's sample plugins).
 
 #### Install & manage (manual)
 
@@ -1435,13 +1442,13 @@ Each plugin is a folder under `<userData>/plugins/<plugin-id>/`:
 `<userData>`: Windows `%APPDATA%\<app name>\plugins` · macOS `~/Library/Application Support/<app name>/plugins` · Linux `~/.config/<app name>/plugins`.
 
 **Quick install of the 3 sample plugins** (in the repo at `docs/examples/`):
-1. `⋯` → **🧩 Plugins** → **📂 Open plugins folder** in the Plugin Center (opens the exact folder — don't guess the path).
+1. **Market** → **📂 Open plugins folder** (opens the exact folder — don't guess the path).
 2. Copy `docs/examples/hello-world`, `docs/examples/output-highlighter` and `docs/examples/access-log-analyzer` into it.
 3. Click **↻ Rescan** — **no app restart needed**. (The sandboxed versions of the same three samples are in `packages/plugin-sdk/examples/`.)
 
-**In the Plugin Center** (`⋯` → 🧩 Plugins), each v1 plugin has a status badge (**Active** / Disabled / Failed / Crashed / Loading), plus:
+**In the Market**, each v1 plugin has a status badge (**Active** / Disabled / Failed / Crashed / Loading), plus:
 - **Enable / Disable** — disabling removes the plugin's commands from the Palette; remembered across launches (`state.json`).
-- **↻ Rescan** — detect newly copied-in plugins (opening the Plugin Center rescans too).
+- **↻ Rescan** — detect newly copied-in plugins (opening the Market rescans too).
 - **Reload** — reload the **code** after you edit a file (no restart).
 - **📂 Open plugins folder**.
 - The **▼** arrow expands to view the plugin's latest **Error** + **logs**.
@@ -1523,7 +1530,7 @@ module.exports.deactivate = () => { if (off) off() }
 
 A sandboxed plugin can bring up to four **themes** that restyle the whole app: colors, fonts, paper or ink textures, corner art, the terminal's colors. The layout and every feature stay the same.
 1. Install the plugin. **Allow plugin…** lists its themes with the full text of their CSS and the fonts and images that come with them, under a red warning (below). The permission is called **Restyle the app**.
-2. Pick the theme in **Settings → Appearance**, under **Themes from plugins**, or click **Use this theme** on the plugin's card in the Plugin Center.
+2. Pick the theme in **Settings → Appearance**, under **Themes from plugins**, or click **Use this theme** on the plugin's card in the Market.
 3. To go back, pick **Dark**, **Light** or **Neon** under **Theme** in Settings → Appearance. If the theme makes the app hard to use, the tray icon → **Use the default theme** and **Theme: back to default** in the Command Palette do the same without opening Settings.
 
 While a plugin theme is on, your own **accent color** and **custom palette** are kept but not applied; they come back when you return to a built-in theme.

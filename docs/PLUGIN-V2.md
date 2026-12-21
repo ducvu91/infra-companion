@@ -555,6 +555,8 @@ Chế độ nhà phát triển: plugin không ký, nhãn "Chưa ký", có nút n
 
 ## Plugin Center
 
+> Từ v0.15.2 trang này tên là **Market** trên giao diện (tab con *Marketplace* thành *Khám phá* / *Browse*), mở bằng nút Market ở thanh tab hoặc icon cửa hàng ở cột trái. Tài liệu thiết kế dưới đây giữ tên cũ.
+
 Thành **một trang (tab)** thay cho modal hiện tại, theo mẫu thiết kế "Plugin Center":
 - **Tab**: Tổng quan · Đã cài đặt (N) · Marketplace · Cập nhật · SDK & Phát triển · Cài từ file.
 - **Thẻ số liệu**: Tổng plugin (+N tuần này, `installedLastWeek`) · Đang chạy (%) · Đã tắt (%) ·

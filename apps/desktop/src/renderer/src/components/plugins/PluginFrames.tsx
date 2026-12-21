@@ -132,7 +132,7 @@ function PluginTabView({ tab, active, plugin }: { tab: AppTab; active: boolean; 
           onClick={() => useTabsStore.getState().openToolTab('plugins')}
           title={t('pv2.center.title')}
         >
-          🧩 {t('pv2.center.short')}
+          🛍️ {t('pv2.center.short')}
         </button>
       </div>
       <div className="relative min-h-0 flex-1">

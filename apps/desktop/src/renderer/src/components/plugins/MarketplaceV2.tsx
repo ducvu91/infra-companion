@@ -75,6 +75,12 @@ function SourceCard({ source: s }: { source: MarketplaceV2SourceDto }) {
           <div className="flex items-center gap-2">
             <span className="text-content truncate text-sm font-medium">{s.name}</span>
             {s.builtin && <span className="bg-accent/15 text-content rounded px-1.5 py-0.5 text-[10px]">{t('pv2.mk.official')}</span>}
+            {/* Nguồn do Marketplace chính thức đề xuất (app tự thêm): nói rõ để người dùng biết vì sao nó ở đây */}
+            {s.featured && (
+              <span className="border-edge text-muted rounded border px-1.5 py-0.5 text-[10px]" title={t('pv2.mk.featuredTip')}>
+                {t('pv2.mk.featured')}
+              </span>
+            )}
           </div>
           <div className="text-subtle mt-0.5 flex flex-wrap gap-x-3 text-[10px]">
             <span title={s.catalogUrl}>{t('pv2.mk.fingerprint', { fp: s.fingerprint })}</span>
@@ -83,7 +89,7 @@ function SourceCard({ source: s }: { source: MarketplaceV2SourceDto }) {
         </div>
         {!s.builtin && (
           <button type="button" className="text-subtle hover:text-danger text-[11px]" onClick={() => setConfirmRemove(true)}>
-            🗑 {t('pv2.mk.removeSource')}
+            🗑 {t(s.featured ? 'pv2.mk.hideSource' : 'pv2.mk.removeSource')}
           </button>
         )}
       </div>
@@ -118,9 +124,9 @@ function SourceCard({ source: s }: { source: MarketplaceV2SourceDto }) {
 
       {confirmRemove && (
         <ConfirmModal
-          title={t('pv2.mk.removeSource')}
-          message={t('pv2.mk.removeSourceConfirm', { name: s.name })}
-          confirmLabel={t('pv2.mk.removeSource')}
+          title={t(s.featured ? 'pv2.mk.hideSource' : 'pv2.mk.removeSource')}
+          message={t(s.featured ? 'pv2.mk.hideSourceConfirm' : 'pv2.mk.removeSourceConfirm', { name: s.name })}
+          confirmLabel={t(s.featured ? 'pv2.mk.hideSource' : 'pv2.mk.removeSource')}
           onCancel={() => setConfirmRemove(false)}
           onConfirm={() => {
             setConfirmRemove(false)

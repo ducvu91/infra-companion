@@ -180,3 +180,36 @@ describe('resolveContact', () => {
     expect(resolveContact(longer, 'log-tool', MACHINE)).toEqual({ ok: false, error: 'invalid-url' })
   })
 })
+
+describe('nguồn đề xuất (featured)', () => {
+  const otherKey = (): string => generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
+  const A = otherKey()
+  const B = otherKey()
+
+  test('danh mục không có trường featured (mọi danh mục cũ) → danh sách rỗng', () => {
+    expect(parsed({ plugins: [] }).featured).toEqual([])
+  })
+
+  test('giữ entry hợp lệ, bỏ riêng từng entry sai mà không hỏng cả danh mục', () => {
+    const c = parsed({
+      plugins: [rawEntry()],
+      featured: [
+        { name: 'Example Plugins', catalogUrl: 'https://example.com/a/catalog.json', key: A },
+        { name: 'http thường', catalogUrl: 'http://example.com/b/catalog.json', key: B },
+        { name: 'Khoá hỏng', catalogUrl: 'https://example.com/c/catalog.json', key: 'not-a-key' },
+        { name: 'Trùng khoá', catalogUrl: 'https://example.com/d/catalog.json', key: A },
+        { name: 'Chính nó', catalogUrl: 'https://example.com/e/catalog.json', key: KEY },
+        { catalogUrl: 'https://example.com/f/catalog.json', key: B },
+        'chuỗi lạ'
+      ]
+    })
+    expect(c.plugins).toHaveLength(1)
+    expect(c.featured).toEqual([{ name: 'Example Plugins', catalogUrl: 'https://example.com/a/catalog.json', key: A }])
+  })
+
+  test('tối đa 8 nguồn; featured không phải mảng thì bỏ qua', () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ name: `Nguồn ${i}`, catalogUrl: `https://example.com/${i}/catalog.json`, key: otherKey() }))
+    expect(parsed({ plugins: [], featured: many }).featured).toHaveLength(8)
+    expect(parsed({ plugins: [], featured: { name: 'x' } }).featured).toEqual([])
+  })
+})

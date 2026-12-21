@@ -6,6 +6,7 @@ import {
   GITHUB_OFFLINE_GRACE_MS,
   GITHUB_TOKEN_REFRESH_SKEW_MS,
   addSource,
+  applyFeaturedSources,
   githubTokenAction,
   githubTokenFromResponse,
   parseGithubTokenSet,
@@ -57,7 +58,7 @@ function entry(over: Partial<CatalogPluginEntry> = {}): CatalogPluginEntry {
 }
 
 function catalog(plugins: CatalogPluginEntry[], over: Partial<CatalogV1> = {}): CatalogV1 {
-  return { name: 'Example Publisher', key: KEY, sequence: 4, issuedAt: '', github: null, contact: null, revoked: [], plugins, dropped: [], ...over }
+  return { name: 'Example Publisher', key: KEY, sequence: 4, issuedAt: '', github: null, contact: null, revoked: [], plugins, dropped: [], featured: [], ...over }
 }
 
 function lic(over: Partial<LicenseV1> = {}): LicenseV1 {
@@ -350,5 +351,85 @@ describe('token GitHub (làm mới trước khi hết hạn)', () => {
     const forever = { access: ACCESS, refresh: null, accessExpiresAt: null, refreshExpiresAt: null }
     expect(githubTokenAction(forever, NOW + 10 * 365 * 86_400_000)).toBe('use')
     expect(githubTokenAction(forever, NOW, true)).toBe('expired')
+  })
+})
+
+describe('nguồn đề xuất của Marketplace chính thức', () => {
+  const FEAT_KEY = newKey()
+  const FEAT = sourceIdOf(FEAT_KEY)
+  const featured = [{ name: 'Example Plugins', catalogUrl: URL_A, key: FEAT_KEY }]
+  const install: InstallRecord = { sourceId: FEAT, version: '1.0.0', via: 'license', lid: 'L1', installedAt: NOW }
+
+  test('thêm nguồn chưa có, đánh dấu featured, báo id để tải danh mục', () => {
+    const { state, added } = applyFeaturedSources(emptySourcesState(), featured, NOW)
+    expect(added).toEqual([FEAT])
+    expect(state.sources[FEAT]).toMatchObject({ featured: true, builtin: false, catalogUrl: URL_A, name: 'Example Plugins' })
+    // Áp lại lần nữa: không đổi gì
+    const again = applyFeaturedSources(state, featured, NOW + 1)
+    expect(again.added).toEqual([])
+    expect(again.state).toBe(state)
+  })
+
+  test('nguồn người dùng đã tự thêm: không đụng, không gắn cờ đề xuất', () => {
+    const own = addSource(emptySourcesState(), { catalogUrl: URL_A, key: FEAT_KEY, name: 'Của tôi' }, NOW)
+    const { state, added } = applyFeaturedSources(own, featured, NOW)
+    expect(added).toEqual([])
+    expect(state.sources[FEAT]!.featured).toBe(false)
+    // Danh mục chính thức thôi đề xuất: nguồn của người dùng vẫn còn
+    expect(applyFeaturedSources(state, [], NOW).state.sources[FEAT]).toBeDefined()
+  })
+
+  test('người dùng ẩn nguồn đề xuất → không tự thêm lại; tự dán link / mã thì hiện lại và thành của họ', () => {
+    const withFeat = applyFeaturedSources(emptySourcesState(), featured, NOW).state
+    const hidden = removeSource(withFeat, FEAT)
+    expect(hidden.sources[FEAT]).toBeUndefined()
+    expect(hidden.hiddenFeatured).toEqual([FEAT])
+    expect(applyFeaturedSources(hidden, featured, NOW).added).toEqual([])
+    const readded = addSource(hidden, { catalogUrl: URL_A, key: FEAT_KEY, name: 'Example Plugins' }, NOW)
+    expect(readded.hiddenFeatured).toEqual([])
+    expect(readded.sources[FEAT]!.featured).toBe(false)
+  })
+
+  test('nhập mã của nguồn đang là đề xuất → nguồn thành của người dùng (không bị gỡ theo danh mục chính thức)', () => {
+    const withFeat = applyFeaturedSources(emptySourcesState(), featured, NOW).state
+    const adopted = addSource(withFeat, { catalogUrl: URL_A, key: FEAT_KEY, name: 'Example Plugins' }, NOW)
+    expect(adopted.sources[FEAT]!.featured).toBe(false)
+    expect(applyFeaturedSources(adopted, [], NOW).state.sources[FEAT]).toBeDefined()
+  })
+
+  test('danh mục chính thức rút đề xuất: gỡ nếu chưa cài gì, giữ nếu đã cài plugin từ nó', () => {
+    const withFeat = applyFeaturedSources(emptySourcesState(), featured, NOW).state
+    expect(applyFeaturedSources(withFeat, [], NOW).state.sources[FEAT]).toBeUndefined()
+    // Rút đề xuất không tính là người dùng ẩn
+    expect(applyFeaturedSources(withFeat, [], NOW).state.hiddenFeatured).toEqual([])
+    const installed = recordInstall(withFeat, 'log-tool', install)
+    expect(applyFeaturedSources(installed, [], NOW).state.sources[FEAT]).toBeDefined()
+  })
+
+  test('đổi chỗ đặt danh mục của nguồn đề xuất thì theo; nguồn người dùng tự thêm thì không', () => {
+    const URL_B = 'https://example.net/moved/catalog.json'
+    const withFeat = applyFeaturedSources(emptySourcesState(), featured, NOW).state
+    expect(applyFeaturedSources(withFeat, [{ ...featured[0]!, catalogUrl: URL_B }], NOW).state.sources[FEAT]!.catalogUrl).toBe(URL_B)
+    const own = addSource(emptySourcesState(), { catalogUrl: URL_A, key: FEAT_KEY, name: 'Của tôi' }, NOW)
+    expect(applyFeaturedSources(own, [{ ...featured[0]!, catalogUrl: URL_B }], NOW).state.sources[FEAT]!.catalogUrl).toBe(URL_A)
+  })
+
+  test('cờ featured và danh sách đã ẩn sống qua lưu / đọc; dữ liệu cũ không có thì mặc định', () => {
+    const withFeat = applyFeaturedSources(emptySourcesState(), featured, NOW).state
+    const other = newKey()
+    const st = { ...withFeat, hiddenFeatured: [sourceIdOf(other), 'BAD!', sourceIdOf(other)] }
+    const back = parseSourcesState(serializeSourcesState(st))
+    expect(back.sources[FEAT]!.featured).toBe(true)
+    expect(back.hiddenFeatured).toEqual([sourceIdOf(other)])
+    const legacy = parseSourcesState(JSON.stringify({ version: 1, sources: { [SRC]: { catalogUrl: URL_A, key: KEY, name: 'Cũ', builtin: false } } }))
+    expect(legacy.sources[SRC]!.featured).toBe(false)
+    expect(legacy.hiddenFeatured).toEqual([])
+  })
+
+  test('nguồn đề xuất hiện cờ featured trong DTO của Marketplace', () => {
+    const withFeat = applyFeaturedSources(emptySourcesState(), featured, NOW).state
+    const m = buildMarketplace({ state: withFeat, catalogs: { [FEAT]: catalog([entry()], { key: FEAT_KEY }) }, licenses: [], vaultUnlocked: true, githubSignedIn: {}, installed: [], machine: MACHINE, now: NOW, appVersion: '0.15.2' })
+    expect(m.find((s) => s.id === FEAT)?.featured).toBe(true)
+    expect(m.find((s) => s.id === FEAT)?.plugins.map((p) => p.id)).toEqual(['log-tool'])
   })
 })

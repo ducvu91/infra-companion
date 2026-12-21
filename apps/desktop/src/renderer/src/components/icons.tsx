@@ -319,6 +319,14 @@ export function NavGlyph({ id, size = 20 }: { id: string; size?: number }) {
         <circle cx="12" cy="12" r="8.5" />
         <path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.7M12 16.8h.01" />
       </>
+    ),
+    // Market (plugin + theme): mặt tiền cửa hàng, mái hiên vỏ sò + cửa
+    market: (
+      <>
+        <path d="M4.5 9.5 6 4.5h12l1.5 5" />
+        <path d="M4.5 9.5a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0" />
+        <path d="M5.5 11.5v8h13v-8M10 19.5v-4.5h4v4.5" />
+      </>
     )
   }
   return (

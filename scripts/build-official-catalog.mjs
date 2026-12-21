@@ -35,6 +35,10 @@ const catalogPath = join(registryDir, 'catalog.json')
 
 /** Plugin mẫu được đưa lên Marketplace chính thức (thư mục trong packages/plugin-sdk/examples). */
 const PLUGINS = ['hello-world', 'output-highlighter', 'access-log-analyzer']
+// Nguồn của người phát hành khác mà Marketplace chính thức đề xuất: app tự thêm chúng nên người mới mở
+// Market đã thấy plugin của các nguồn đó (khoá, kèm nút Mua / Xin mã). Chỉ tên + URL danh mục + khoá
+// CÔNG KHAI; danh mục của nguồn đó vẫn phải ký đúng khoá này thì app mới nhận.
+const FEATURED = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'official-featured.json'), 'utf8'))
 const SOURCE_NAME = 'Infra Companion'
 const CATALOG_PREFIX = 'infra-plugin-catalog-v1\n'
 
@@ -89,6 +93,7 @@ try {
     distRepo: null,
     github: null,
     sequence: previous?.sequence ?? 0,
+    featured: FEATURED,
     plugins: {},
     licenses: []
   }
@@ -104,7 +109,10 @@ try {
   const pub = { keysDir, statePath: join(keysDir, 'publisher.json'), state, privateKey, master: randomBytes(32) }
 
   mkdirSync(packagesDir, { recursive: true })
-  let changed = previous === null || (previous.plugins ?? []).some((p) => !PLUGINS.includes(p.id))
+  let changed =
+    previous === null ||
+    (previous.plugins ?? []).some((p) => !PLUGINS.includes(p.id)) ||
+    JSON.stringify(previous.featured ?? []) !== JSON.stringify(FEATURED)
   for (const id of PLUGINS) {
     const dir = join(examplesDir, id)
     const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'))

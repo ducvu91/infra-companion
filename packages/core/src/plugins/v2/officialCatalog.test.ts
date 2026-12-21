@@ -58,4 +58,12 @@ describe('Marketplace chính thức (docs/landing/registry/catalog.json)', () =>
       expect(entry.version, `${entry.id}: chạy lại node scripts/build-official-catalog.mjs`).toBe(manifest.version)
     }
   })
+
+  test('nguồn đề xuất trong danh mục khớp scripts/official-featured.json (sửa file mà quên chạy lại script → đỏ)', () => {
+    if (!r.ok) return
+    const wanted = JSON.parse(readFileSync(join(ROOT, 'scripts', 'official-featured.json'), 'utf8')) as unknown[]
+    // Mọi entry trong file phải sống sót qua bộ đọc của app (entry sai bị app bỏ im lặng)
+    expect(r.catalog.featured, 'chạy lại node scripts/build-official-catalog.mjs').toEqual(wanted)
+    for (const f of r.catalog.featured) expect(f.catalogUrl.startsWith('https://'), f.name).toBe(true)
+  })
 })

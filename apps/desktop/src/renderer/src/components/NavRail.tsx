@@ -6,6 +6,7 @@ import { useTabsStore } from '../stores/tabs'
 import { useUiStore, type NavSection } from '../stores/ui'
 import { useWorkspacesStore } from '../stores/workspaces'
 import { NAV_ITEM_BY_ID, goToSection, useNavMenu } from '../features/navigator/nav'
+import { usePluginsV2Store } from '../stores/pluginsV2'
 import { BlockLayoutPanel } from './BlockLayoutPanel'
 import { GearIcon, NavGlyph } from './icons'
 import { useT } from '../i18n'
@@ -33,6 +34,7 @@ export function NavRail() {
   const section = resolveNavigatorSection(useUiStore((s) => s.navSection))
   const setModal = useUiStore((s) => s.setModal)
   const activeId = useTabsStore((s) => s.activeId)
+  const onMarket = useTabsStore((s) => s.tabs.some((tab) => tab.id === s.activeId && tab.kind === 'plugins'))
   const hosts = useDataStore((s) => s.hosts)
   const tunnels = useDataStore((s) => s.tunnels)
   const tunnelStates = useDataStore((s) => s.tunnelStates)
@@ -112,8 +114,16 @@ export function NavRail() {
         ))}
       </nav>
 
-      {/* Hai lối ra quen tay của mọi app ghim ở đáy — không cuộn theo danh sách mục. */}
+      {/* Market + hai lối ra quen tay của mọi app ghim ở đáy — không cuộn theo danh sách mục. */}
       <div className="border-edge space-y-0.5 border-t px-1.5 py-1">
+        {/* Market (plugin + theme): ghim đáy cho dễ thấy, mở thẳng tab Khám phá */}
+        <NavButton
+          glyph="market"
+          label={t('market.label')}
+          collapsed={collapsed}
+          active={onMarket}
+          onClick={() => usePluginsV2Store.getState().openCenter('market')}
+        />
         <NavButton glyph="settings" label={t('settings.title')} collapsed={collapsed} onClick={() => setModal('settings')} />
         <NavButton glyph="help" label={t('help.title')} collapsed={collapsed} onClick={() => setModal('help')} />
       </div>

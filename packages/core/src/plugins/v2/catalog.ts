@@ -1,5 +1,5 @@
 import { semverGt } from '../registry'
-import { b64urlDecode, unwrapContentKey, verifyEd25519 } from './distCodec'
+import { b64urlDecode, ed25519PublicKey, unwrapContentKey, verifyEd25519 } from './distCodec'
 import { isAllowedCatalogUrl, type LicenseV1 } from './license'
 import { PLUGIN_CATEGORIES, PLUGIN_PERMISSIONS, parsePluginTags, type PluginCategory, type PluginPermission } from './manifest'
 
@@ -21,6 +21,8 @@ export const PACKAGE_MAX_BYTES = 64 * 1024 * 1024
 const MAX_PLUGINS = 500
 const MAX_KEYS_PER_PLUGIN = 5000
 const MAX_REVOKED = 10000
+/** Số nguồn đề xuất tối đa một danh mục được ghi (chỉ danh mục chính thức được app nghe theo). */
+export const MAX_FEATURED_SOURCES = 8
 
 const PLUGIN_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-.]+)?$/
@@ -81,6 +83,39 @@ export interface CatalogV1 {
   plugins: CatalogPluginEntry[]
   /** Entry bị bỏ và vì sao — để Marketplace báo, không im lặng mất plugin. */
   dropped: Array<{ id: string | null; errors: string[] }>
+  /**
+   * Nguồn của người phát hành khác mà danh mục này đề xuất. App CHỈ nghe theo trường này ở danh mục
+   * chính thức (nguồn cài sẵn): nhờ đó người mới mở Market đã thấy plugin của các nguồn đó (khoá,
+   * kèm nút Mua / Xin mã) mà không cần ai gửi link. Danh mục khác ghi thì bị bỏ qua.
+   */
+  featured: CatalogFeaturedSource[]
+}
+
+export interface CatalogFeaturedSource {
+  name: string
+  catalogUrl: string
+  /** Khoá công khai ed25519 (base64url) của nguồn — danh mục của nguồn đó phải ký bằng khoá này. */
+  key: string
+}
+
+/**
+ * Đọc danh sách nguồn đề xuất. Entry sai (URL không https, khoá hỏng, trùng, hay chính là nguồn này)
+ * bị bỏ riêng lẻ: trường này sai không làm hỏng cả danh mục (app cũ còn không đọc nó).
+ */
+export function parseFeaturedSources(raw: unknown, ownKey: string): CatalogFeaturedSource[] {
+  if (!Array.isArray(raw)) return []
+  const out: CatalogFeaturedSource[] = []
+  const seen = new Set<string>([ownKey])
+  for (const e of raw) {
+    if (out.length >= MAX_FEATURED_SOURCES) break
+    if (!isObj(e)) continue
+    const name = optText(e.name, 80)
+    const { catalogUrl, key } = e
+    if (!name || !isAllowedCatalogUrl(catalogUrl) || typeof key !== 'string' || !ed25519PublicKey(key) || seen.has(key)) continue
+    seen.add(key)
+    out.push({ name, catalogUrl, key })
+  }
+  return out
 }
 
 export type CatalogError = 'json' | 'format' | 'signature' | 'key' | 'version'
@@ -347,7 +382,8 @@ export function parseCatalog(text: string, expectedKey: string, minSequence = 0)
       contact: parseContact(p.contact),
       revoked,
       plugins,
-      dropped
+      dropped,
+      featured: parseFeaturedSources(p.featured, expectedKey)
     }
   }
 }

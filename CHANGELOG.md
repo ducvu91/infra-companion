@@ -5,6 +5,29 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.15.2] — 2026-12-21
+
+### Added
+
+- **The Market shows suggested sources.** Until now you only saw the free plugins of the official source; plugins from other publishers appeared only after you pasted their source link or an activation code. Now the official source can suggest other sources, and the app adds them to **Browse** by itself, with a **Suggested** badge. You see their plugins, prices and the **Buy** / **Get a code** buttons right away, without asking anyone for a link first. Nothing is installed until you click **Install**, and restricted plugins still need a code.
+  - Every suggested source is signed. The app takes suggestions only from the official source, and at most 8.
+  - Don't want one? **Hide source** removes it, and the app won't add it again. If you later add it yourself with its link or a code, it stays like any source you added.
+
+### Changed
+
+- **Plugins is now called Market, and it is one click away.** Before, it was only in the `⋯` menu and on **All features**. Now:
+  - the **Infra** layout has a **Market** button on the right of the tab bar;
+  - the **Navigator** and **Workbench** layouts have a shop icon just above ⚙ in the left column.
+  
+  Both open the Market straight on its **Browse** page, which was called *Marketplace*. The `⋯` menu and the Command Palette entries are called **Market** too. Nothing else changed: your plugins, sources and codes stay as they are.
+
+### For plugin authors
+
+- **Keep your theme smooth.** The SDK guide has a new section on what makes a theme slow. The main one is SVG backgrounds or frames that use filters (`feTurbulence` and similar): the GPU works them out again on every repaint, which made scrolling about 15 times slower in one theme we measured. Draw them once into WebP or PNG instead.
+- **`infra-publish license issue` now needs `--plugins`.** Before, leaving it out made a code that opens **every** plugin of your source, including ones you publish later, which is easy to do by accident. Now the command stops and asks. Write the plugin ids (`--plugins my-plugin`), or `--plugins "*"` if you really want all of them. Codes you already issued keep working.
+
+---
+
 ## [0.15.1] — 2026-12-19
 
 ### Changed

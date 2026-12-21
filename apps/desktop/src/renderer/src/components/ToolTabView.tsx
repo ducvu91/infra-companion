@@ -73,7 +73,7 @@ const TOOLS: Partial<Record<ToolTabKind, { icon: string; titleKey: I18nKey; rend
   office: { icon: '🏢', titleKey: 'office.title', render: () => <OfficePanel /> },
   bulk: { icon: '⚡', titleKey: 'bulk.title', render: () => <BulkRunPanel /> },
   codex: { icon: '🤖', titleKey: 'codex.title', render: () => <CodexPanel embedded /> },
-  plugins: { icon: '🧩', titleKey: 'pv2.center.title', render: () => <PluginCenter /> }
+  plugins: { icon: '🛍️', titleKey: 'pv2.center.title', render: () => <PluginCenter /> }
 }
 
 export function ToolTabView({ kind, active }: { kind: ToolTabKind; active: boolean }) {

@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -29,6 +30,7 @@ interface Publisher {
     licenses: Array<{ lid: string }>
     backupDir?: string
     contact?: { url: string; label: string | null }
+    featured?: Array<{ name: string; catalogUrl: string; key: string }>
     plugins: Record<string, { price?: string; buyUrl?: string }>
   }
 }
@@ -614,5 +616,33 @@ describe('sao lưu thư mục người phát hành + sequence theo đồng hồ'
     const gone = join(work, 'unplugged', 'backup')
     expect(() => tool.snapshotPublisher(pub.keysDir, gone, NOW)).toThrow(/does not exist/)
     expect(existsSync(join(work, 'unplugged'))).toBe(false)
+  })
+})
+
+describe('công cụ phát hành: cấp mã theo plugin, nguồn đề xuất', () => {
+  test('cấp mã mà không ghi --plugins thì từ chối (trước đây ngầm mở mọi plugin)', () => {
+    expect(() => tool.issueLicense(pub, { name: 'Tester', machine: MACHINE }, NOW)).toThrow(/--plugins is required/)
+    expect(() => tool.issueLicense(pub, { name: 'Tester', machine: MACHINE, plugins: '' }, NOW)).toThrow(/--plugins is required/)
+    expect(() => tool.issueLicense(pub, { name: 'Tester', machine: MACHINE, plugins: ' , ' }, NOW)).toThrow(/no plugin id/)
+  })
+
+  test('featured trong publisher.json ra danh mục và app đọc lại đúng; sai thì từ chối trước khi ghi', () => {
+    const other = generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
+    const before = pub.state.sequence
+    pub.state.featured = [{ name: 'Example Plugins', catalogUrl: 'https://example.com/dist/catalog.json', key: other }]
+    try {
+      const c = catalogOf(readFileSync(tool.buildCatalog(pub, { out: join(work, 'out-featured') }, NOW + 60_000), 'utf8'))
+      expect(c.featured).toEqual([{ name: 'Example Plugins', catalogUrl: 'https://example.com/dist/catalog.json', key: other }])
+      pub.state.featured = [{ name: 'Chính nó', catalogUrl: 'https://example.com/x/catalog.json', key: pub.state.key }]
+      expect(() => tool.buildCatalog(pub, { out: join(work, 'out-featured') }, NOW + 120_000)).toThrow(/own key/)
+      pub.state.featured = [{ name: 'http', catalogUrl: 'http://example.com/x/catalog.json', key: other }]
+      expect(() => tool.buildCatalog(pub, { out: join(work, 'out-featured') }, NOW + 120_000)).toThrow(/https/)
+    } finally {
+      delete pub.state.featured
+    }
+    expect(pub.state.sequence).toBeGreaterThan(before)
+    // Không có featured: danh mục không có trường đó (danh mục chính thức cũ giữ nguyên từng byte)
+    const plain = JSON.parse(JSON.parse(readFileSync(tool.buildCatalog(pub, { out: join(work, 'out-featured') }, NOW + 180_000), 'utf8')).payload)
+    expect('featured' in plain).toBe(false)
   })
 })

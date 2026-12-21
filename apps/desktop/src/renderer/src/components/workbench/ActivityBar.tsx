@@ -1,4 +1,5 @@
 import { useDataStore } from '../../stores/data'
+import { usePluginsV2Store } from '../../stores/pluginsV2'
 import { useTabsStore } from '../../stores/tabs'
 import { useUiStore, type NavSection, type WorkbenchPage } from '../../stores/ui'
 import { NAV_ITEMS } from '../../features/navigator/nav'
@@ -49,6 +50,8 @@ export function ActivityBar() {
   const tunnelStates = useDataStore((s) => s.tunnelStates)
 
   const runningTunnels = tunnels.some((r) => tunnelStates[r.id]?.status === 'active')
+  // Boolean, không trả mảng mới: selector zustand trả đối tượng mới mỗi lần là lặp render vô hạn
+  const onMarket = useTabsStore((s) => s.tabs.some((tab) => tab.id === s.activeId && tab.kind === 'plugins'))
 
   return (
     <div className="border-edge flex w-14 shrink-0 flex-col items-center border-r py-2 select-none">
@@ -79,6 +82,15 @@ export function ActivityBar() {
         )
       })}
       <div className="flex-1" />
+      {/* Market (plugin + theme) ghim ngay trên cụm đáy: trước chỉ có trong menu ⋯ / Tất cả tính năng,
+          người dùng không tìm ra. Mở thẳng vào tab Khám phá của Market. */}
+      <RailButton
+        glyph="market"
+        label={t('market.open')}
+        active={onMarket}
+        flat
+        onClick={() => usePluginsV2Store.getState().openCenter('market')}
+      />
       {/* Panel đáy (Monitoring / Log / Tunnels dưới terminal) — sáng khi đang mở, Ctrl+J cũng bật/tắt */}
       <RailButton glyph="bottom" label={t('workbench.bottomToggle')} active={bottomOpen} flat onClick={toggleBottom} />
       <RailButton glyph="settings" label={t('settings.title')} onClick={() => setModal('settings')} />

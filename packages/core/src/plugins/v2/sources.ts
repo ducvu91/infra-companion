@@ -8,7 +8,7 @@ import type {
   PluginV2InstallVia,
   PluginV2LockReason
 } from '@infra/shared'
-import { catalogHasUpdate, type CatalogPluginEntry, type CatalogV1 } from './catalog'
+import { catalogHasUpdate, type CatalogFeaturedSource, type CatalogPluginEntry, type CatalogV1 } from './catalog'
 import { ed25519PublicKey, keyFingerprint } from './distCodec'
 import { evaluateLicense, isAllowedCatalogUrl, sourceIdOf, type LicenseStatus, type LicenseV1, type SourceRef } from './license'
 import { isCompatibleWithApp } from './manifest'
@@ -34,6 +34,12 @@ export interface SourceRecord {
   key: string
   name: string
   builtin: boolean
+  /**
+   * Nguồn do danh mục chính thức đề xuất, app tự thêm (người dùng chưa tự dán link / mã của nó).
+   * Danh mục chính thức thôi đề xuất thì app tự gỡ nếu chưa cài gì từ nó. Người dùng tự thêm lại
+   * (link / mã) thì cờ này về false: nguồn thành của họ, không bị gỡ theo danh mục chính thức nữa.
+   */
+  featured: boolean
   addedAt: number
   /** `sequence` cao nhất đã thấy — danh mục thấp hơn bị từ chối (chống đưa lại danh mục cũ). */
   lastSequence: number
@@ -135,6 +141,8 @@ export interface SourcesState {
   sources: Record<string, SourceRecord>
   installs: Record<string, InstallRecord>
   github: Record<string, GithubRecord>
+  /** Nguồn đề xuất người dùng đã gỡ: không tự thêm lại. Tự dán link / mã thì bỏ khỏi đây. */
+  hiddenFeatured: string[]
 }
 
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -145,7 +153,7 @@ const ERRORS: readonly MarketplaceV2SourceError[] = ['network', 'http', 'too-lar
 const VIAS: readonly PluginV2InstallVia[] = ['public', 'license', 'github']
 
 export function emptySourcesState(): SourcesState {
-  return { version: 1, sources: {}, installs: {}, github: {} }
+  return { version: 1, sources: {}, installs: {}, github: {}, hiddenFeatured: [] }
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -172,6 +180,7 @@ export function parseSourcesState(raw: string | null): SourcesState {
         key: s.key as string,
         name: text(s.name, 80) ?? id,
         builtin: s.builtin === true,
+        featured: s.builtin !== true && s.featured === true,
         addedAt: num(s.addedAt) ?? 0,
         lastSequence: num(s.lastSequence) ?? 0,
         fetchedAt: num(s.fetchedAt),
@@ -195,6 +204,9 @@ export function parseSourcesState(raw: string | null): SourcesState {
       state.github[sourceId] = { login: text(g.login, 39), lastOkAt: num(g.lastOkAt), lastCheckAt: num(g.lastCheckAt), lost: g.lost === true }
     }
   }
+  if (Array.isArray(data.hiddenFeatured)) {
+    state.hiddenFeatured = [...new Set(data.hiddenFeatured.filter((x): x is string => typeof x === 'string' && SOURCE_ID_RE.test(x)))].slice(0, 200)
+  }
   return state
 }
 
@@ -209,20 +221,62 @@ export function serializeSourcesState(state: SourcesState): string {
 export function addSource(state: SourcesState, ref: SourceRef, now: number, builtin = false): SourcesState {
   const id = sourceIdOf(ref.key)
   const existing = state.sources[id]
-  if (existing && (existing.builtin || existing.catalogUrl === ref.catalogUrl) && existing.builtin === builtin) return state
+  // Người dùng tự thêm (link / mã): nguồn thành của họ — bỏ cờ đề xuất và bỏ khỏi danh sách đã ẩn
+  const hiddenFeatured = state.hiddenFeatured.filter((x) => x !== id)
+  const adopted = hiddenFeatured.length !== state.hiddenFeatured.length || (existing?.featured ?? false)
+  if (existing && (existing.builtin || existing.catalogUrl === ref.catalogUrl) && existing.builtin === builtin && !adopted) return state
   const record: SourceRecord = existing
-    ? { ...existing, catalogUrl: existing.builtin ? existing.catalogUrl : ref.catalogUrl, builtin: existing.builtin || builtin }
-    : { id, catalogUrl: ref.catalogUrl, key: ref.key, name: ref.name, builtin, addedAt: now, lastSequence: 0, fetchedAt: null, error: null, errorDetail: null }
-  return { ...state, sources: { ...state.sources, [id]: record } }
+    ? { ...existing, catalogUrl: existing.builtin ? existing.catalogUrl : ref.catalogUrl, builtin: existing.builtin || builtin, featured: false }
+    : { id, catalogUrl: ref.catalogUrl, key: ref.key, name: ref.name, builtin, featured: false, addedAt: now, lastSequence: 0, fetchedAt: null, error: null, errorDetail: null }
+  return { ...state, sources: { ...state.sources, [id]: record }, hiddenFeatured }
 }
 
-export function removeSource(state: SourcesState, sourceId: string): SourcesState {
-  if (!state.sources[sourceId] || state.sources[sourceId]!.builtin) return state
+function dropSource(state: SourcesState, sourceId: string): SourcesState {
   const sources = { ...state.sources }
   delete sources[sourceId]
   const github = { ...state.github }
   delete github[sourceId]
   return { ...state, sources, github }
+}
+
+/** Gỡ nguồn người dùng bấm gỡ. Nguồn đề xuất thì ghi nhớ để không tự thêm lại. */
+export function removeSource(state: SourcesState, sourceId: string): SourcesState {
+  const src = state.sources[sourceId]
+  if (!src || src.builtin) return state
+  const next = dropSource(state, sourceId)
+  return src.featured && !next.hiddenFeatured.includes(sourceId) ? { ...next, hiddenFeatured: [...next.hiddenFeatured, sourceId] } : next
+}
+
+/**
+ * Áp danh sách nguồn đề xuất của danh mục CHÍNH THỨC (nơi gọi phải bảo đảm điều đó): thêm nguồn
+ * chưa có và chưa bị người dùng ẩn; nguồn đề xuất mà danh mục thôi ghi thì gỡ nếu chưa cài plugin
+ * nào từ nó (đề xuất nhầm / nguồn bị lộ khoá thì rút được). Nguồn người dùng tự thêm không bị đụng.
+ * `added` = id nguồn mới thêm, để nơi gọi tải danh mục của chúng.
+ */
+export function applyFeaturedSources(state: SourcesState, featured: readonly CatalogFeaturedSource[], now: number): { state: SourcesState; added: string[] } {
+  let next = state
+  const added: string[] = []
+  const listed = new Set<string>()
+  for (const f of featured) {
+    const id = sourceIdOf(f.key)
+    listed.add(id)
+    const existing = next.sources[id]
+    if (existing) {
+      // Nguồn chính thức đổi chỗ đặt danh mục của nguồn đề xuất: theo (chỉ khi app tự thêm nó)
+      if (existing.featured && existing.catalogUrl !== f.catalogUrl) next = { ...next, sources: { ...next.sources, [id]: { ...existing, catalogUrl: f.catalogUrl } } }
+      continue
+    }
+    if (next.hiddenFeatured.includes(id)) continue
+    const record: SourceRecord = { id, catalogUrl: f.catalogUrl, key: f.key, name: f.name, builtin: false, featured: true, addedAt: now, lastSequence: 0, fetchedAt: null, error: null, errorDetail: null }
+    next = { ...next, sources: { ...next.sources, [id]: record } }
+    added.push(id)
+  }
+  for (const src of Object.values(next.sources)) {
+    if (!src.featured || listed.has(src.id)) continue
+    if (Object.values(next.installs).some((i) => i.sourceId === src.id)) continue
+    next = dropSource(next, src.id)
+  }
+  return { state: next, added }
 }
 
 export function recordCatalog(state: SourcesState, sourceId: string, catalog: CatalogV1, now: number): SourcesState {
@@ -430,6 +484,7 @@ export function buildMarketplace(input: MarketplaceInput): MarketplaceV2SourceDt
         catalogUrl: src.catalogUrl,
         fingerprint: keyFingerprint(src.key),
         builtin: src.builtin,
+        featured: src.featured,
         fetchedAt: src.fetchedAt,
         error: src.error,
         errorDetail: src.errorDetail,

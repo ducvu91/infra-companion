@@ -9,6 +9,7 @@ import { pluginText, usePluginsV2Store } from '../stores/pluginsV2'
 import { tabColor } from '../lib/groupColor'
 import { goToSection } from '../features/navigator/nav'
 import { QuickRunMenu } from './QuickRunMenu'
+import { NavGlyph } from './icons'
 import { NeonPromo } from './NeonPromo'
 import { useT } from '../i18n'
 
@@ -48,7 +49,7 @@ const TOOL_TAB_META: Record<ToolTabKind, { label: string; icon: string }> = {
   office: { label: 'Infra office', icon: '🏢' },
   bulk: { label: 'Bulk run', icon: '⚡' },
   codex: { label: 'Codex', icon: '🤖' },
-  plugins: { label: 'Plugins', icon: '🧩' }
+  plugins: { label: 'Market', icon: '🛍️' }
 }
 
 function toolMeta(kind: AppTab['kind']): { label: string; icon: string } | undefined {
@@ -324,6 +325,26 @@ export function TabsBar() {
           )
         })}
       </div>
+
+      {/* Market (plugin + theme) cho bố cục Infra: nút có chữ ở cụm phải thanh tab, luôn thấy dù đang ở
+          tab nào. Workbench / Navigator đã có ô Market ghim ở cột trái nên không lặp lại ở đây. */}
+      {layout === 'infra' && (
+        <button
+          type="button"
+          className={`ui-market-btn mr-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium ${
+            tabs.some((tab) => tab.id === activeId && tab.kind === 'plugins')
+              ? 'border-accent/60 bg-accent-soft text-content'
+              : 'border-edge text-muted hover:bg-hover hover:text-content'
+          }`}
+          title={t('market.open')}
+          onClick={() => usePluginsV2Store.getState().openCenter('market')}
+        >
+          <span className="text-accent flex">
+            <NavGlyph id="market" size={14} />
+          </span>
+          {t('market.label')}
+        </button>
+      )}
 
       <QuickRunMenu />
 

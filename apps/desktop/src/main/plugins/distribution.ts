@@ -8,6 +8,7 @@ import {
   OFFICIAL_REGISTRY_PUBLIC_KEY_PEM,
   PACKAGE_FILE_NAME,
   addSource,
+  applyFeaturedSources,
   availableUpdate,
   b64urlDecode,
   b64urlEncode,
@@ -566,6 +567,26 @@ export class PluginDistribution {
     } catch {
       /* không lưu tạm được: lần sau tải lại */
     }
+    // Chỉ danh mục CHÍNH THỨC (khoá ghim trong app) được đề xuất nguồn khác; nguồn khác ghi thì bỏ qua
+    if (src.builtin) await this.applyFeatured(r.catalog.featured)
+  }
+
+  /**
+   * Thêm nguồn đề xuất mới (rồi tải danh mục của chúng) và gỡ nguồn đề xuất danh mục chính thức đã
+   * rút. Logic quyết định nằm ở `applyFeaturedSources` (core, có test).
+   */
+  private async applyFeatured(featured: Parameters<typeof applyFeaturedSources>[1]): Promise<void> {
+    const before = Object.keys(this.state.sources)
+    const { state, added } = applyFeaturedSources(this.state, featured, Date.now())
+    if (state === this.state) return
+    this.saveState(state)
+    for (const id of before) {
+      if (state.sources[id]) continue
+      delete this.catalogs[id]
+      rmSync(join(this.catalogDir, `${id}.json`), { force: true })
+      if (this.vaultUnlocked()) this.deps.getVault().pluginSecretDelete('github', id)
+    }
+    await Promise.all(added.map((id) => this.refreshOne(id)))
   }
 
   /**

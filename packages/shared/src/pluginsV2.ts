@@ -347,6 +347,8 @@ export interface MarketplaceV2SourceDto {
   fingerprint: string
   /** Marketplace chính thức (cài sẵn, không gỡ được). */
   builtin: boolean
+  /** Nguồn do Marketplace chính thức đề xuất, app tự thêm; gỡ thì không tự thêm lại. */
+  featured: boolean
   fetchedAt: number | null
   error: MarketplaceV2SourceError | null
   errorDetail: string | null

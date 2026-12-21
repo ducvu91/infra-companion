@@ -8,7 +8,7 @@
  *   node infra-publish.mjs init --name "Your name" --dist-repo you/plugins-dist [--github-repo you/plugins --github-client-id Iv23...]
  *                                [--contact-url <url> [--contact-label <text>]]
  *   node infra-publish.mjs pack <built-plugin-dir> [--access restricted|public] [--price "<text>"] [--buy-url <url>]
- *   node infra-publish.mjs license issue --name "Holder" --machine XXXX-XXXX-XXXX-XXXX [--plugins id1,id2] [--days 365]
+ *   node infra-publish.mjs license issue --name "Holder" --machine XXXX-XXXX-XXXX-XXXX --plugins id1,id2|* [--days 365]
  *   node infra-publish.mjs license revoke <license-id>
  *   node infra-publish.mjs license list
  *   node infra-publish.mjs contact --url <url> [--label <text>]   where buyers ask for / buy a code (whole source)
@@ -119,6 +119,25 @@ export function fillContactUrl(url, values = {}) {
     url.replace(PLACEHOLDER_RE, (_m, key) => encodeURIComponent(values[key] ?? '')),
     'the URL'
   )
+}
+
+/**
+ * Other publishers' sources this catalog suggests (`featured` in publisher.json). The app follows
+ * this list ONLY from its official Marketplace; any other catalog may carry it and it is ignored.
+ */
+const FEATURED_MAX = 8
+function checkFeatured(list, ownKey) {
+  if (list === undefined || list === null) return []
+  if (!Array.isArray(list) || list.length > FEATURED_MAX) fail(`featured must be a list of at most ${FEATURED_MAX} sources`)
+  const seen = new Set([ownKey])
+  return list.map((f, i) => {
+    const name = checkCatalogText(f?.name, 80, `featured[${i}].name`)
+    if (typeof f.catalogUrl !== 'string' || !/^https:\/\/[^\s]+$/.test(f.catalogUrl)) fail(`featured[${i}].catalogUrl must be an https URL`)
+    if (typeof f.key !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(f.key)) fail(`featured[${i}].key must be the source's public key (43 base64url characters)`)
+    if (seen.has(f.key)) fail(`featured[${i}]: duplicate key, or this catalog's own key`)
+    seen.add(f.key)
+    return { name, catalogUrl: f.catalogUrl, key: f.key }
+  })
 }
 
 function checkContact(contact) {
@@ -308,7 +327,13 @@ export function issueLicense(pub, opts, now = Date.now()) {
   const machine = normalizeMachineCode(opts.machine ?? '')
   if (!machine) fail('--machine must be the 16-character machine code shown in the app (Plugin Center → Enter code)')
   const known = Object.keys(pub.state.plugins)
-  const plugins = opts.plugins && opts.plugins !== '*' ? String(opts.plugins).split(',').map((s) => s.trim()).filter(Boolean) : ['*']
+  // --plugins is required: a code that silently covered every plugin (the old default) also unlocks
+  // plugins the holder never paid for, including the ones you publish later. "*" must be written out.
+  if (opts.plugins === undefined || opts.plugins === null || String(opts.plugins).trim() === '' || opts.plugins === true) {
+    fail(`--plugins is required: the plugin ids this code unlocks, e.g. --plugins ${known[0] ?? 'my-plugin'} (or --plugins "*" for every plugin, now and later)`)
+  }
+  const plugins = String(opts.plugins).trim() === '*' ? ['*'] : String(opts.plugins).split(',').map((s) => s.trim()).filter(Boolean)
+  if (plugins.length === 0) fail('--plugins lists no plugin id')
   for (const id of plugins) {
     if (id !== '*' && !ID_RE.test(id)) fail(`Not a plugin id: ${id}`)
     if (id !== '*' && !known.includes(id)) console.warn(`warning: "${id}" has not been packed yet — the code will cover it once you pack it`)
@@ -475,6 +500,7 @@ export function buildCatalog(pub, opts = {}, now = Date.now()) {
   // publisher.json may have been edited by hand: same checks as the app (which would drop the field),
   // all of them before anything changes
   const contact = checkContact(s.contact)
+  const featured = checkFeatured(s.featured, s.key)
   const extras = {}
   for (const [id, p] of Object.entries(s.plugins)) {
     extras[id] = {}
@@ -518,6 +544,7 @@ export function buildCatalog(pub, opts = {}, now = Date.now()) {
     github: s.github,
     // Only when set: catalogs without a contact stay byte-for-byte what they were (official Marketplace)
     ...(contact ? { contact } : {}),
+    ...(featured.length > 0 ? { featured } : {}),
     revoked: s.licenses.filter((l) => l.revoked).map((l) => l.lid),
     plugins
   })
