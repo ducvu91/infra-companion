@@ -27,4 +27,11 @@ paths = [
   # scan chạy `fetch-depth: 0` → chuỗi đã nằm trong lịch sử commit, đổi giá trị ở commit sau
   # KHÔNG làm scan lịch sử hết đỏ.
   '''packages/core/src/localdev/wpConfig\.test\.ts''',
+  # Danh sách nguồn plugin mà danh mục chính thức gợi ý: trường "key" là PUBLIC key ed25519
+  # (base64url 43 ký tự) dùng để KIỂM chữ ký danh mục của nguồn đó — công khai theo thiết kế,
+  # vốn nằm trong mọi link nguồn `IPS1.` phát cho người dùng. Rule `generic-api-key` bắt theo
+  # từ khoá "key" + entropy nên báo nhầm. File chỉ được chứa public key: officialCatalog.test.ts
+  # kiểm nó khớp danh mục đã ký, và parseFeaturedSources từ chối mọi giá trị không phải public
+  # key ed25519 hợp lệ. Private key ký danh mục KHÔNG bao giờ nằm trong repo.
+  '''scripts/official-featured\.json''',
 ]
