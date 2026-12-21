@@ -1,6 +1,8 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import {
-  applySecurityNames,
+  applyInstalledVersions,
+  applySecurityInfo,
+  cveInfoCommand,
   detectManagerCommand,
   BIG_FILE_MIN_KB,
   bigFilesCommand,
@@ -9,7 +11,11 @@ import {
   execOnce,
   parseBigFiles,
   parseDfWithInodes,
-  parseSecurityNames,
+  parseCveDescriptions,
+  parseInstalledVersions,
+  parseOsName,
+  parseSecurityInfo,
+  parseVulns,
   securityListCommand,
   parseDu,
   parseManager,
@@ -19,15 +25,18 @@ import {
   updatesCommand,
   writeCrontabCommand,
   writeSucceeded,
-  type CronScope
+  type CronScope,
+  type VulnRow
 } from '@infra/core'
 import {
   IPC,
   type CronReadResult,
+  type CveInfoDto,
   type CronWriteResult,
   type DiskFilesResultDto,
   type DiskUsageResultDto,
-  type HostUpdatesDto
+  type HostUpdatesDto,
+  type PackageManagerDto
 } from '@infra/shared'
 import { makeHostKeyVerifier, prepareConnection } from './connection'
 import { touchActivity } from './vault'
@@ -41,6 +50,10 @@ const PKG_TIMEOUT_MS = 60_000
  * dựng lại sqlite cache trong bộ nhớ và mất hàng chục giây — 60s là quá sát, đã timeout thật.
  */
 const PKG_LIST_TIMEOUT_MS = 180_000
+/** Trần output của lần đọc updateinfo + `rpm -qa` (máy vài nghìn gói ≈ 100–200 KB). */
+const SEC_MAX_BYTES = 8 * 1024 * 1024
+/** Trần output `updateinfo info`: vài KB mỗi advisory, vài trăm advisory vẫn dưới mức này. */
+const CVE_INFO_MAX_BYTES = 16 * 1024 * 1024
 
 /**
  * F36/F37 — chẩn đoán CHỈ ĐỌC trên host: đĩa đầy ở đâu, máy nào cần vá gì.
@@ -53,19 +66,22 @@ export function registerDiagIpc(): void {
     event: IpcMainInvokeEvent,
     hostId: string,
     command: string,
-    timeoutMs: number
-  ): Promise<{ ok: boolean; stdout: string; error?: string }> => {
+    timeoutMs: number,
+    maxOutputBytes?: number
+  ): Promise<{ ok: boolean; stdout: string; error?: string; truncated?: boolean }> => {
     const prepared = await prepareConnection(event.sender, hostId)
     const res = await execOnce(prepared.chain, command, makeHostKeyVerifier(event.sender), {
       loginSteps: prepared.loginSteps,
-      timeoutMs
+      timeoutMs,
+      maxOutputBytes
     })
     return {
       // `du`/`df` trả code khác 0 khi có thư mục không đọc được, nhưng phần đọc được vẫn dùng
       // được — nên chỉ coi là hỏng khi KHÔNG có stdout nào.
       ok: res.status === 'done' && res.stdout.trim() !== '',
       stdout: res.stdout,
-      error: res.stderr.trim() || res.error
+      error: res.stderr.trim() || res.error,
+      truncated: res.truncated
     }
   }
 
@@ -149,14 +165,16 @@ export function registerDiagIpc(): void {
     try {
       const detected = await run(event, hostId, detectManagerCommand(), PKG_TIMEOUT_MS)
       const manager = detected.ok ? parseManager(detected.stdout) : 'unknown'
+      const os = detected.ok ? parseOsName(detected.stdout) : null
       const command = updatesCommand(manager)
       if (!command) {
-        return { hostId, manager: 'unknown', updates: [], error: 'Không nhận ra package manager của máy này' }
+        return { hostId, manager: 'unknown', os, updates: [], error: 'Không nhận ra package manager của máy này' }
       }
       const listed = await run(event, hostId, command, PKG_LIST_TIMEOUT_MS)
       // stdout rỗng ở đây là HỢP LỆ: máy đã vá đủ. Chỉ báo lỗi khi lệnh thật sự hỏng.
-      if (!listed.ok && listed.error) return { hostId, manager, updates: [], error: listed.error }
+      if (!listed.ok && listed.error) return { hostId, manager, os, updates: [], error: listed.error }
       let updates = parseUpdates(manager, listed.stdout)
+      let vulns: VulnRow[] | undefined
 
       /**
        * Họ RHEL cần hỏi RIÊNG `updateinfo`: tên repo (`baseos`/`appstream`) không nói được gói
@@ -166,10 +184,15 @@ export function registerDiagIpc(): void {
        */
       const secCommand = securityListCommand(manager)
       if (secCommand && updates.length > 0) {
-        const sec = await run(event, hostId, secCommand, PKG_LIST_TIMEOUT_MS)
-        if (sec.stdout.trim() !== '') updates = applySecurityNames(updates, parseSecurityNames(sec.stdout))
+        const sec = await run(event, hostId, secCommand, PKG_LIST_TIMEOUT_MS, SEC_MAX_BYTES)
+        // Kèm mức độ + mã advisory + mã CVE (cùng một lệnh), xếp lại theo mức độ; cùng lượt đó
+        // đọc luôn bản đang cài (`rpm -qa`) vì `check-update` của họ RHEL chỉ in bản mới
+        if (sec.stdout.trim() !== '') {
+          updates = applyInstalledVersions(applySecurityInfo(updates, parseSecurityInfo(sec.stdout)), parseInstalledVersions(sec.stdout))
+          vulns = parseVulns(sec.stdout)
+        }
       }
-      return { hostId, manager, updates }
+      return { hostId, manager, os, updates, vulns, scannedAt: Date.now() }
     } catch (error) {
       return {
         hostId,
@@ -177,6 +200,25 @@ export function registerDiagIpc(): void {
         updates: [],
         error: error instanceof Error ? error.message : String(error)
       }
+    }
+  })
+
+  /**
+   * Mô tả CVE của một máy, chỉ chạy khi người dùng mở bảng lỗ hổng. Tách khỏi lần quét vì
+   * `updateinfo info` dài vài KB mỗi advisory — quét cả fleet mà kéo theo thì chậm và nặng.
+   * Có trần byte: vượt thì dùng phần đã đọc được và báo là đã cắt.
+   */
+  ipcMain.handle(IPC.DIAG_CVE_INFO, async (event, hostId: string, manager: PackageManagerDto): Promise<CveInfoDto> => {
+    touchActivity()
+    const command = cveInfoCommand(manager)
+    if (!command) return { descriptions: {} }
+    try {
+      const res = await run(event, hostId, command, PKG_LIST_TIMEOUT_MS, CVE_INFO_MAX_BYTES)
+      const descriptions = Object.fromEntries(parseCveDescriptions(res.stdout))
+      if (!res.ok && Object.keys(descriptions).length === 0) return { descriptions, error: res.error ?? 'updateinfo không trả gì' }
+      return { descriptions, truncated: res.truncated }
+    } catch (error) {
+      return { descriptions: {}, error: error instanceof Error ? error.message : String(error) }
     }
   })
 }

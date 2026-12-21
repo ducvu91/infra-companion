@@ -585,7 +585,7 @@ export {
   securityCount,
   updatesCommand
 } from './diag/packageUpdates'
-export type { HostUpdates, PackageManager, PackageUpdate } from './diag/packageUpdates'
+export type { HostUpdates, PackageManager, PackageUpdate, PatchSeverity, SecurityInfo, VulnRow } from './diag/packageUpdates'
 // F35 — đọc/sửa crontab. Phần GHI là ghi vào production: nơi gọi phải xác nhận trước.
 export {
   CRON_OK_MARKER,
@@ -605,7 +605,21 @@ export { SECURITY_COMMAND, auditFindings, auditScore, buildScan, parsePublicPort
 // F37 — đọc nhãn bảo mật từ `updateinfo` (họ RHEL không dò được qua tên repo).
 // Phần TÓM TẮT (`groupOf`/`summarizeUpdates`/`summarizeFleet`) nằm ở `@infra/shared` vì
 // renderer là nơi vẽ nó, mà renderer không import được `@infra/core` (CLAUDE.md §5).
-export { applySecurityNames, parseSecurityNames, securityListCommand } from './diag/packageUpdates'
+export {
+  applyInstalledVersions,
+  applySecurityInfo,
+  applySecurityNames,
+  cveInfoCommand,
+  parseCveDescriptions,
+  parseInstalledVersions,
+  parseOsName,
+  parseSecurityInfo,
+  parseSecurityNames,
+  parseVulns,
+  securityListCommand,
+  severityRank,
+  splitNevra
+} from './diag/packageUpdates'
 
 // ── MCP server (F50) ────────────────────────────────────────────────────────────────────────
 export { classifyMcpCommand, splitShellCommands } from './mcp/commandPolicy'

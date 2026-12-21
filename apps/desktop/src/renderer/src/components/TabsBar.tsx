@@ -5,7 +5,8 @@ import { useLocaldevStore, stackDot, type LdStackDot } from '../stores/localdev'
 import { useSettingsStore } from '../stores/settings'
 import { useUiStore } from '../stores/ui'
 import { useTabsStore, type AppTab, type ToolTabKind } from '../stores/tabs'
-import { pluginText, usePluginsV2Store } from '../stores/pluginsV2'
+import { openMarket, pluginText, usePluginUpdateCount, usePluginsV2Store } from '../stores/pluginsV2'
+import { UpdateBadge } from './plugins/UpdateBadge'
 import { tabColor } from '../lib/groupColor'
 import { goToSection } from '../features/navigator/nav'
 import { QuickRunMenu } from './QuickRunMenu'
@@ -127,6 +128,7 @@ const EDGE_SCROLL_PX = 24
 export function TabsBar() {
   const t = useT()
   const layout = useSettingsStore((s) => s.layout)
+  const pluginUpdates = usePluginUpdateCount()
   // Workbench: vùng chính khi không tab nào active có thể đang là trang khác (Snippets…) chứ không
   // phải Dashboard — khi đó 🏠 không sáng, ô đang sáng là ô của trang đó trên thanh icon.
   const onDashboard = useUiStore((s) => layout !== 'workbench' || s.workbenchPage === 'dashboard')
@@ -336,13 +338,14 @@ export function TabsBar() {
               ? 'border-accent/60 bg-accent-soft text-content'
               : 'border-edge text-muted hover:bg-hover hover:text-content'
           }`}
-          title={t('market.open')}
-          onClick={() => usePluginsV2Store.getState().openCenter('market')}
+          title={pluginUpdates > 0 ? `${t('market.open')} · ${t('market.updates', { n: pluginUpdates })}` : t('market.open')}
+          onClick={openMarket}
         >
           <span className="text-accent flex">
             <NavGlyph id="market" size={14} />
           </span>
           {t('market.label')}
+          <UpdateBadge count={pluginUpdates} />
         </button>
       )}
 

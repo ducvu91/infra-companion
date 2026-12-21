@@ -40,7 +40,27 @@ export interface PickRequest {
 }
 
 /** Tab của Plugin Center mà nơi khác có thể mở thẳng tới. */
-export type PluginCenterTarget = 'installed' | 'market'
+export type PluginCenterTarget = 'installed' | 'market' | 'updates'
+
+/**
+ * Plugin đã cài có bản mới trong nguồn của nó — nguồn cho trang Cập nhật VÀ huy hiệu số trên mọi
+ * lối vào Market, để hai nơi không bao giờ nói hai con số khác nhau. Main kiểm lại danh mục 20 giây
+ * sau khi mở app rồi 6 giờ một lần và đẩy overview mới sang, nên số tự lên mà không cần mở Market.
+ */
+export function pluginsWithUpdates(plugins: readonly PluginV2Dto[] | undefined): PluginV2Dto[] {
+  return (plugins ?? []).filter((p) => p.origin?.update)
+}
+
+/** Số plugin có bản mới. Trả SỐ (giá trị nguyên thuỷ) nên dùng thẳng trong selector được. */
+export function usePluginUpdateCount(): number {
+  return usePluginsV2Store((s) => pluginsWithUpdates(s.overview?.plugins).length)
+}
+
+/** Lối vào Market (nút thanh tab, cột trái): có bản cập nhật thì mở thẳng trang Cập nhật, không thì Khám phá. */
+export function openMarket(): void {
+  const store = usePluginsV2Store.getState()
+  store.openCenter(pluginsWithUpdates(store.overview?.plugins).length > 0 ? 'updates' : 'market')
+}
 
 /**
  * Plugin đặt được lên trang "Tất cả tính năng": chạy được và có ít nhất một trang (plugin chỉ có

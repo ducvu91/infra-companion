@@ -496,6 +496,23 @@ features" have no `data-tool`. To give every tool your own icon:
 }
 ```
 
+Plugin tiles on the Dashboard tool grid (since 0.15.3) have no `data-tool` either: they carry
+`data-plugin="<plugin id>"` and show that plugin's own icon.
+
+**Mascot** (since 0.15.3): the robot at the bottom of the Workbench icon bar (it opens the AI
+assistant) is `.ui-mascot img[data-art='hub-robot']`. CSS cannot change an `<img>` source, so push
+the original out of its box and draw yours as the background:
+
+```css
+:root[data-theme-plugin='paper-theme/paper'] .ui-mascot img[data-art='hub-robot'] {
+  object-position: -9999px 0;
+  background: url('img/mascot.webp') center / contain no-repeat;
+}
+```
+
+**Update badge** (since 0.15.3): the number of plugin updates on the Market entries is
+`.ui-update-badge` (also `[data-update-badge="<n>"]`).
+
 **Colour variables** (on `:root`; the app's named colours such as `bg-panel` or `text-muted` read
 them, so changing a variable restyles every place that uses it):
 

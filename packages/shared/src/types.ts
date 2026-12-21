@@ -1326,17 +1326,49 @@ export interface DiskFilesResultDto {
 /** F37 — bản cập nhật của một host. `manager` = 'unknown' khi không dò ra công cụ nào. */
 export type PackageManagerDto = 'apt' | 'dnf' | 'yum' | 'apk' | 'unknown'
 
+/** Mức độ theo nhà phân phối (thang của Red Hat / Rocky / Alma / Fedora). */
+export type PatchSeverityDto = 'critical' | 'important' | 'moderate' | 'low'
+
 export interface PackageUpdateDto {
   name: string
   current: string | null
   candidate: string
   security: boolean
+  /**
+   * Chỉ có ở dnf/yum (đọc `updateinfo`), chỉ trên gói bảo mật. Tuỳ chọn: apt không nói được
+   * khi đọc offline, và main của bản cũ (pnpm dev HMR) không gửi — nơi đọc phải chịu được thiếu.
+   */
+  severity?: PatchSeverityDto | null
+  advisories?: string[]
+  cves?: string[]
+}
+
+/** Một lỗ hổng (mã CVE) trên một máy, kèm các gói vá nó. Chỉ dnf/yum. */
+export interface VulnDto {
+  id: string
+  severity: PatchSeverityDto | null
+  /** Gói bị ảnh hưởng + bản vá (`version-release`). */
+  packages: Array<{ name: string; fixed: string }>
 }
 
 export interface HostUpdatesDto {
   hostId: string
   manager: PackageManagerDto
   updates: PackageUpdateDto[]
+  error?: string
+  /** Tên hệ điều hành (`PRETTY_NAME` của /etc/os-release, bỏ tên mã). Tuỳ chọn như mọi trường mới. */
+  os?: string | null
+  /** Lúc quét xong (epoch ms). */
+  scannedAt?: number
+  /** Lỗ hổng theo mã CVE — chỉ dnf/yum có; apt không nói được khi đọc offline. */
+  vulns?: VulnDto[]
+}
+
+/** Mô tả ngắn của từng CVE trên một máy, đọc từ `updateinfo info` (chỉ khi người dùng mở bảng). */
+export interface CveInfoDto {
+  descriptions: Record<string, string>
+  /** Output quá dài, đã cắt — một số CVE có thể thiếu mô tả. */
+  truncated?: boolean
   error?: string
 }
 
@@ -2841,6 +2873,8 @@ export interface InfraApi {
     diskFiles(hostId: string, path: string): Promise<DiskFilesResultDto>
     /** Liệt kê bản cập nhật đang chờ. CHỈ ĐỌC — không chạy `apt update`, không cài gì. */
     updates(hostId: string): Promise<HostUpdatesDto>
+    /** Mô tả CVE (đọc cache `updateinfo info`, chỉ đọc) — output dài nên tách khỏi lần quét. */
+    cveInfo(hostId: string, manager: PackageManagerDto): Promise<CveInfoDto>
     /**
      * Đọc crontab theo phạm vi: `user` (đang đăng nhập) · `root` (qua `sudo -n`) ·
      * `system` (`/etc/crontab` + `/etc/cron.d/*`, định dạng 6 trường có cột user).

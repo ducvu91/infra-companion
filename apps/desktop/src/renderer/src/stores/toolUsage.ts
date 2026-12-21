@@ -24,6 +24,16 @@ const PINNED_KEY = 'infra.toolPinned'
  */
 const RETIRED_TOOLS: ReadonlySet<string> = new Set(['watcher', 'log-report'])
 
+/**
+ * Khoá đếm / ghim của một plugin trên lưới. Có tiền tố để không trùng id công cụ của app (plugin
+ * tên `monitor` không được dẫm lên ô Monitoring). Plugin đã gỡ hoặc đang tắt thì id vẫn nằm trong
+ * danh sách ghim — CỐ Ý không lọc: danh sách plugin nạp bất đồng bộ lúc mở app, lọc theo nó là
+ * mất ghim mỗi lần khởi động; bật / cài lại là ô quay về đúng chỗ.
+ */
+export function pluginToolId(pluginId: string): string {
+  return `plugin:${pluginId}`
+}
+
 /** Số ô công cụ trong lưới, KHÔNG tính ô "Tất cả" ở cuối. */
 export const TOOL_GRID_SLOTS = 10
 

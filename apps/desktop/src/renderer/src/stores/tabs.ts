@@ -3,7 +3,7 @@ import type { RemoteTerminalEventDto, SessionKind, SessionStatus, TerminalCreate
 import { clearTermSession } from '../lib/termBus'
 import { errorMessage, useToastsStore } from './toasts'
 import { useDataStore } from './data'
-import { useToolUsageStore } from './toolUsage'
+import { pluginToolId, useToolUsageStore } from './toolUsage'
 
 /**
  * Cách mở lại 1 pane — lưu vào workspace để dựng lại layout. Chỉ tham chiếu hostId
@@ -442,6 +442,9 @@ export const useTabsStore = create<TabsState>((set, get) => ({
   },
 
   openPluginTab: (pluginId, pluginTabId) => {
+    // Cùng bảng đếm với công cụ (khoá `plugin:<id>`, khớp ô plugin trên lưới Dashboard): mở từ đâu
+    // cũng tính (lưới, "Tất cả tính năng", Market), để plugin hay dùng tự giành được ô như mọi công cụ.
+    useToolUsageStore.getState().record(pluginToolId(pluginId))
     set((state) => {
       const existing = state.tabs.find((t) => t.kind === 'plugin' && t.pluginId === pluginId && t.pluginTabId === pluginTabId)
       if (existing) return { activeId: existing.id }

@@ -1,9 +1,18 @@
 import { describe, expect, test } from 'vitest'
-import { groupOf, needsReboot, summarizeFleet, summarizeUpdates } from '@infra/shared'
+import { countBySeverity, distinctCves, fleetRisk, groupOf, keyPackages, needsReboot, summarizeFleet, summarizeUpdates } from '@infra/shared'
 import {
+  applyInstalledVersions,
+  applySecurityInfo,
   applySecurityNames,
+  cveInfoCommand,
   detectManagerCommand,
+  parseCveDescriptions,
+  parseInstalledVersions,
   parseManager,
+  parseOsName,
+  parseVulns,
+  splitNevra,
+  parseSecurityInfo,
   parseSecurityNames,
   parseUpdates,
   securityCount,
@@ -172,6 +181,86 @@ RHSA-2024:5678 Moderate/Sec.  kernel-core-5.14.0-427.el9.x86_64
   })
 })
 
+describe('mức độ + CVE trên dnf/yum (updateinfo)', () => {
+  // Hai dạng dòng thật của dnf 4: cột đầu là advisory (list --security) hoặc CVE (--with-cve)
+  const OUT = `Last metadata expiration check: 1:02:03 ago on Mon 21 Dec 2026.
+RHSA-2024:1234 Important/Sec. openssl-1:3.0.7-24.el9.x86_64
+RHSA-2024:1234 Important/Sec. openssl-libs-1:3.0.7-24.el9.x86_64
+RHSA-2024:9999 Critical/Sec.  kernel-core-5.14.0-427.el9.x86_64
+RHSA-2024:5555 Moderate/Sec.  kernel-core-5.14.0-427.el9.x86_64
+ALSA-2024:0042 Low/Sec.       vim-minimal-2:8.2.2637-20.el9.x86_64
+FEDORA-2024-1a2b3c4d5e None/Sec. tzdata-2024a-1.fc40.noarch
+CVE-2024-0727 Important/Sec. openssl-1:3.0.7-24.el9.x86_64
+CVE-2023-5678 Important/Sec. openssl-1:3.0.7-24.el9.x86_64
+CVE-2024-1086 Critical/Sec.  kernel-core-5.14.0-427.el9.x86_64
+CVE-2024-0727 Important/Sec. openssl-1:3.0.7-24.el9.x86_64
+`
+
+  test('một lệnh, hai lần đọc: advisory + mức độ, rồi CVE; vẫn -C và không $(…)', () => {
+    const dnf = securityListCommand('dnf')!
+    expect(dnf).toContain('updateinfo list --security --with-cve')
+    expect(dnf.match(/-C/g)).toHaveLength(2)
+    expect(securityListCommand('yum')).toContain('updateinfo list cves')
+    for (const c of [dnf, securityListCommand('yum')!]) {
+      expect(c).not.toMatch(/\$\(|`|<</)
+      expect(c).not.toMatch(/makecache|upgrade|install|--refresh/)
+    }
+  })
+
+  test('gộp theo tên gói: mức CAO NHẤT, advisory và CVE không trùng, sắp theo số', () => {
+    const info = parseSecurityInfo(OUT)
+    expect(info.get('kernel-core')).toEqual({ severity: 'critical', advisories: ['RHSA-2024:5555', 'RHSA-2024:9999'], cves: ['CVE-2024-1086'] })
+    expect(info.get('openssl')).toEqual({ severity: 'important', advisories: ['RHSA-2024:1234'], cves: ['CVE-2023-5678', 'CVE-2024-0727'] })
+    expect(info.get('vim-minimal')!.severity).toBe('low')
+  })
+
+  test('không khai mức (None/Sec.) → null, KHÔNG đoán', () => {
+    expect(parseSecurityInfo(OUT).get('tzdata')).toEqual({ severity: null, advisories: ['FEDORA-2024-1a2b3c4d5e'], cves: [] })
+  })
+
+  test('dòng rác (metadata expiration, lỗi lẫn vào) không thành gói ma', () => {
+    const info = parseSecurityInfo(OUT + 'Error: Unknown argument --with-cve\nNo match for argument: cves\n')
+    expect([...info.keys()].sort()).toEqual(['kernel-core', 'openssl', 'openssl-libs', 'tzdata', 'vim-minimal'])
+  })
+
+  test('máy không hiểu --with-cve: vẫn có advisory + mức độ, CVE rỗng', () => {
+    const only = OUT.split('\n').filter((l) => !l.startsWith('CVE-')).join('\n')
+    expect(parseSecurityInfo(only).get('openssl')).toEqual({ severity: 'important', advisories: ['RHSA-2024:1234'], cves: [] })
+  })
+
+  test('gán vào danh sách cập nhật và xếp: bảo mật trước, Critical trước Important, gói thường cuối', () => {
+    const updates = parseUpdates('dnf', 'acl.x86_64 2.3.1-4.el9 baseos\nopenssl.x86_64 1:3.0.7-24.el9 baseos\nkernel-core.x86_64 5.14.0-427.el9 baseos\ntzdata.noarch 2024a-1.fc40 updates\n')
+    const out = applySecurityInfo(updates, parseSecurityInfo(OUT))
+    expect(out.map((u) => u.name)).toEqual(['kernel-core', 'openssl', 'tzdata', 'acl'])
+    expect(out[0]).toMatchObject({ security: true, severity: 'critical', cves: ['CVE-2024-1086'] })
+    expect(out[3]).toMatchObject({ security: false })
+    expect(out[3]!.cves).toBeUndefined()
+  })
+
+  test('không có thông tin bảo mật thì trả về nguyên mảng cũ', () => {
+    const updates = parseUpdates('dnf', 'acl.x86_64 2.3.1-4.el9 baseos\n')
+    expect(applySecurityInfo(updates, new Map())).toBe(updates)
+  })
+
+  test('tóm tắt: đếm gói bảo mật theo mức, CVE đếm KHÁC NHAU, apt thì vào "chưa rõ mức"', () => {
+    const updates = applySecurityInfo(
+      parseUpdates('dnf', 'openssl.x86_64 1:3.0.7-24.el9 baseos\nopenssl-libs.x86_64 1:3.0.7-24.el9 baseos\nkernel-core.x86_64 5.14.0-427.el9 baseos\nacl.x86_64 2.3.1-4.el9 baseos\n'),
+      parseSecurityInfo(OUT + 'CVE-2024-0727 Important/Sec. openssl-libs-1:3.0.7-24.el9.x86_64\n')
+    )
+    expect(countBySeverity(updates)).toEqual({ critical: 1, important: 2, moderate: 0, low: 0, unknown: 0 })
+    expect(distinctCves(updates)).toBe(3)
+    const apt = parseUpdates('apt', 'openssl/jammy-security 3.0.2-0ubuntu1.15 amd64 [upgradable from: 3.0.2-0ubuntu1.14]\n')
+    expect(countBySeverity(apt)).toEqual({ critical: 0, important: 0, moderate: 0, low: 0, unknown: 1 })
+    expect(summarizeUpdates(apt).cves).toBe(0)
+  })
+
+  test('fleet: đếm máy có bản vá Critical', () => {
+    const crit = applySecurityInfo(parseUpdates('dnf', 'kernel-core.x86_64 5.14.0-427.el9 baseos\n'), parseSecurityInfo(OUT))
+    const imp = applySecurityInfo(parseUpdates('dnf', 'openssl.x86_64 1:3.0.7-24.el9 baseos\n'), parseSecurityInfo(OUT))
+    expect(summarizeFleet([{ updates: crit }, { updates: imp }, { updates: crit, error: 'mất kết nối' }]).criticalHosts).toBe(1)
+  })
+})
+
 describe('summarizeUpdates — trả lời "tình hình thế nào"', () => {
   const make = (names: string[], security: string[] = []): PackageUpdate[] =>
     names.map((name) => ({ name, current: null, candidate: '1.0', security: security.includes(name) }))
@@ -218,7 +307,14 @@ describe('summarizeUpdates — trả lời "tình hình thế nào"', () => {
   })
 
   test('không có gói nào → tóm tắt rỗng, không ném', () => {
-    expect(summarizeUpdates([])).toEqual({ total: 0, security: 0, needsReboot: false, groups: [] })
+    expect(summarizeUpdates([])).toEqual({
+      total: 0,
+      security: 0,
+      bySeverity: { critical: 0, important: 0, moderate: 0, low: 0, unknown: 0 },
+      cves: 0,
+      needsReboot: false,
+      groups: []
+    })
   })
 })
 
@@ -280,5 +376,191 @@ describe('summarizeFleet — mấy con số đứng đầu màn hình', () => {
 
   test('chưa quét gì → toàn số 0, không ném', () => {
     expect(summarizeFleet([])).toMatchObject({ scanned: 0, needPatch: 0, clean: 0, failed: 0 })
+  })
+})
+
+describe('màn "Cần vá gì" bản mới: hệ điều hành, bản đang cài, bảng CVE, mô tả', () => {
+  test('lệnh dò đọc kèm tên hệ điều hành, không dấu nháy, không $(…)', () => {
+    const cmd = detectManagerCommand()
+    expect(cmd).toContain('/etc/os-release')
+    expect(cmd).not.toMatch(/['"`]|\$\(/)
+  })
+
+  test('parseManager bỏ qua dòng PRETTY_NAME đứng trước', () => {
+    expect(parseManager('PRETTY_NAME="Rocky Linux 9.3 (Blue Onyx)"\ndnf\n')).toBe('dnf')
+    expect(parseManager('PRETTY_NAME="Ubuntu 22.04.4 LTS"\napt\n')).toBe('apt')
+    expect(parseManager('PRETTY_NAME="X"\nunknown\n')).toBe('unknown')
+  })
+
+  test('parseOsName bỏ nháy và tên mã trong ngoặc', () => {
+    expect(parseOsName('PRETTY_NAME="AlmaLinux 8.8 (Sapphire Caracal)"\ndnf\n')).toBe('AlmaLinux 8.8')
+    expect(parseOsName('PRETTY_NAME="Ubuntu 22.04.4 LTS"\napt')).toBe('Ubuntu 22.04.4 LTS')
+    expect(parseOsName('dnf\n')).toBeNull()
+    expect(parseOsName('PRETTY_NAME=""\n')).toBeNull()
+  })
+
+  test('splitNevra bỏ epoch và arch', () => {
+    expect(splitNevra('openssl-1:3.0.7-24.el9.x86_64')).toEqual({ name: 'openssl', version: '3.0.7-24.el9' })
+    expect(splitNevra('kernel-core-5.14.0-427.el9.x86_64')).toEqual({ name: 'kernel-core', version: '5.14.0-427.el9' })
+    expect(splitNevra('tzdata-2024a-1.el9.noarch')).toEqual({ name: 'tzdata', version: '2024a-1.el9' })
+    expect(splitNevra('gpg-pubkey-fd431d51-4ae0493b')).toBeNull()
+    expect(splitNevra('Last metadata expiration check')).toBeNull()
+  })
+
+  const SEC = `RHSA-2024:1111 Important/Sec. openssl-1:3.0.7-27.el9.x86_64
+RHSA-2024:1111 Important/Sec. openssl-libs-1:3.0.7-27.el9.x86_64
+RHSA-2024:2222 Critical/Sec.  kernel-core-5.14.0-503.el9.x86_64
+CVE-2024-0727  Important/Sec. openssl-1:3.0.7-27.el9.x86_64
+CVE-2024-0727  Important/Sec. openssl-libs-1:3.0.7-27.el9.x86_64
+CVE-2023-5678  Moderate/Sec.  openssl-1:3.0.7-27.el9.x86_64
+CVE-2024-1086  Critical/Sec.  kernel-core-5.14.0-503.el9.x86_64
+CVE-2024-1086  Important/Sec. kernel-core-5.14.0-490.el9.x86_64
+INFRA_RPM_QA
+openssl-3.0.7-24.el9.x86_64
+openssl-libs-3.0.7-24.el9.x86_64
+kernel-core-5.14.0-362.el9.x86_64
+kernel-core-5.14.0-427.el9.x86_64
+gpg-pubkey-fd431d51-4ae0493b
+`
+
+  test('lệnh bảo mật đọc kèm `rpm -qa` sau dòng mốc, vẫn không đi mạng', () => {
+    const c = securityListCommand('dnf')!
+    expect(c).toContain('echo INFRA_RPM_QA; rpm -qa')
+    expect(c).not.toMatch(/\$\(|`|<<|makecache|--refresh|install|upgrade/)
+  })
+
+  test('bản đang cài: kernel nhiều bản → lấy bản lớn nhất; không có mốc → rỗng', () => {
+    const m = parseInstalledVersions(SEC)
+    expect(m.get('openssl')).toBe('3.0.7-24.el9')
+    expect(m.get('kernel-core')).toBe('5.14.0-427.el9')
+    expect(m.has('gpg-pubkey')).toBe(false)
+    // Phần updateinfo đứng trước mốc KHÔNG bị đọc nhầm thành gói đang cài
+    expect(m.size).toBe(3)
+    expect(parseInstalledVersions('openssl-3.0.7-24.el9.x86_64\n').size).toBe(0)
+  })
+
+  test('điền bản đang cài cho dnf mà không đè giá trị có sẵn', () => {
+    const ups: PackageUpdate[] = [
+      { name: 'openssl', current: null, candidate: '1:3.0.7-27.el9', security: true },
+      { name: 'zlib', current: '1.2', candidate: '1.3', security: false }
+    ]
+    const out = applyInstalledVersions(ups, new Map([['openssl', '3.0.7-24.el9'], ['zlib', '9.9']]))
+    expect(out[0]!.current).toBe('3.0.7-24.el9')
+    expect(out[1]!.current).toBe('1.2')
+  })
+
+  test('parseSecurityInfo vẫn đúng khi output có thêm phần rpm -qa', () => {
+    expect(parseSecurityInfo(SEC).get('openssl')?.cves).toEqual(['CVE-2023-5678', 'CVE-2024-0727'])
+    expect(parseSecurityInfo(SEC).has('gpg-pubkey')).toBe(false)
+  })
+
+  test('bảng lỗ hổng: một dòng mỗi CVE, gộp gói, mức cao nhất, bản vá lớn nhất, mức cao trước', () => {
+    const v = parseVulns(SEC)
+    expect(v.map((x) => x.id)).toEqual(['CVE-2024-1086', 'CVE-2024-0727', 'CVE-2023-5678'])
+    expect(v[0]).toEqual({ id: 'CVE-2024-1086', severity: 'critical', packages: [{ name: 'kernel-core', fixed: '5.14.0-503.el9' }] })
+    expect(v[1]!.packages.map((p) => p.name)).toEqual(['openssl', 'openssl-libs'])
+    expect(v[1]!.packages[0]!.fixed).toBe('3.0.7-27.el9')
+    expect(parseVulns('')).toEqual([])
+  })
+
+  test('lệnh mô tả CVE chỉ có ở dnf/yum, -C, chỉ đọc', () => {
+    expect(cveInfoCommand('apt')).toBeNull()
+    for (const m of ['dnf', 'yum'] as const) {
+      const c = cveInfoCommand(m)!
+      expect(c).toContain('-C')
+      expect(c).toContain('updateinfo info')
+      expect(c).not.toMatch(/\$\(|`|<<|makecache|--refresh|install|upgrade/)
+    }
+  })
+
+  const INFO_DNF = `===============================================================================
+  Important: openssl security update
+===============================================================================
+  Update ID: RHSA-2024:1111
+       Type: security
+    Updated: 2024-03-01 00:00:00
+       Bugs: 2257571 - CVE-2024-0727 openssl: denial of service via null dereference
+           : 2248616 - CVE-2023-5678 openssl: Generating excessively long X9.42 DH keys
+       CVEs: CVE-2024-0727
+           : CVE-2023-5678
+           : CVE-2023-9999
+Description: OpenSSL is a toolkit that implements the Secure Sockets Layer.
+           : 
+           : Security Fix(es):
+           : 
+           : * openssl: denial of service via null dereference (CVE-2024-0727)
+           : 
+           : For more details about the security issue(s), see the CVE page(s).
+   Severity: Important
+===============================================================================
+  Critical: kernel security update
+===============================================================================
+  Update ID: RHSA-2024:2222
+       CVEs: CVE-2024-1086
+Description: The kernel packages contain the Linux kernel.
+           : 
+           : * kernel: use-after-free in netfilter nf_tables when processing
+           : verdict parameters (CVE-2024-1086)
+   Severity: Critical
+`
+
+  test('mô tả: ưu tiên dòng `* …(CVE)`, rồi dòng Bugs, rồi tiêu đề advisory; nối dòng gãy', () => {
+    const d = parseCveDescriptions(INFO_DNF)
+    expect(d.get('CVE-2024-0727')).toBe('openssl: denial of service via null dereference')
+    expect(d.get('CVE-2023-5678')).toBe('openssl: Generating excessively long X9.42 DH keys')
+    expect(d.get('CVE-2023-9999')).toBe('openssl security update')
+    expect(d.get('CVE-2024-1086')).toBe('kernel: use-after-free in netfilter nf_tables when processing verdict parameters')
+  })
+
+  test('mô tả: định dạng yum (EL7) `Khoá : giá trị`', () => {
+    const yum = `===============================================================================
+  sudo security update
+===============================================================================
+  Update ID : RHSA-2021:0221
+    Release : 0
+       Type : security
+       CVEs : CVE-2021-3156
+Description : The sudo packages contain the sudo utility.
+            : * sudo: Heap buffer overflow in argument parsing
+            : (CVE-2021-3156)
+   Severity : Important
+`
+    expect(parseCveDescriptions(yum).get('CVE-2021-3156')).toBe('sudo: Heap buffer overflow in argument parsing')
+  })
+
+  test('output rác / rỗng → không ném, không mô tả', () => {
+    expect(parseCveDescriptions('').size).toBe(0)
+    expect(parseCveDescriptions('Error: cache only mode\n').size).toBe(0)
+  })
+})
+
+describe('tóm tắt rủi ro cả fleet + gói cốt lõi', () => {
+  const u = (name: string, severity: PackageUpdate['severity'] = null, security = true): PackageUpdate => ({ name, current: null, candidate: '1', security, severity })
+
+  test('đếm theo MÃ CVE khác nhau, lấy mức cao nhất giữa các máy', () => {
+    const r = fleetRisk([
+      { updates: [], vulns: [{ id: 'CVE-1', severity: 'important', packages: [] }, { id: 'CVE-2', severity: 'low', packages: [] }] },
+      { updates: [], vulns: [{ id: 'CVE-1', severity: 'critical', packages: [] }] },
+      { updates: [], vulns: [{ id: 'CVE-9', severity: 'critical', packages: [] }], error: 'mất kết nối' }
+    ])
+    expect(r).toEqual({ basis: 'cve', total: 2, bySeverity: { critical: 1, important: 0, moderate: 0, low: 1, unknown: 0 } })
+  })
+
+  test('không máy nào có CVE (apt) → đếm gói bảo mật', () => {
+    const r = fleetRisk([{ updates: [u('openssl'), u('acl', null, false)] }])
+    expect(r.basis).toBe('package')
+    expect(r.total).toBe(1)
+    expect(r.bySeverity.unknown).toBe(1)
+  })
+
+  test('gói cốt lõi: mỗi họ một gói, theo thứ tự kernel → glibc → openssl, rồi lấp bằng mức cao', () => {
+    const ups = [u('zlib', 'critical'), u('openssl-libs', 'important'), u('openssl', 'important'), u('kernel-core', 'moderate'), u('kernel', 'moderate'), u('acl', null, false), u('glibc', 'low')]
+    expect(keyPackages(ups).map((x) => x.name)).toEqual(['kernel', 'glibc', 'openssl', 'zlib'])
+    expect(keyPackages(ups, 2).map((x) => x.name)).toEqual(['kernel', 'glibc'])
+    expect(keyPackages([u('acl', null, false)])).toEqual([])
+  })
+
+  test('summarizeFleet đếm tổng số gói trên các máy quét được', () => {
+    expect(summarizeFleet([{ updates: [u('a'), u('b')] }, { updates: [u('c')] }, { updates: [u('x')], error: 'e' }]).packages).toBe(3)
   })
 })

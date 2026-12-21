@@ -6,7 +6,8 @@ import { useTabsStore } from '../stores/tabs'
 import { useUiStore, type NavSection } from '../stores/ui'
 import { useWorkspacesStore } from '../stores/workspaces'
 import { NAV_ITEM_BY_ID, goToSection, useNavMenu } from '../features/navigator/nav'
-import { usePluginsV2Store } from '../stores/pluginsV2'
+import { openMarket, usePluginUpdateCount } from '../stores/pluginsV2'
+import { UpdateBadge } from './plugins/UpdateBadge'
 import { BlockLayoutPanel } from './BlockLayoutPanel'
 import { GearIcon, NavGlyph } from './icons'
 import { useT } from '../i18n'
@@ -35,6 +36,7 @@ export function NavRail() {
   const setModal = useUiStore((s) => s.setModal)
   const activeId = useTabsStore((s) => s.activeId)
   const onMarket = useTabsStore((s) => s.tabs.some((tab) => tab.id === s.activeId && tab.kind === 'plugins'))
+  const updates = usePluginUpdateCount()
   const hosts = useDataStore((s) => s.hosts)
   const tunnels = useDataStore((s) => s.tunnels)
   const tunnelStates = useDataStore((s) => s.tunnelStates)
@@ -122,7 +124,9 @@ export function NavRail() {
           label={t('market.label')}
           collapsed={collapsed}
           active={onMarket}
-          onClick={() => usePluginsV2Store.getState().openCenter('market')}
+          badge={updates}
+          badgeLabel={t('market.updates', { n: updates })}
+          onClick={openMarket}
         />
         <NavButton glyph="settings" label={t('settings.title')} collapsed={collapsed} onClick={() => setModal('settings')} />
         <NavButton glyph="help" label={t('help.title')} collapsed={collapsed} onClick={() => setModal('help')} />
@@ -178,6 +182,8 @@ function NavButton({
   active = false,
   count,
   dot,
+  badge = 0,
+  badgeLabel,
   onClick
 }: {
   /** Id của icon nét (NavGlyph) — cùng bộ icon với thanh dọc của theme Workbench. */
@@ -189,14 +195,19 @@ function NavButton({
   readonly count?: number
   /** Class màu của chấm trạng thái nhỏ cạnh icon (vd tunnel đang chạy). */
   readonly dot?: string
+  /** Huy hiệu số (bản cập nhật plugin): góc icon khi thu gọn, cuối dòng khi mở rộng — 0 thì không vẽ. */
+  readonly badge?: number
+  /** Câu đọc được của huy hiệu, ghép vào tooltip / aria-label. */
+  readonly badgeLabel?: string
   readonly onClick: () => void
 }) {
+  const full = badge > 0 && badgeLabel ? `${label} · ${badgeLabel}` : label
   return (
     <button
       type="button"
       onClick={onClick}
-      title={collapsed ? label : undefined}
-      aria-label={label}
+      title={collapsed || badge > 0 ? full : undefined}
+      aria-label={full}
       aria-current={active ? 'page' : undefined}
       className={`ui-navrail-item relative flex w-full items-center rounded py-1.5 text-left text-xs ${
         collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
@@ -211,6 +222,7 @@ function NavButton({
       >
         <NavGlyph id={glyph} size={16} />
         {dot && <span className={`absolute -top-0.5 -right-0.5 size-1.5 rounded-full ${dot}`} />}
+        {collapsed && <UpdateBadge count={badge} className="absolute -top-2 -right-2.5" />}
       </span>
       {!collapsed && (
         <>
@@ -218,6 +230,7 @@ function NavButton({
           {count !== undefined && count > 0 && (
             <span className={`shrink-0 text-[10px] ${active ? 'text-muted' : 'text-subtle'}`}>{count}</span>
           )}
+          <UpdateBadge count={badge} />
         </>
       )}
     </button>

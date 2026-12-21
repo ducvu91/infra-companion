@@ -5,6 +5,26 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [0.15.3] — 2026-12-21
+
+### Added
+
+- **The Market shows when plugins have updates.** A number appears on every Market entry: the **Market** button in the tab bar (Infra layout) and the shop icon in the left column (Navigator and Workbench). It counts the plugins you installed that have a newer version in their source. The app checks your sources 20 seconds after it starts and then every six hours, so the number shows up without opening the Market. While there is something to update, clicking the entry opens the Market straight on **Updates** (the tab shows the count too). Nothing updates by itself: you choose what to update.
+
+- **What needs patching shows severity and CVE ids** on `dnf` / `yum` machines (RHEL, Rocky, Alma, CentOS, Fedora). Each security package now carries the distribution's rating (Critical, Important, Moderate, Low) and the CVE ids it fixes. Machines with a Critical patch come first and get their own line in the summary. Each card counts packages per rating and the CVEs fixed, and the package list groups security packages by rating with their CVE ids. It is read from the same cached `updateinfo` data, so it is still read-only and offline. `apt` cannot tell severity or CVE ids offline, and Debian/Ubuntu machines say so instead of guessing. This lists vulnerabilities that already have an OS package fix; it is not a scanner for application libraries.
+- **What needs patching has a new layout.** A summary band shows the CVE count, security packages and the time of the last scan. Next to it, a "Needs patching" tile gives the package total, and a "Risk summary" counts vulnerabilities per rating; each CVE is counted once even when it is on several machines. Each machine card shows its operating system and the core packages it must patch (kernel, glibc, OpenSSL…) as *installed version → fixed version*. It also has a **Security vulnerabilities** table with one row per CVE: rating, affected package, installed version, fixed version and a short description. Each CVE id opens its NVD page in your browser. On `dnf` / `yum` machines, the installed version now comes from `rpm -qa`, because `check-update` only prints the new version. Descriptions are read from the machine's own `updateinfo` cache. They load automatically when you scan one machine, and with **Load descriptions** when you scan several. Everything stays read-only and offline.
+
+### For theme authors
+
+- **Two new places a theme can restyle**: the robot at the bottom of the Workbench icon bar (`.ui-mascot img[data-art='hub-robot']`) and the update badge (`.ui-update-badge`). Plugin tiles on the Dashboard tool grid carry `data-plugin` instead of `data-tool`. See the SDK guide.
+
+### Fixed
+
+- **Plugins can be pinned to the Dashboard tool row.** Plugins that are on and have a page are now in the row and in **✎ Arrange**, with their own icon, like any tool. Tick one to pin it, or drag it into place. Opening a plugin from anywhere (the row, **All features**, the Market) counts as a use, so a plugin you open often gets a tile on its own. A pinned plugin that you turn off or remove keeps its place and comes back there when you turn it on again.
+- In **✎ Arrange**, dragging a pinned tool could drop it one place off when the pin list still held a plugin that was off or removed.
+
+---
+
 ## [0.15.2] — 2026-12-21
 
 ### Added

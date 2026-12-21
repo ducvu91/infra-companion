@@ -1,5 +1,6 @@
 import { useDataStore } from '../../stores/data'
-import { usePluginsV2Store } from '../../stores/pluginsV2'
+import { openMarket, usePluginUpdateCount } from '../../stores/pluginsV2'
+import { UpdateBadge } from '../plugins/UpdateBadge'
 import { useTabsStore } from '../../stores/tabs'
 import { useUiStore, type NavSection, type WorkbenchPage } from '../../stores/ui'
 import { NAV_ITEMS } from '../../features/navigator/nav'
@@ -52,6 +53,7 @@ export function ActivityBar() {
   const runningTunnels = tunnels.some((r) => tunnelStates[r.id]?.status === 'active')
   // Boolean, không trả mảng mới: selector zustand trả đối tượng mới mỗi lần là lặp render vô hạn
   const onMarket = useTabsStore((s) => s.tabs.some((tab) => tab.id === s.activeId && tab.kind === 'plugins'))
+  const updates = usePluginUpdateCount()
 
   return (
     <div className="border-edge flex w-14 shrink-0 flex-col items-center border-r py-2 select-none">
@@ -86,10 +88,11 @@ export function ActivityBar() {
           người dùng không tìm ra. Mở thẳng vào tab Khám phá của Market. */}
       <RailButton
         glyph="market"
-        label={t('market.open')}
+        label={updates > 0 ? `${t('market.open')} · ${t('market.updates', { n: updates })}` : t('market.open')}
         active={onMarket}
         flat
-        onClick={() => usePluginsV2Store.getState().openCenter('market')}
+        badge={updates}
+        onClick={openMarket}
       />
       {/* Panel đáy (Monitoring / Log / Tunnels dưới terminal) — sáng khi đang mở, Ctrl+J cũng bật/tắt */}
       <RailButton glyph="bottom" label={t('workbench.bottomToggle')} active={bottomOpen} flat onClick={toggleBottom} />
@@ -105,9 +108,10 @@ export function ActivityBar() {
           if (ui.aiPanelOpen) ui.setAiPanelOpen(false)
           else setModal('ai')
         }}
-        className="mt-1.5 rounded-xl p-0.5 transition-transform hover:scale-105"
+        className="ui-mascot mt-1.5 rounded-xl p-0.5 transition-transform hover:scale-105"
       >
-        <img src={hubRobotUrl} alt="" className="size-10 object-contain" draggable={false} />
+        {/* `data-art`: móc cho theme thay hình linh vật (theme không đổi được src, chỉ đổi được nền của img) */}
+        <img src={hubRobotUrl} alt="" data-art="hub-robot" className="size-10 object-contain" draggable={false} />
       </button>
     </div>
   )
@@ -119,6 +123,7 @@ function RailButton({
   active = false,
   flat = false,
   dot,
+  badge = 0,
   onClick
 }: {
   /** Mục của thanh (NavSection) hoặc nút đáy — xem NavGlyph */
@@ -128,6 +133,8 @@ function RailButton({
   /** Mục "đi tới" (home / tab) — sáng nhẹ, KHÔNG có vạch accent, để không lẫn với panel đang mở. */
   readonly flat?: boolean
   readonly dot?: string
+  /** Huy hiệu số ở góc trên phải (số bản cập nhật plugin) — 0 thì không vẽ. */
+  readonly badge?: number
   readonly onClick: () => void
 }) {
   return (
@@ -153,6 +160,7 @@ function RailButton({
       {/* Panel đang mở: vạch accent ở mép phải, nối ô với panel bên cạnh */}
       {active && !flat && <span aria-hidden className="bg-accent absolute top-1/2 -right-[9px] h-5 w-[3px] -translate-y-1/2 rounded-l" />}
       {dot && <span className={`absolute top-1.5 right-1.5 size-1.5 rounded-full ${dot}`} />}
+      <UpdateBadge count={badge} className="absolute -top-0.5 -right-0.5" />
     </button>
   )
 }

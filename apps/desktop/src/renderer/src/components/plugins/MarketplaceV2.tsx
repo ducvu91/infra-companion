@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { MarketplaceV2PluginDto, MarketplaceV2SourceDto, PluginV2CodeResult, PluginV2ContactPreview, PluginV2Dto } from '@infra/shared'
 import { useT, type I18nKey } from '../../i18n'
 import { usePluginMarketStore, type BuyTarget } from '../../stores/pluginMarket'
-import { usePluginsV2Store } from '../../stores/pluginsV2'
+import { pluginsWithUpdates, usePluginsV2Store } from '../../stores/pluginsV2'
 import { useSettingsStore } from '../../stores/settings'
 import { Button, ConfirmModal, Modal } from '../ui'
 import { PERMISSION_META } from './PluginDialogs'
@@ -565,7 +565,7 @@ export function UpdatesV2Tab() {
   const plugins = usePluginsV2Store((s) => s.overview?.plugins)
   const installing = usePluginMarketStore((s) => s.installing)
   const refreshing = usePluginMarketStore((s) => s.refreshing)
-  const pending: PluginV2Dto[] = (plugins ?? []).filter((p) => p.origin?.update)
+  const pending: PluginV2Dto[] = pluginsWithUpdates(plugins)
 
   const updateAll = async (): Promise<void> => {
     for (const p of pending) await usePluginMarketStore.getState().install(p.origin!.sourceId, p.id)

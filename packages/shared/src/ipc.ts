@@ -306,6 +306,7 @@ export const IPC = {
   DIAG_DISK: 'diag:disk',
   DIAG_DISK_FILES: 'diag:diskFiles',
   DIAG_UPDATES: 'diag:updates',
+  DIAG_CVE_INFO: 'diag:cve-info',
   /** F35 — đọc/ghi crontab. GHI là ghi vào production: renderer phải xác nhận trước. */
   CRON_READ: 'cron:read',
   CRON_WRITE: 'cron:write',

@@ -11,7 +11,7 @@ import {
 } from '@infra/shared'
 import { useT, type I18nKey } from '../../i18n'
 import { usePluginStore } from '../../stores/plugins'
-import { pluginRunnable, pluginText, usePluginsV2Store } from '../../stores/pluginsV2'
+import { pluginRunnable, pluginText, pluginsWithUpdates, usePluginsV2Store } from '../../stores/pluginsV2'
 import { useSettingsStore } from '../../stores/settings'
 import { useTabsStore } from '../../stores/tabs'
 import { Switch } from '../SettingsParts'
@@ -83,7 +83,7 @@ export function PluginCenter() {
     { id: 'overview', label: t('pv2.tab.overview') },
     { id: 'installed', label: `${t('pv2.tab.installed')} (${plugins.length + legacy.length})` },
     { id: 'market', label: t('pv2.tab.market') },
-    { id: 'updates', label: t('pv2.tab.updates') },
+    { id: 'updates', label: pluginsWithUpdates(plugins).length > 0 ? `${t('pv2.tab.updates')} (${pluginsWithUpdates(plugins).length})` : t('pv2.tab.updates') },
     { id: 'sdk', label: t('pv2.tab.sdk') },
     { id: 'install', label: t('pv2.tab.install') }
   ]

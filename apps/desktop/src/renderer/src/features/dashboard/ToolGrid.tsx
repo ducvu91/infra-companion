@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
-import { orderTools, toolScore } from '@infra/shared'
+import { orderTools, toolScore, type PluginV2Dto } from '@infra/shared'
 import { useT, type I18nKey } from '../../i18n'
 import { useLocaldevStore } from '../../stores/localdev'
+import { pluginsWithPages, usePluginsV2Store } from '../../stores/pluginsV2'
 import { useTabsStore } from '../../stores/tabs'
-import { useToolUsageStore, TOOL_GRID_SLOTS } from '../../stores/toolUsage'
+import { pluginToolId, useToolUsageStore, TOOL_GRID_SLOTS } from '../../stores/toolUsage'
+import { PluginIcon } from '../../components/plugins/PluginIcon'
 import { TOOLS, openTool, splitMenuLabel, toolKey, type ToolEntry } from '../../lib/toolCatalog'
 import { toneStyle } from '../../components/surface'
 import { TOOL_ART } from '../../lib/toolArt'
@@ -45,12 +47,17 @@ const SHORT_LABEL: Partial<Record<I18nKey, I18nKey>> = {
   'menu.doImport': 'dashboard.toolDoImport'
 }
 
+/** Hằng ở module: mặc định đặt trong selector zustand là mảng MỚI mỗi lần → React #185 lặp vô hạn. */
+const NO_PLUGINS: readonly PluginV2Dto[] = []
+
 interface GridItem {
   id: string
   icon: string
   label: string
   title: string
   run: () => void
+  /** Ô của một plugin: vẽ icon riêng của nó thay cho emoji / hình công cụ. */
+  plugin?: PluginV2Dto
 }
 
 function Tile({
@@ -59,6 +66,7 @@ function Tile({
   label,
   title,
   pinned,
+  plugin,
   onClick
 }: {
   readonly id: string
@@ -66,9 +74,11 @@ function Tile({
   readonly label: string
   readonly title: string
   readonly pinned?: boolean
+  readonly plugin?: PluginV2Dto
   readonly onClick: () => void
 }) {
-  const look = TOOL_ART[id]
+  // Ô plugin lấy màu của Market (`plugins`) nhưng KHÔNG lấy hình của nó
+  const look = TOOL_ART[plugin ? 'plugins' : id]
   return (
     <button
       type="button"
@@ -76,13 +86,26 @@ function Tile({
       aria-label={title}
       onClick={onClick}
       style={toneStyle(look?.tone)}
-      data-tool={id}
+      // Móc cho theme đổi icon theo công cụ. Ô plugin có icon riêng nên không gắn, kẻo theme thay
+      // mất icon của plugin; `data-plugin` để theme vẫn nhắm riêng được nếu muốn.
+      data-tool={plugin ? undefined : id}
+      data-plugin={plugin?.id}
       className="ui-tool border-edge bg-panel text-muted hover:bg-hover hover:text-content relative flex h-16 w-full min-w-0 flex-col items-center justify-center gap-1 rounded border px-1"
     >
       {/* Dấu ghim nhỏ ở góc: cho biết ô này ở đây vì user CHỐT, không phải vì đang dùng nhiều
           — nếu không thì thứ tự lưới trông như tự nhảy vô cớ. */}
       {pinned && <span className="ui-tool-pin text-warning absolute top-0.5 right-1 text-[9px] leading-none">📌</span>}
-      {look?.art ? (
+      {plugin ? (
+        // Cỡ theo ô công cụ bên cạnh: Neon dùng hình 40px, Tối/Sáng dùng cỡ emoji
+        <>
+          <span className="ui-neon-only ui-tool-art flex items-center justify-center">
+            <PluginIcon plugin={plugin} size={40} />
+          </span>
+          <span className="ui-classic-only flex">
+            <PluginIcon plugin={plugin} size={24} />
+          </span>
+        </>
+      ) : look?.art ? (
         <>
           <img src={look.art} alt="" width={40} height={40} data-tool-art={id} className="ui-neon-only ui-tool-art" draggable={false} />
           <span className="ui-classic-only text-2xl leading-none">{icon}</span>
@@ -101,6 +124,8 @@ export function ToolGrid() {
   const localdevEnabled = useLocaldevStore((s) => s.enabled)
   const usage = useToolUsageStore((s) => s.usage)
   const pinned = useToolUsageStore((s) => s.pinned)
+  const installed = usePluginsV2Store((s) => s.overview?.plugins ?? NO_PLUGINS)
+  const withPages = useMemo(() => pluginsWithPages(installed), [installed])
   const [customizing, setCustomizing] = useState(false)
 
   /** Icon + tên đầy đủ (tooltip) + tên ngắn (nhãn dưới icon) của một khoá menu. */
@@ -124,6 +149,19 @@ export function ToolGrid() {
       run: () => useTabsStore.getState().openLocaldevTab()
     })
   }
+  // Plugin đang chạy và có trang — CÙNG danh sách với nhóm Plugin ở "Tất cả tính năng"; bấm mở
+  // trang đầu tiên. Xếp sau công cụ của app khi cùng điểm (chưa dùng), ghim / dùng nhiều thì lên.
+  for (const p of withPages) {
+    const first = p.tabs[0]!
+    items.push({
+      id: pluginToolId(p.id),
+      icon: '🧩',
+      label: p.name,
+      title: p.description?.trim() ? `${p.name} — ${p.description.trim()}` : p.name,
+      run: () => useTabsStore.getState().openPluginTab(p.id, first.id),
+      plugin: p
+    })
+  }
 
   /**
    * `now` chốt MỘT lần cho mỗi lượt xếp: gọi `Date.now()` bên trong hàm so sánh thì hai ô
@@ -134,7 +172,7 @@ export function ToolGrid() {
   const ordered = useMemo(
     () => orderTools({ tools: items, id: (it) => it.id, usage, pinned, now: Date.now() }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [usage, pinned, localdevEnabled, t]
+    [usage, pinned, localdevEnabled, withPages, t]
   )
 
   const shown = ordered.slice(0, TOOL_GRID_SLOTS)
@@ -169,6 +207,7 @@ export function ToolGrid() {
             label={it.label}
             title={it.title}
             pinned={pinnedSet.has(it.id)}
+            plugin={it.plugin}
             onClick={it.run}
           />
         ))}
@@ -221,7 +260,7 @@ function CustomizePanel({ items }: { readonly items: readonly GridItem[] }) {
           <p className="text-subtle text-[11px]">{t('dashboard.toolNoPins')}</p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
-            {pinnedItems.map((it, i) => (
+            {pinnedItems.map((it) => (
               <div
                 key={it.id}
                 draggable
@@ -230,7 +269,9 @@ function CustomizePanel({ items }: { readonly items: readonly GridItem[] }) {
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault()
-                  if (dragId && dragId !== it.id) movePin(dragId, i)
+                  // Chỉ số trong danh sách ghim GỐC, không phải danh sách đang vẽ: ghim của plugin
+                  // đang tắt / đã gỡ vẫn nằm trong danh sách gốc mà không có thẻ ở đây
+                  if (dragId && dragId !== it.id) movePin(dragId, pinned.indexOf(it.id))
                   setDragId(null)
                 }}
                 className={`border-edge bg-app text-content flex cursor-grab items-center gap-1.5 rounded border px-2 py-1 text-[11px] ${
@@ -239,7 +280,7 @@ function CustomizePanel({ items }: { readonly items: readonly GridItem[] }) {
                 title={t('dashboard.toolDragHint')}
               >
                 <span className="text-subtle">⠿</span>
-                <span>{it.icon}</span>
+                <ItemIcon item={it} />
                 <span className="max-w-[10rem] truncate">{it.label}</span>
                 <button
                   type="button"
@@ -282,7 +323,7 @@ function CustomizePanel({ items }: { readonly items: readonly GridItem[] }) {
                   onChange={() => togglePin(it.id)}
                   className="accent-accent"
                 />
-                <span>{it.icon}</span>
+                <ItemIcon item={it} />
                 <span className="text-content min-w-0 flex-1 truncate">{it.label}</span>
                 <span className="text-subtle shrink-0 tabular-nums">
                   {uses > 0 ? t('dashboard.toolUses', { n: uses }) : '—'}
@@ -298,4 +339,9 @@ function CustomizePanel({ items }: { readonly items: readonly GridItem[] }) {
       </button>
     </div>
   )
+}
+
+/** Icon nhỏ trong hộp cấu hình: emoji của công cụ, hoặc icon riêng của plugin. */
+function ItemIcon({ item }: { readonly item: GridItem }) {
+  return item.plugin ? <PluginIcon plugin={item.plugin} size={16} /> : <span>{item.icon}</span>
 }
